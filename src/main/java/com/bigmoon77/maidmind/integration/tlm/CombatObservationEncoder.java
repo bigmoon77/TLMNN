@@ -88,9 +88,9 @@ public final class CombatObservationEncoder {
         public EncodedCombatObservation {
             featureNames = List.copyOf(featureNames);
             values = values.clone();
-            inventorySlots = List.copyOf(inventorySlots);
-            inventoryItemIds = List.copyOf(inventoryItemIds);
-            inventoryCounts = List.copyOf(inventoryCounts);
+            inventorySlots = inventorySlots == null ? List.of() : List.copyOf(inventorySlots);
+            inventoryItemIds = inventoryItemIds == null ? List.of() : List.copyOf(inventoryItemIds);
+            inventoryCounts = inventoryCounts == null ? List.of() : List.copyOf(inventoryCounts);
             if (featureNames.size() != values.length) {
                 throw new IllegalArgumentException("Feature names and values must have the same size");
             }
