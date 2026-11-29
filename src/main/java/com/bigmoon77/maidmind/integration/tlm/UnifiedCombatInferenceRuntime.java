@@ -13,7 +13,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
 /**
- * Owns the unified policy process and schedules non-blocking per-maid inference.
+ * Owns the unified policy process and schedules non-blocking inference only for
+ * maids assigned to the dedicated reinforcement-combat task.
  *
  * Inference runs asynchronously; accepted sequences are executed by the
  * server-thread unified sequence executor.
