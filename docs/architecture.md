@@ -166,7 +166,7 @@ The first learning baseline is one unified sequence policy:
 
 - `CombatFeatureSchema` defines the ordered numeric input layout independently from the encoder. `CombatObservationEncoder` applies that schema to immutable `CombatObservation` values.
 - The default numeric schema is version 2 and emits 2,994 inputs: 9 maid features, 32 entity slots with 12 values each (presence mask plus 11 features), and a 17×17 terrain grid with 9 values per cell (presence mask plus 8 features).
-- Maid numeric features include health ratio, velocity, yaw, pitch, grounded state, occupied inventory-slot ratio, and total inventory item count. Categorical inventory slot/item/count arrays are stored beside the numeric vector.
+- Maid numeric features include health ratio, velocity, yaw, pitch, grounded state, occupied inventory-slot ratio, and total inventory item count. Enemy entity types and inventory slot/item/count arrays are stored beside the numeric vector as categorical inputs.
 - Entity slots follow the existing nearest-first observation order and include a presence mask, relative position, velocity, health ratio, distance, alliance, grounded state, and line of sight. Unused slots are zero-filled with a zero presence mask.
 - Terrain cells use a fixed radius of 8 around the maid, independent of the captured terrain radius. Each cell includes a presence mask, relative ground-height delta, ground existence, standability, collision flags, water, and lava. Cells outside the captured observation radius are zero-filled.
 - Continuous values are scaled and clamped by each feature definition. Boolean values are encoded as 0 or 1. Non-finite extractor results use the feature's configured default value.
@@ -213,11 +213,12 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 | MOVE_TO_CELL | 0 | gridX, gridZ | Visit the specified local terrain cell |
 | ATTACK_TARGET | 1 | targetIndex | Attack the entity slot from the current observation |
 | WAIT | 2 | durationTicks | Wait for a bounded number of ticks |
+| END_SEQUENCE | 3 | none | Explicitly terminate generation; must be the final token |
 
 - Movement coordinates are relative to the observation center and bounded to the 17×17 grid.
 - Attack targets are indices 0–31 into the same nearest-first entity list.
 - WAIT durations are bounded to 1–200 ticks.
-- The end of the token list terminates the generated sequence. The sequence is the indivisible supervised label and reward unit.
+- END_SEQUENCE is an explicit learned stop token. The 32-token limit includes this token, leaving up to 31 movement/attack/wait tokens. The sequence is the indivisible supervised label and reward unit.
 - The model may generate movement, attack, and wait tokens in any valid order, including moving between attacks.
 
 ### Runtime boundary
