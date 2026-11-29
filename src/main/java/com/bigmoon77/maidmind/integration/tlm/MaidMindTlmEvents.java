@@ -16,10 +16,12 @@ public final class MaidMindTlmEvents {
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         CombatExperienceStorage.load(event.getServer());
+        UnifiedCombatInferenceRuntime.INSTANCE.start(event.getServer());
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
+        UnifiedCombatInferenceRuntime.INSTANCE.stop();
         CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
     }
@@ -48,6 +50,7 @@ public final class MaidMindTlmEvents {
                 maid.getRemovalReason()
         );
 
+        UnifiedCombatInferenceRuntime.INSTANCE.onMaidUnloaded(maid.getUUID());
         CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
         CombatSequenceDemonstrationRecorder.INSTANCE.cancel(maid);
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
@@ -108,6 +111,7 @@ public final class MaidMindTlmEvents {
         }
 
         if (victim instanceof EntityMaid maid) {
+            UnifiedCombatInferenceRuntime.INSTANCE.onMaidUnloaded(maid.getUUID());
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
             CombatExperienceRecorder.INSTANCE.onMaidDeath(maid.getUUID());
             CombatSequenceDemonstrationRecorder.INSTANCE.onMaidDeath(maid);
@@ -127,6 +131,7 @@ public final class MaidMindTlmEvents {
             CombatExperienceRecorder.INSTANCE.tick();
             InitialCombatPolicy.INSTANCE.tick();
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
+            UnifiedCombatInferenceRuntime.INSTANCE.tick(event.getServer());
         }
     }
 }
