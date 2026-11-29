@@ -13,6 +13,7 @@ from episodic_memory import (
     build_episode_descriptors,
     denormalize_descriptors,
     normalize_descriptors,
+    transform_reward_targets,
 )
 
 
@@ -78,10 +79,19 @@ def compute_latent_statistics(vectors: np.ndarray, pair_sample_count: int = 100_
     }
 
 
-def compute_reward_prediction_metrics(predictions: np.ndarray, rewards: np.ndarray) -> dict[str, float]:
-    """Compare latent reward-head predictions with tanh-scaled observed rewards."""
+def compute_reward_prediction_metrics(
+    predictions: np.ndarray,
+    rewards: np.ndarray,
+    reward_transform_scale: float | None = None,
+) -> dict[str, float]:
+    """Compare reward-head predictions using the checkpoint target transform."""
     predicted = np.asarray(predictions, dtype=np.float32).reshape(-1)
-    targets = np.tanh(np.asarray(rewards, dtype=np.float32).reshape(-1))
+    reward_values = np.asarray(rewards, dtype=np.float32).reshape(-1)
+    targets = (
+        np.tanh(reward_values)
+        if reward_transform_scale is None
+        else transform_reward_targets(reward_values, reward_transform_scale)
+    )
     if predicted.shape != targets.shape or predicted.size == 0:
         raise ValueError("reward predictions and targets must be non-empty matching arrays")
     errors = predicted - targets
