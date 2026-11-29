@@ -8,6 +8,7 @@ import net.minecraft.server.MinecraftServer;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -25,9 +26,14 @@ public final class UnifiedCombatInferenceRuntime {
     private static final int METRICS_INTERVAL_TICKS = 100;
 
     private final Set<UUID> inFlightMaids = new HashSet<>();
-    private UnifiedPolicyProcess policyProcess;
+    private volatile UnifiedPolicyProcess policyProcess;
+    private volatile UnifiedPolicyProcess candidateProcess;
+    private volatile Path pendingCheckpointPath;
+    private volatile Runnable pendingCheckpointPromotion;
+    private volatile boolean checkpointSwapStarting;
     private MinecraftServer server;
     private volatile boolean workerReady;
+    private volatile UnifiedPolicyProcess.WorkerStatus workerStatus;
     private int tickCounter;
     private int metricsTickCounter;
     private long inferenceCount;
@@ -42,6 +48,10 @@ public final class UnifiedCombatInferenceRuntime {
         stop();
         server = minecraftServer;
         workerReady = false;
+        workerStatus = null;
+        checkpointSwapStarting = false;
+        pendingCheckpointPath = null;
+        pendingCheckpointPromotion = null;
         tickCounter = 0;
         resetMetrics();
 
@@ -86,6 +96,7 @@ public final class UnifiedCombatInferenceRuntime {
                     );
                     return;
                 }
+                workerStatus = status;
                 workerReady = true;
                 MaidMind.LOGGER.info(
                         "[UnifiedPolicy] Worker ready: schemaVersion={} fingerprint={} device={}",
@@ -110,7 +121,12 @@ public final class UnifiedCombatInferenceRuntime {
     }
 
     public void tick(MinecraftServer minecraftServer) {
-        if (policyProcess == null || !workerReady || minecraftServer != server
+        if (minecraftServer != server) {
+            return;
+        }
+        tryStartCheckpointSwap();
+        if (policyProcess == null || !workerReady || checkpointSwapStarting
+                || minecraftServer != server
                 || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             return;
         }
@@ -219,6 +235,105 @@ public final class UnifiedCombatInferenceRuntime {
         );
     }
 
+    public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
+        if (checkpointPath == null || !Files.isRegularFile(checkpointPath)
+                || server == null || pendingCheckpointPath != null || checkpointSwapStarting) {
+            return false;
+        }
+        pendingCheckpointPath = checkpointPath.toAbsolutePath().normalize();
+        pendingCheckpointPromotion = promotion;
+        MaidMind.LOGGER.info(
+                "[UnifiedPolicy] Candidate checkpoint queued for safe activation: {}",
+                pendingCheckpointPath
+        );
+        return true;
+    }
+
+    private void tryStartCheckpointSwap() {
+        Path candidatePath = pendingCheckpointPath;
+        if (candidatePath == null || checkpointSwapStarting || !inFlightMaids.isEmpty()
+                || UnifiedCombatSequenceExecutor.INSTANCE.getActiveExecutionCount() != 0) {
+            return;
+        }
+
+        pendingCheckpointPath = null;
+        Runnable promotion = pendingCheckpointPromotion;
+        pendingCheckpointPromotion = null;
+        checkpointSwapStarting = true;
+        workerReady = false;
+
+        UnifiedPolicyProcess candidate;
+        try {
+            candidate = new UnifiedPolicyProcess(
+                    MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
+                    Path.of(MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()),
+                    candidatePath,
+                    MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase()
+            );
+            candidateProcess = candidate;
+        } catch (RuntimeException exception) {
+            checkpointSwapStarting = false;
+            workerReady = true;
+            MaidMind.LOGGER.error("[UnifiedPolicy] Could not configure candidate worker", exception);
+            return;
+        }
+
+        candidate.start().whenComplete((status, exception) -> {
+            if (exception != null) {
+                candidate.close();
+                candidateProcess = null;
+                checkpointSwapStarting = false;
+                workerReady = true;
+                MaidMind.LOGGER.error(
+                        "[UnifiedPolicy] Candidate checkpoint rejected; keeping current model",
+                        unwrap(exception)
+                );
+                return;
+            }
+
+            UnifiedPolicyProcess.WorkerStatus currentStatus = workerStatus;
+            if (currentStatus != null
+                    && (status.schemaVersion() != currentStatus.schemaVersion()
+                    || !status.schemaFingerprint().equals(currentStatus.schemaFingerprint()))) {
+                candidate.close();
+                candidateProcess = null;
+                checkpointSwapStarting = false;
+                workerReady = true;
+                MaidMind.LOGGER.error(
+                        "[UnifiedPolicy] Candidate schema mismatch; keeping current model"
+                );
+                return;
+            }
+
+            try {
+                if (promotion != null) {
+                    promotion.run();
+                }
+            } catch (RuntimeException promotionException) {
+                MaidMind.LOGGER.error(
+                        "[UnifiedPolicy] Candidate activation persistence failed",
+                        promotionException
+                );
+            }
+
+            UnifiedPolicyProcess previousProcess = policyProcess;
+            policyProcess = candidate;
+            candidateProcess = null;
+            workerStatus = status;
+            checkpointSwapStarting = false;
+            workerReady = true;
+            if (previousProcess != null) {
+                previousProcess.close();
+            }
+            MaidMind.LOGGER.info(
+                    "[UnifiedPolicy] Candidate model activated: schemaVersion={} fingerprint={} device={}",
+                    status.schemaVersion(),
+                    status.schemaFingerprint(),
+                    status.device()
+            );
+        });
+    }
+
     public void onMaidUnloaded(UUID maidUuid) {
         inFlightMaids.remove(maidUuid);
         UnifiedCombatSequenceExecutor.INSTANCE.onMaidUnloaded(maidUuid);
@@ -226,15 +341,24 @@ public final class UnifiedCombatInferenceRuntime {
 
     public void stop() {
         UnifiedPolicyProcess currentProcess = policyProcess;
+        UnifiedPolicyProcess pendingProcess = candidateProcess;
         policyProcess = null;
+        candidateProcess = null;
+        pendingCheckpointPath = null;
+        pendingCheckpointPromotion = null;
+        checkpointSwapStarting = false;
         server = null;
         workerReady = false;
+        workerStatus = null;
         tickCounter = 0;
         resetMetrics();
         inFlightMaids.clear();
         UnifiedCombatSequenceExecutor.INSTANCE.clear();
         if (currentProcess != null) {
             currentProcess.close();
+        }
+        if (pendingProcess != null) {
+            pendingProcess.close();
         }
     }
 
