@@ -24,7 +24,9 @@ def build_action_histograms(dataset: object) -> np.ndarray:
             (action_types == action_id) & action_mask, axis=1
         )
     totals = np.sum(histograms, axis=1, keepdims=True)
-    return histograms / np.maximum(totals, 1.0)
+    histograms = histograms / np.maximum(totals, 1.0)
+    norms = np.linalg.norm(histograms, axis=1, keepdims=True)
+    return histograms / np.maximum(norms, 1.0e-8)
 
 
 def top_k_indices(similarities: np.ndarray, query_index: int, top_k: int) -> np.ndarray:
