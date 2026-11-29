@@ -278,3 +278,17 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 ```
 
 In addition to reward prediction and random-neighbor comparisons, the evaluator reports train/validation reward quantiles, precision@k for retrieving the training bank's top-decile rewards, results split by top-decile versus ordinary validation-query rewards, and the relationship between sampled current-state cosine similarity and absolute reward gaps. The high-reward precision baseline is the fraction of training-bank entries in its top reward decile, which is the expected precision of uniform random retrieval. These are diagnostic metrics; they do not authorize enabling episodic memory in the live policy by themselves.
+
+
+### Separate live-state retrieval from reward prediction
+
+The two-head query encoder experiment separates the retrieval embedding from reward estimation. Its state encoder learns a state-only contrastive space; an independent reward network predicts the transformed episode reward from the same current observation. The reward loss cannot directly alter the state encoder parameters. This checkpoint uses format version 4, while the evaluator and inference worker remain compatible with older query checkpoints.
+
+Train and evaluate without overwriting previous experiment artifacts:
+
+```powershell
+py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory-output "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --device auto
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto
+```
+
+Compare held-out reward prediction, retrieved reward, top-decile Precision@5, positive-reward rate, and action-histogram cosine against the random-bank baseline. Keep runtime retrieval disabled until retrieval quality is consistently better than random.
