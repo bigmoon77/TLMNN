@@ -109,6 +109,7 @@ public final class MaidMindTlmEvents {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             MaidObservationManager.INSTANCE.tick();
+            InitialCombatPolicy.INSTANCE.tick();
             CombatExperienceRecorder.INSTANCE.tick();
         }
     }
