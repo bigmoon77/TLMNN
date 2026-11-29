@@ -26,6 +26,15 @@ public final class MaidMindTlmEvents {
             return;
         }
 
+        MaidMind.LOGGER.info(
+                "[CombatReward] Maid entity leaving level: maid={} health={} alive={} removed={} removalReason={}",
+                maid.getUUID(),
+                maid.getHealth(),
+                maid.isAlive(),
+                maid.isRemoved(),
+                maid.getRemovalReason()
+        );
+
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
     }
 
