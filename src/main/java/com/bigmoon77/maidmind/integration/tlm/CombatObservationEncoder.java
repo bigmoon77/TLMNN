@@ -61,13 +61,13 @@ public final class CombatObservationEncoder {
                 .map(entity -> entity.entityType().toString())
                 .toList();
         List<String> terrainGroundBlockIds = new ArrayList<>(
-                schema.terrainRadius() * 2 + 1
+                (schema.terrainRadius() * 2 + 1) * (schema.terrainRadius() * 2 + 1)
         );
         List<String> terrainFeetBlockIds = new ArrayList<>(
-                schema.terrainRadius() * 2 + 1
+                (schema.terrainRadius() * 2 + 1) * (schema.terrainRadius() * 2 + 1)
         );
         List<String> terrainHeadBlockIds = new ArrayList<>(
-                schema.terrainRadius() * 2 + 1
+                (schema.terrainRadius() * 2 + 1) * (schema.terrainRadius() * 2 + 1)
         );
         for (int z = -schema.terrainRadius(); z <= schema.terrainRadius(); z++) {
             for (int x = -schema.terrainRadius(); x <= schema.terrainRadius(); x++) {
