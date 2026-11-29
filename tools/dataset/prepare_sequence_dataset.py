@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Convert unified combat action-sequence JSONL records into a NumPy dataset."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+RECORD_VERSION = 1
+ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2}
+MAX_STEPS = 32
+GRID_RADIUS = 8
+MAX_ENTITY_TARGETS = 32
+MAX_WAIT_TICKS = 200
+
+
+class DatasetError(Exception):
+    pass
+
+
+def load_schema(path: Path) -> dict[str, Any]:
+    try:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise DatasetError(f"Cannot read feature schema '{path}': {exc}") from exc
+
+    required = ("schemaVersion", "fingerprint", "inputSize", "featureNames")
+    missing = [key for key in required if key not in schema]
+    if missing:
+        raise DatasetError(f"Feature schema is missing fields: {', '.join(missing)}")
+    if not isinstance(schema["schemaVersion"], int) or isinstance(schema["schemaVersion"], bool):
+        raise DatasetError("Feature schema version must be an integer")
+    if not isinstance(schema["fingerprint"], str) or not schema["fingerprint"]:
+        raise DatasetError("Feature schema fingerprint must be a non-empty string")
+    if not isinstance(schema["inputSize"], int) or isinstance(schema["inputSize"], bool) or schema["inputSize"] < 1:
+        raise DatasetError("Feature schema inputSize must be a positive integer")
+    if not isinstance(schema["featureNames"], list) or len(schema["featureNames"]) != schema["inputSize"]:
+        raise DatasetError("Feature schema featureNames must match inputSize")
+    if not all(isinstance(name, str) for name in schema["featureNames"]):
+        raise DatasetError("Every feature name must be a string")
+    return schema
+
+
+def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dict[str, Any]:
+    if not isinstance(encoded, dict):
+        raise ValueError(f"{name} must be an object")
+    if encoded.get("schemaVersion") != schema["schemaVersion"]:
+        raise ValueError(f"{name} schemaVersion mismatch")
+    if encoded.get("schemaFingerprint") != schema["fingerprint"]:
+        raise ValueError(f"{name} schemaFingerprint mismatch")
+    if encoded.get("featureNames") != schema["featureNames"]:
+        raise ValueError(f"{name} feature order does not match schema")
+
+    values = encoded.get("values")
+    if not isinstance(values, list) or len(values) != schema["inputSize"]:
+        raise ValueError(f"{name} values must contain exactly {schema['inputSize']} numbers")
+    numeric_values: list[float] = []
+    for index, value in enumerate(values):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{name}[{index}] is not numeric")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"{name}[{index}] is not finite")
+        numeric_values.append(number)
+
+    slots = encoded.get("inventorySlots", [])
+    item_ids = encoded.get("inventoryItemIds", [])
+    counts = encoded.get("inventoryCounts", [])
+    if not isinstance(slots, list) or not isinstance(item_ids, list) or not isinstance(counts, list):
+        raise ValueError(f"{name} inventory categorical fields must be arrays")
+    if not (len(slots) == len(item_ids) == len(counts)):
+        raise ValueError(f"{name} inventory categorical arrays must have equal lengths")
+
+    inventory: list[tuple[int, str, int]] = []
+    seen_slots: set[int] = set()
+    for index, (slot, item_id, count) in enumerate(zip(slots, item_ids, counts)):
+        if isinstance(slot, bool) or not isinstance(slot, int) or slot < 0:
+            raise ValueError(f"{name}.inventorySlots[{index}] must be a non-negative integer")
+        if slot in seen_slots:
+            raise ValueError(f"{name} contains duplicate inventory slot {slot}")
+        seen_slots.add(slot)
+        if not isinstance(item_id, str) or not item_id:
+            raise ValueError(f"{name}.inventoryItemIds[{index}] must be a non-empty string")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError(f"{name}.inventoryCounts[{index}] must be a non-negative integer")
+        inventory.append((slot, item_id, count))
+
+    return {
+        "values": numeric_values,
+        "inventory": inventory,
+    }
+
+
+def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(record, dict):
+        raise ValueError("record must be a JSON object")
+    if record.get("schemaVersion") != RECORD_VERSION:
+        raise ValueError(f"unsupported sequence record schemaVersion: {record.get('schemaVersion')}")
+
+    experience = record.get("experience")
+    if not isinstance(experience, dict):
+        raise ValueError("experience object is missing")
+    maid_uuid = experience.get("maidUuid")
+    if not isinstance(maid_uuid, str) or not maid_uuid:
+        raise ValueError("maidUuid must be a non-empty string")
+    game_time = experience.get("gameTime")
+    if isinstance(game_time, bool) or not isinstance(game_time, int):
+        raise ValueError("gameTime must be an integer")
+    reward = experience.get("reward")
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)) or not math.isfinite(float(reward)):
+        raise ValueError("reward must be finite numeric")
+    terminal = experience.get("terminal")
+    if not isinstance(terminal, bool):
+        raise ValueError("terminal must be boolean")
+
+    raw_actions = experience.get("actions")
+    if not isinstance(raw_actions, list) or not 1 <= len(raw_actions) <= MAX_STEPS:
+        raise ValueError(f"actions must contain between 1 and {MAX_STEPS} steps")
+
+    actions: list[tuple[int, int, int, int, int]] = []
+    for index, action in enumerate(raw_actions):
+        if not isinstance(action, dict):
+            raise ValueError(f"actions[{index}] must be an object")
+        action_type = action.get("actionType")
+        if action_type not in ACTION_TYPES:
+            raise ValueError(f"actions[{index}] has unknown actionType: {action_type}")
+        action_id = ACTION_TYPES[action_type]
+        grid_x = action.get("gridX")
+        grid_z = action.get("gridZ")
+        target_index = action.get("targetIndex")
+        duration = action.get("durationTicks")
+
+        values = (grid_x, grid_z, target_index, duration)
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in values):
+            raise ValueError(f"actions[{index}] arguments must be integers")
+        if action_id == ACTION_TYPES["MOVE_TO_CELL"]:
+            if not (-GRID_RADIUS <= grid_x <= GRID_RADIUS and -GRID_RADIUS <= grid_z <= GRID_RADIUS):
+                raise ValueError(f"actions[{index}] movement cell is outside the 17x17 grid")
+            if target_index != -1 or duration != 0:
+                raise ValueError(f"actions[{index}] has invalid MOVE_TO_CELL arguments")
+        elif action_id == ACTION_TYPES["ATTACK_TARGET"]:
+            if grid_x != 0 or grid_z != 0 or not (0 <= target_index < MAX_ENTITY_TARGETS) or duration != 0:
+                raise ValueError(f"actions[{index}] has invalid ATTACK_TARGET arguments")
+        else:
+            if grid_x != 0 or grid_z != 0 or target_index != -1 or not (1 <= duration <= MAX_WAIT_TICKS):
+                raise ValueError(f"actions[{index}] has invalid WAIT arguments")
+        actions.append((action_id, grid_x, grid_z, target_index, duration))
+
+    state = validate_observation(record.get("observation"), schema, "observation")
+    next_encoded = record.get("nextObservation")
+    if terminal:
+        if next_encoded is not None:
+            raise ValueError("terminal record must not contain nextObservation")
+        next_state = None
+    else:
+        next_state = validate_observation(next_encoded, schema, "nextObservation")
+
+    return {
+        "maid_uuid": maid_uuid,
+        "game_time": game_time,
+        "reward": float(reward),
+        "terminal": terminal,
+        "actions": actions,
+        "state": state,
+        "next_state": next_state,
+    }
+
+
+def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool) -> dict[str, Any]:
+    try:
+        import numpy as np
+    except ImportError as exc:
+        raise DatasetError(
+            "NumPy is required. Install dependencies with: python -m pip install -r tools/requirements.txt"
+        ) from exc
+
+    schema = load_schema(schema_path)
+    records: list[dict[str, Any]] = []
+    errors: list[str] = []
+    counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
+
+    try:
+        reader = input_path.open("r", encoding="utf-8")
+    except OSError as exc:
+        raise DatasetError(f"Cannot open sequence file '{input_path}': {exc}") from exc
+
+    with reader:
+        for line_number, line in enumerate(reader, start=1):
+            if not line.strip():
+                continue
+            counts["lines"] += 1
+            try:
+                parsed = parse_record(json.loads(line), schema)
+                records.append(parsed)
+                counts["accepted"] += 1
+                counts["terminal"] += int(parsed["terminal"])
+            except (json.JSONDecodeError, ValueError, TypeError) as exc:
+                counts["invalid"] += 1
+                if len(errors) < 20:
+                    errors.append(f"line {line_number}: {exc}")
+
+    if strict and counts["invalid"]:
+        raise DatasetError(
+            f"Strict mode rejected dataset: {counts['invalid']} invalid records. " + "; ".join(errors[:5])
+        )
+    if not records:
+        raise DatasetError("No valid unified action-sequence records were found")
+
+    vocabulary = sorted({
+        item_id
+        for record in records
+        for _, item_id, _ in record["state"]["inventory"]
+    })
+    vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
+    max_inventory_slots = max(
+        (slot for record in records for slot, _, _ in record["state"]["inventory"]),
+        default=-1,
+    ) + 1
+    max_inventory_slots = max(1, max_inventory_slots)
+
+    sample_count = len(records)
+    input_size = schema["inputSize"]
+    states = np.zeros((sample_count, input_size), dtype=np.float32)
+    next_states = np.zeros((sample_count, input_size), dtype=np.float32)
+    action_types = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
+    move_grid_x = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
+    move_grid_z = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
+    target_indices = np.full((sample_count, MAX_STEPS), -1, dtype=np.int16)
+    wait_ticks = np.zeros((sample_count, MAX_STEPS), dtype=np.int16)
+    action_mask = np.zeros((sample_count, MAX_STEPS), dtype=np.bool_)
+    equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
+    equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
+    rewards = np.zeros(sample_count, dtype=np.float32)
+    terminals = np.zeros(sample_count, dtype=np.bool_)
+    maid_uuids: list[str] = []
+    game_times = np.zeros(sample_count, dtype=np.int64)
+
+    for row, record in enumerate(records):
+        states[row] = record["state"]["values"]
+        if record["next_state"] is not None:
+            next_states[row] = record["next_state"]["values"]
+        for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
+            action_types[row, step_index] = action_id
+            move_grid_x[row, step_index] = grid_x
+            move_grid_z[row, step_index] = grid_z
+            target_indices[row, step_index] = target_index
+            wait_ticks[row, step_index] = duration
+            action_mask[row, step_index] = True
+        for slot, item_id, count in record["state"]["inventory"]:
+            equipment_item_indices[row, slot] = vocabulary_index[item_id]
+            equipment_counts[row, slot] = min(count, 32767)
+        rewards[row] = record["reward"]
+        terminals[row] = record["terminal"]
+        maid_uuids.append(record["maid_uuid"])
+        game_times[row] = record["game_time"]
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        output_path,
+        states=states,
+        next_states=next_states,
+        action_types=action_types,
+        move_grid_x=move_grid_x,
+        move_grid_z=move_grid_z,
+        target_indices=target_indices,
+        wait_ticks=wait_ticks,
+        action_mask=action_mask,
+        equipment_item_indices=equipment_item_indices,
+        equipment_counts=equipment_counts,
+        equipment_vocabulary=np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
+        rewards=rewards,
+        terminals=terminals,
+        maid_uuids=np.asarray(maid_uuids, dtype=np.str_),
+        game_times=game_times,
+        schema_version=np.asarray(schema["schemaVersion"], dtype=np.int32),
+        schema_fingerprint=np.asarray(schema["fingerprint"]),
+        feature_names=np.asarray(schema["featureNames"], dtype=np.str_),
+    )
+
+    return {
+        "input": str(input_path),
+        "output": str(output_path),
+        "schema_version": schema["schemaVersion"],
+        "schema_fingerprint": schema["fingerprint"],
+        "input_size": input_size,
+        "max_sequence_steps": MAX_STEPS,
+        "equipment_vocabulary_size": len(vocabulary) + 1,
+        "counts": counts,
+        "errors": errors,
+        "arrays": {
+            "states": list(states.shape),
+            "action_types": list(action_types.shape),
+            "action_mask": list(action_mask.shape),
+            "equipment_item_indices": list(equipment_item_indices.shape),
+            "next_states": list(next_states.shape),
+        },
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
+    parser.add_argument("--schema", type=Path, help="feature schema (defaults beside input)")
+    parser.add_argument("--output", type=Path, help="output .npz (defaults beside input)")
+    parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
+    args = parser.parse_args()
+
+    schema_path = args.schema or args.input.with_name("combat_feature_schema.json")
+    output_path = args.output or args.input.with_name("combat_sequence_dataset.npz")
+    try:
+        summary = convert_dataset(args.input, schema_path, output_path, args.strict)
+    except DatasetError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if summary["counts"]["invalid"]:
+        print("WARNING: Invalid sequence records were skipped.", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
