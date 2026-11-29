@@ -76,7 +76,7 @@ public record CombatObservation(
                     target.getMaxHealth(),
                     distanceSquared,
                     maid.isAlliedTo(target),
-                    target.isOnGround(),
+                    target.onGround(),
                     lineOfSight
             ));
         }
