@@ -280,6 +280,7 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         candidate.start().whenComplete((status, exception) -> {
+            synchronized (UnifiedCombatInferenceRuntime.this) {
             if (server == null || candidateProcess != candidate) {
                 candidate.close();
                 return;
@@ -336,6 +337,7 @@ public final class UnifiedCombatInferenceRuntime {
                     status.schemaFingerprint(),
                     status.device()
             );
+            }
         });
     }
 
@@ -344,7 +346,7 @@ public final class UnifiedCombatInferenceRuntime {
         UnifiedCombatSequenceExecutor.INSTANCE.onMaidUnloaded(maidUuid);
     }
 
-    public void stop() {
+    public synchronized void stop() {
         UnifiedPolicyProcess currentProcess = policyProcess;
         UnifiedPolicyProcess pendingProcess = candidateProcess;
         policyProcess = null;
