@@ -68,7 +68,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
 
         self.assertTrue(torch.isfinite(loss))
         self.assertEqual(outputs["action_types"].shape, (batch_size, sequence_length, 4))
-        self.assertEqual(outputs["move_grid_x"].shape, (batch_size, sequence_length, 17))
+        self.assertEqual(outputs["move_cells"].shape, (batch_size, sequence_length, 289))
         self.assertIsNotNone(model.environment_encoder.layers[0].linear1.weight.grad)
         self.assertIsNotNone(model.sequence_decoder.layers[0].linear1.weight.grad)
 
