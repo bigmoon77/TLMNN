@@ -67,8 +67,4 @@ public final class UnifiedCombatTask implements IAttackTask {
         ));
     }
 
-    @Override
-    public String getMaidActionSummary() {
-        return "Use the unified reinforcement-learning policy for movement and combat";
-    }
 }
