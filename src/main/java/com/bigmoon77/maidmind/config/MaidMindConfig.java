@@ -54,6 +54,21 @@ public final class MaidMindConfig {
             BUILDER.comment("Inference device: auto, cpu, or cuda.")
                     .define("unified_policy_device", "auto");
 
+    public static final ForgeConfigSpec.IntValue LEARNING_CONTINUOUS_SAMPLE_THRESHOLD =
+            BUILDER.comment(
+                            "Number of newly recorded sequences required before continuous training starts.",
+                            "Training runs in a background process and does not block the server thread."
+                    )
+                    .defineInRange("learning_continuous_sample_threshold", 64, 2, 4096);
+
+    public static final ForgeConfigSpec.IntValue LEARNING_TRAINING_EPOCHS =
+            BUILDER.comment("REINFORCE update epochs per training run.")
+                    .defineInRange("learning_training_epochs", 4, 1, 32);
+
+    public static final ForgeConfigSpec.IntValue LEARNING_TRAINING_BATCH_SIZE =
+            BUILDER.comment("Sequence experience batch size for reinforcement updates.")
+                    .defineInRange("learning_training_batch_size", 16, 1, 256);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {
