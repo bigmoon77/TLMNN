@@ -607,9 +607,17 @@ def _action_name_to_id(name: str | int) -> int:
 def _masked_cross_entropy(logits: Tensor, targets: Tensor, mask: Tensor) -> Tensor:
     if not torch.any(mask):
         return logits.sum() * 0.0
+
+    invalid_targets = mask & (
+        (targets < 0) | (targets >= logits.shape[-1])
+    )
+    if torch.any(invalid_targets):
+        raise ValueError("an unmasked target is outside the logits class range")
+
+    safe_targets = targets.masked_fill(~mask, 0)
     losses = F.cross_entropy(
         logits.reshape(-1, logits.shape[-1]),
-        targets.reshape(-1),
+        safe_targets.reshape(-1),
         reduction="none",
     ).reshape_as(mask)
     return losses[mask].mean()
