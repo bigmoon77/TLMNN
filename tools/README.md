@@ -58,10 +58,10 @@ The converter validates each complete ordered sequence, including its explicit f
 | `target_indices` | [N, 32] | Entity slot for attack tokens; -1 otherwise |
 | `wait_ticks` | [N, 32] | WAIT duration; zero otherwise |
 | `action_mask` | [N, 32] | Valid sequence-token mask |
-| `entity_type_indices` | [N, 32] | Categorical enemy entity-type vocabulary indices |
+| `entity_type_indices` / `next_entity_type_indices` | [N, 32] | Current/next categorical enemy type indices |
 | `entity_type_vocabulary` | [vocabulary_size] | Entity registry identifiers; index 0 is padding |
-| `equipment_item_indices` | [N, inventory_slots] | Categorical item vocabulary indices |
-| `equipment_counts` | [N, inventory_slots] | Stack counts by maid inventory slot |
+| `equipment_item_indices` / `next_equipment_item_indices` | [N, inventory_slots] | Current/next categorical item indices |
+| `equipment_counts` / `next_equipment_counts` | [N, inventory_slots] | Current/next stack counts by maid inventory slot |
 | `equipment_vocabulary` | [vocabulary_size] | Item registry identifiers; index 0 is padding |
 | `rewards`, `terminals` | [N] | Reward for the complete sequence and terminal flag |
 
