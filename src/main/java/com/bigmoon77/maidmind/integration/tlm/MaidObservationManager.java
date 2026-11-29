@@ -196,6 +196,14 @@ public final class MaidObservationManager {
         return Optional.of(CombatObservation.capture(maid));
     }
 
+    /**
+     * Returns a stable copy of currently tracked maid references.
+     * Callers must use these references only on the logical server thread.
+     */
+    public List<EntityMaid> getTrackedMaids() {
+        return List.copyOf(trackedMaids.values());
+    }
+
     public int getTrackedMaidCount() {
         return trackedMaids.size();
     }
