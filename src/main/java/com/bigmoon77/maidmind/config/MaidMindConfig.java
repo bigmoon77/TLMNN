@@ -12,10 +12,17 @@ public final class MaidMindConfig {
 
     public static final ForgeConfigSpec.BooleanValue ENABLE_INITIAL_COMBAT_POLICY =
             BUILDER.comment(
-                            "Enables the experimental heuristic combat policy for loaded maids.",
-                            "Keep false to leave combat control to Touhou Little Maid."
+                            "Enables the legacy single-action heuristic baseline.",
+                            "This is retained for diagnostics and is not the unified neural policy."
                     )
                     .define("enable_initial_combat_policy", false);
+
+    public static final ForgeConfigSpec.BooleanValue ENABLE_TLM_SEQUENCE_DEMONSTRATIONS =
+            BUILDER.comment(
+                            "Records optional Touhou Little Maid melee path/attack demonstrations for unified-policy training.",
+                            "This only records labels; it does not replace or split the deployed neural policy."
+                    )
+                    .define("enable_tlm_sequence_demonstrations", false);
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
