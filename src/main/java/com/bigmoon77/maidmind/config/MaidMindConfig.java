@@ -66,8 +66,11 @@ public final class MaidMindConfig {
                     .defineInRange("learning_training_epochs", 4, 1, 32);
 
     public static final ForgeConfigSpec.IntValue LEARNING_TRAINING_BATCH_SIZE =
-            BUILDER.comment("Sequence experience batch size for reinforcement updates.")
-                    .defineInRange("learning_training_batch_size", 16, 1, 256);
+            BUILDER.comment(
+                            "Sequence experience batch size for reinforcement updates.",
+                            "A larger batch reduces optimizer steps per epoch but uses more GPU memory."
+                    )
+                    .defineInRange("learning_training_batch_size", 32, 1, 256);
 
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
