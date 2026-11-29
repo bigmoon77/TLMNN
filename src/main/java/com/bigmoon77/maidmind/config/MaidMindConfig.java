@@ -5,7 +5,7 @@ import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
 
 /**
- * Server-side runtime settings for the initial combat baseline.
+ * Server-side runtime and data-collection settings for combat experiments.
  */
 public final class MaidMindConfig {
     private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
