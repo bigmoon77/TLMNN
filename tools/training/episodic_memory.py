@@ -217,6 +217,29 @@ class EpisodicMemoryAutoencoder(nn.Module):
         return F.mse_loss(reconstruction, target)
 
 
+class ObservationQueryEncoder(nn.Module):
+    """Maps a live current observation into the episodic-memory latent space."""
+
+    def __init__(self, observation_size: int, latent_size: int = 64) -> None:
+        super().__init__()
+        if observation_size <= 0 or latent_size <= 0:
+            raise ValueError("observation_size and latent_size must be positive")
+        self.observation_size = observation_size
+        self.latent_size = latent_size
+        self.network = nn.Sequential(
+            nn.Linear(observation_size, 256),
+            nn.GELU(),
+            nn.Linear(256, 128),
+            nn.GELU(),
+            nn.Linear(128, latent_size),
+        )
+
+    def forward(self, observations: Tensor) -> Tensor:
+        if observations.ndim != 2 or observations.shape[1] != self.observation_size:
+            raise ValueError("observations have an incompatible shape")
+        return F.normalize(self.network(observations), p=2, dim=1, eps=1.0e-8)
+
+
 @dataclass(frozen=True)
 class RetrievedEpisode:
     index: int
