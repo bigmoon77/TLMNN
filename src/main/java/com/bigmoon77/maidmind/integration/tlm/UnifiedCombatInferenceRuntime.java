@@ -33,6 +33,8 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile MinecraftServer server;
     private volatile boolean workerReady;
     private volatile UnifiedPolicyProcess.WorkerStatus workerStatus;
+    private volatile Path episodicQueryCheckpointPath;
+    private volatile Path episodicMemoryPath;
     private int tickCounter;
     private int metricsTickCounter;
     private long inferenceCount;
@@ -61,6 +63,9 @@ public final class UnifiedCombatInferenceRuntime {
 
         String workerValue = MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim();
         String checkpointValue = MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get().trim();
+        String episodicQueryValue =
+                MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().trim();
+        String episodicMemoryValue = MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
         if (workerValue.isEmpty() || checkpointValue.isEmpty()) {
             MaidMind.LOGGER.error(
                     "[UnifiedPolicy] Worker script and checkpoint paths must be configured"
@@ -68,9 +73,23 @@ public final class UnifiedCombatInferenceRuntime {
             return;
         }
 
+        if (episodicQueryValue.isEmpty() != episodicMemoryValue.isEmpty()) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Episodic query checkpoint and memory bank must both be configured"
+            );
+            return;
+        }
+        episodicQueryCheckpointPath = episodicQueryValue.isEmpty()
+                ? null : Path.of(episodicQueryValue).toAbsolutePath().normalize();
+        episodicMemoryPath = episodicMemoryValue.isEmpty()
+                ? null : Path.of(episodicMemoryValue).toAbsolutePath().normalize();
+
         Path workerPath = Path.of(workerValue).toAbsolutePath().normalize();
         Path checkpointPath = Path.of(checkpointValue).toAbsolutePath().normalize();
-        if (!Files.isRegularFile(workerPath) || !Files.isRegularFile(checkpointPath)) {
+        if (!Files.isRegularFile(workerPath) || !Files.isRegularFile(checkpointPath)
+                || (episodicQueryCheckpointPath != null
+                && (!Files.isRegularFile(episodicQueryCheckpointPath)
+                || !Files.isRegularFile(episodicMemoryPath)))) {
             MaidMind.LOGGER.error(
                     "[UnifiedPolicy] Worker or checkpoint file does not exist: worker={} checkpoint={}",
                     workerPath,
@@ -84,7 +103,9 @@ public final class UnifiedCombatInferenceRuntime {
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     workerPath,
                     checkpointPath,
-                    MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase()
+                    MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase(),
+                    episodicQueryCheckpointPath,
+                    episodicMemoryPath
             );
             policyProcess.start().whenComplete((status, exception) -> {
                 if (exception != null) {
@@ -102,6 +123,11 @@ public final class UnifiedCombatInferenceRuntime {
                         status.schemaVersion(),
                         status.schemaFingerprint(),
                         status.device()
+                );
+                MaidMind.LOGGER.info(
+                        "[UnifiedPolicy] Episodic memory: enabled={} entries={}",
+                        status.episodicMemoryEnabled(),
+                        status.episodicMemoryEntries()
                 );
             });
             int intervalTicks = MaidMindConfig.UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS.get();
@@ -232,6 +258,13 @@ public final class UnifiedCombatInferenceRuntime {
                 inferenceResult.inferenceTimeMs(),
                 nanosToMillis(roundTripElapsedNanos)
         );
+        if (!inferenceResult.memories().isEmpty()) {
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy][EpisodicMemory] Retrieved experiences: maid={} memories={}",
+                    maidUuid,
+                    inferenceResult.memories()
+            );
+        }
     }
 
     public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
@@ -268,7 +301,9 @@ public final class UnifiedCombatInferenceRuntime {
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     Path.of(MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()),
                     candidatePath,
-                    MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase()
+                    MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase(),
+                    episodicQueryCheckpointPath,
+                    episodicMemoryPath
             );
             candidateProcess = candidate;
         } catch (RuntimeException exception) {
@@ -356,6 +391,8 @@ public final class UnifiedCombatInferenceRuntime {
         server = null;
         workerReady = false;
         workerStatus = null;
+        episodicQueryCheckpointPath = null;
+        episodicMemoryPath = null;
         tickCounter = 0;
         resetMetrics();
         inFlightMaids.clear();
