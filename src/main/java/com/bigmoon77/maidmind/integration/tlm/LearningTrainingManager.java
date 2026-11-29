@@ -265,7 +265,6 @@ public final class LearningTrainingManager {
         if (process != null && process.isAlive()) {
             process.destroyForcibly();
         }
-        trainingExecutor.shutdownNow();
         training.set(false);
     }
 }
