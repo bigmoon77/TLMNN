@@ -44,8 +44,8 @@ public final class LearningModeCommand {
     private static int showStatus(CommandSourceStack source) {
         LearningMode mode = LearningModeController.getMode();
         source.sendSuccess(
-                () -> Component.literal("MaidMind learning mode: " + mode.id()
-                        + ". " + LearningModeController.getModeDescription(mode)),
+                () -> Component.literal("現在の学習モード: " + mode.getDisplayName() + " (" + mode.id() + ")。"
+                        + LearningModeController.getModeDescription(mode)),
                 false
         );
         return 1;
@@ -57,15 +57,15 @@ public final class LearningModeCommand {
             mode = LearningMode.fromId(modeId);
         } catch (IllegalArgumentException exception) {
             source.sendFailure(Component.literal(
-                    "Unknown learning mode. Available: inference_only, continuous, batch"
+                    "不明な学習モードです。使用可能なモード: inference_only, continuous, batch"
             ));
             return 0;
         }
 
         LearningModeController.setMode(mode);
         source.sendSuccess(
-                () -> Component.literal("MaidMind learning mode set to " + mode.id()
-                        + ". " + LearningModeController.getModeDescription(mode)),
+                () -> Component.literal("学習モードを「" + mode.getDisplayName() + " (" + mode.id() + ")」に変更しました。"
+                        + LearningModeController.getModeDescription(mode)),
                 true
         );
         return 1;
