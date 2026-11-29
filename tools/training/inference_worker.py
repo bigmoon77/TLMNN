@@ -159,6 +159,7 @@ class UnifiedPolicyInference:
                 terrain_tensor,
                 item_tensor,
                 count_tensor,
+                stochastic=observation.get("stochastic", False) is True,
             )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
