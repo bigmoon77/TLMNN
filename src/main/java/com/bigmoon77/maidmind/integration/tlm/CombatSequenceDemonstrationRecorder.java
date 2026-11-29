@@ -1,0 +1,213 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
+import com.github.tartaric-academy.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaric-academy.touhoulittlemaid.entity.ai.brain.task.IAttackTask;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Optional teacher-data collector for the unified policy.
+ *
+ * It observes the existing TLM melee navigation path and attack target as
+ * demonstrations. It never issues movement or combat commands.
+ */
+public final class CombatSequenceDemonstrationRecorder {
+    public static final CombatSequenceDemonstrationRecorder INSTANCE =
+            new CombatSequenceDemonstrationRecorder();
+
+    private static final int EXPERIENCE_WINDOW_TICKS = 20;
+
+    private final Map<UUID, PendingSequence> pendingSequences = new HashMap<>();
+
+    private CombatSequenceDemonstrationRecorder() {
+    }
+
+    public void tick() {
+        if (!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()) {
+            pendingSequences.clear();
+            return;
+        }
+
+        for (EntityMaid maid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
+            PendingSequence pending = pendingSequences.get(maid.getUUID());
+            if (pending != null) {
+                if (!maid.isAlive()) {
+                    finish(maid, pending, null, true);
+                    continue;
+                }
+                if (maid.level().getGameTime() - pending.gameTime() >= EXPERIENCE_WINDOW_TICKS) {
+                    finish(maid, pending, CombatObservation.capture(maid), false);
+                }
+            }
+        }
+
+        for (EntityMaid maid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
+            if (!maid.isAlive() || pendingSequences.containsKey(maid.getUUID())) {
+                continue;
+            }
+            if (!(maid.getTask() instanceof IAttackTask)) {
+                continue;
+            }
+
+            CombatObservation observation = CombatObservation.capture(maid);
+            List<CombatActionSequence.ActionStep> actions =
+                    captureDemonstrationActions(maid, observation);
+            if (actions.isEmpty()) {
+                continue;
+            }
+
+            CombatRewardTracker.INSTANCE.drain(maid.getUUID());
+            pendingSequences.put(
+                    maid.getUUID(),
+                    new PendingSequence(
+                            maid.getUUID(),
+                            observation.gameTime(),
+                            observation,
+                            actions
+                    )
+            );
+        }
+    }
+
+    public void onMaidDeath(EntityMaid maid) {
+        PendingSequence pending = pendingSequences.remove(maid.getUUID());
+        if (pending != null) {
+            finish(maid, pending, null, true);
+        }
+    }
+
+    public void cancel(EntityMaid maid) {
+        pendingSequences.remove(maid.getUUID());
+    }
+
+    public void clear() {
+        pendingSequences.clear();
+    }
+
+    private void finish(
+            EntityMaid maid,
+            PendingSequence pending,
+            CombatObservation nextObservation,
+            boolean terminal
+    ) {
+        pendingSequences.remove(maid.getUUID());
+        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID());
+        CombatSequenceExperience experience = new CombatSequenceExperience(
+                pending.maidUuid(),
+                pending.gameTime(),
+                pending.observation(),
+                pending.actions(),
+                reward,
+                nextObservation,
+                terminal
+        );
+        CombatSequenceRecorder.INSTANCE.record(experience);
+    }
+
+    private List<CombatActionSequence.ActionStep> captureDemonstrationActions(
+            EntityMaid maid,
+            CombatObservation observation
+    ) {
+        List<CombatActionSequence.ActionStep> actions = new ArrayList<>();
+        boolean pathComplete = true;
+        Path path = maid.getNavigation().getPath();
+
+        if (path != null && !path.isDone()) {
+            int previousX = 0;
+            int previousZ = 0;
+            int startIndex = path.getNextNodeIndex();
+            for (int nodeIndex = startIndex; nodeIndex < path.getNodeCount(); nodeIndex++) {
+                if (actions.size() >= CombatActionSequence.MAX_STEPS - 2) {
+                    pathComplete = false;
+                    break;
+                }
+
+                Node node = path.getNode(nodeIndex);
+                int gridX = node.x - observation.terrain().centerX();
+                int gridZ = node.z - observation.terrain().centerZ();
+
+                if (gridX == previousX && gridZ == previousZ) {
+                    continue;
+                }
+                if (gridX < -CombatActionSequence.GRID_RADIUS
+                        || gridX > CombatActionSequence.GRID_RADIUS
+                        || gridZ < -CombatActionSequence.GRID_RADIUS
+                        || gridZ > CombatActionSequence.GRID_RADIUS) {
+                    pathComplete = false;
+                    break;
+                }
+
+                int deltaX = Math.abs(gridX - previousX);
+                int deltaZ = Math.abs(gridZ - previousZ);
+                if (deltaX > 1 || deltaZ > 1 || (deltaX == 0 && deltaZ == 0)) {
+                    pathComplete = false;
+                    break;
+                }
+
+                TerrainObservation.Cell cell = observation.terrain().cellAt(gridX, gridZ);
+                if (cell == null || !cell.hasGround() || !cell.standable()) {
+                    pathComplete = false;
+                    break;
+                }
+
+                actions.add(CombatActionSequence.ActionStep.moveToCell(gridX, gridZ));
+                previousX = gridX;
+                previousZ = gridZ;
+            }
+            if (path.getNextNodeIndex() < path.getNodeCount()
+                    && actions.size() < path.getNodeCount() - path.getNextNodeIndex()) {
+                pathComplete = false;
+            }
+        }
+
+        Optional<LivingEntity> attackTarget = maid.getBrain().getMemory(
+                MemoryModuleType.ATTACK_TARGET
+        );
+        if (pathComplete && attackTarget.isPresent()
+                && maid.getTask() instanceof IAttackTask attackTask
+                && attackTask.canAttack(maid, attackTarget.get())) {
+            int targetIndex = findEntitySlot(observation, attackTarget.get().getUUID());
+            if (targetIndex >= 0) {
+                actions.add(CombatActionSequence.ActionStep.attackTarget(targetIndex));
+            }
+        }
+
+        if (actions.isEmpty()) {
+            return List.of();
+        }
+
+        actions.add(CombatActionSequence.ActionStep.endSequence());
+        return List.copyOf(actions);
+    }
+
+    private int findEntitySlot(CombatObservation observation, UUID targetUuid) {
+        for (int index = 0; index < observation.nearbyEntities().size(); index++) {
+            if (observation.nearbyEntities().get(index).uuid().equals(targetUuid)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private record PendingSequence(
+            UUID maidUuid,
+            long gameTime,
+            CombatObservation observation,
+            List<CombatActionSequence.ActionStep> actions
+    ) {
+        private PendingSequence {
+            actions = List.copyOf(actions);
+        }
+    }
+}
