@@ -26,6 +26,35 @@ from unified_combat_policy import (
 )
 
 
+def _remap_vocabulary_indices(
+    indices: np.ndarray,
+    source_vocabulary: list[str],
+    target_vocabulary: list[str],
+    vocabulary_name: str,
+) -> np.ndarray:
+    if (
+        not source_vocabulary
+        or not target_vocabulary
+        or source_vocabulary[0] != "<padding>"
+        or target_vocabulary[0] != "<padding>"
+    ):
+        raise ValueError(f"{vocabulary_name} must start with <padding>")
+    if len(set(source_vocabulary)) != len(source_vocabulary):
+        raise ValueError(f"dataset {vocabulary_name} contains duplicate entries")
+    if len(set(target_vocabulary)) != len(target_vocabulary):
+        raise ValueError(f"checkpoint {vocabulary_name} contains duplicate entries")
+    if np.any(indices < 0) or np.any(indices >= len(source_vocabulary)):
+        raise ValueError(f"dataset {vocabulary_name} index is outside its vocabulary")
+
+    target_indices = {
+        value: index for index, value in enumerate(target_vocabulary)
+    }
+    remap = np.zeros(len(source_vocabulary), dtype=np.int64)
+    for source_index, value in enumerate(source_vocabulary):
+        remap[source_index] = target_indices.get(value, 0)
+    return remap[indices]
+
+
 def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
     with np.load(path, allow_pickle=False) as data:
         schema_version = int(data["schema_version"])
@@ -38,9 +67,9 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
         if fingerprint != str(checkpoint["schema_fingerprint"]):
             raise ValueError("dataset schema fingerprint does not match checkpoint")
 
-        for key in ("entity_type_vocabulary", "terrain_block_vocabulary", "equipment_vocabulary"):
-            if data[key].astype(str).tolist() != checkpoint[key]:
-                raise ValueError(f"dataset {key} does not match checkpoint")
+        entity_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
+        terrain_vocabulary = data["terrain_block_vocabulary"].astype(str).tolist()
+        equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
 
         arrays = {
             "states": data["states"].astype(np.float32),
@@ -56,6 +85,25 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
             "action_mask": data["action_mask"].astype(np.bool_),
             "rewards": data["rewards"].astype(np.float32),
         }
+
+    arrays["entity_type_indices"] = _remap_vocabulary_indices(
+        arrays["entity_type_indices"],
+        entity_vocabulary,
+        checkpoint["entity_type_vocabulary"],
+        "entity_type_vocabulary",
+    )
+    arrays["terrain_block_indices"] = _remap_vocabulary_indices(
+        arrays["terrain_block_indices"],
+        terrain_vocabulary,
+        checkpoint["terrain_block_vocabulary"],
+        "terrain_block_vocabulary",
+    )
+    arrays["equipment_item_indices"] = _remap_vocabulary_indices(
+        arrays["equipment_item_indices"],
+        equipment_vocabulary,
+        checkpoint["equipment_vocabulary"],
+        "equipment_vocabulary",
+    )
 
     if arrays["states"].shape[0] < 2:
         raise ValueError("REINFORCE requires at least two completed sequence experiences")
