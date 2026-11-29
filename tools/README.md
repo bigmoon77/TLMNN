@@ -158,6 +158,26 @@ py -m unittest discover -s tools/training -p "test_*.py"
 ```
 
 
+### Train the regularized episodic-memory encoder
+
+The regularized trainer standardizes descriptor features and adds VICReg-style variance and covariance penalties to reconstruction loss. Normalization parameters are saved in the checkpoint and applied by the evaluator.
+
+Keep the original model and memory bank. Use separate output names for the experiment:
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_vicreg.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_vicreg.npz" --device auto
+```
+
+The default regularization weights are `--variance-weight 0.1` and `--covariance-weight 0.01`. Use `--minimum-feature-std 0.05` to set the lower bound for feature standard deviations. Batch size must be at least 2.
+
+Evaluate the new files with the same evaluator:
+
+```powershell
+py tools/training/evaluate_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_vicreg.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_vicreg.npz" --top-k 5 --query-index 0 --device auto
+```
+
+Compare the new effective rank and retrieval metrics with the original model. A higher effective rank alone is not sufficient; retrieval should also outperform the random-neighbor baseline while reconstruction remains useful.
+
 ### Evaluate episodic-memory retrieval
 
 After training the episodic-memory encoder, run leave-one-out retrieval evaluation:
