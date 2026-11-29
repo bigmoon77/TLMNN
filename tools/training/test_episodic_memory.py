@@ -11,6 +11,7 @@ from episodic_memory import (
     denormalize_descriptors,
     fit_descriptor_normalizer,
     normalize_descriptors,
+    semantic_contrastive_loss,
     vicreg_regularization_loss,
 )
 
@@ -66,6 +67,16 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(covariance_loss))
         self.assertIsNotNone(latent.grad)
 
+    def test_semantic_contrastive_loss_backpropagates(self):
+        latent = torch.randn(8, 6, requires_grad=True)
+        states = torch.randn(8, 10)
+        rewards = torch.linspace(-1.0, 1.0, 8)
+        loss = semantic_contrastive_loss(latent, states, rewards)
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        self.assertIsNotNone(latent.grad)
+        self.assertTrue(torch.isfinite(latent.grad).all())
+
     def test_autoencoder_compresses_and_reconstructs_descriptor(self):
         descriptors = torch.randn(4, 64)
         model = EpisodicMemoryAutoencoder(descriptor_size=64, latent_size=8)
@@ -76,6 +87,12 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertEqual(reconstruction.shape, descriptors.shape)
         self.assertTrue(torch.isfinite(loss))
         self.assertIsNotNone(model.encoder[0].weight.grad)
+        reward_loss = torch.nn.functional.mse_loss(
+            model.predict_reward(latent), torch.zeros(4, 1)
+        )
+        reward_loss.backward()
+        self.assertEqual(model.predict_reward(latent).shape, (4, 1))
+        self.assertIsNotNone(model.reward_predictor[0].weight.grad)
 
     def test_index_returns_most_similar_episode(self):
         vectors = np.asarray([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]], dtype=np.float32)
