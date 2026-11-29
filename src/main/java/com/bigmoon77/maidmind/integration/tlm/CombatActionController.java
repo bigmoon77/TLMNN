@@ -89,10 +89,12 @@ public final class CombatActionController {
         switch (action) {
             case HOLD -> {
                 maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+                maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
                 maid.getNavigation().stop();
                 return CombatActionResult.ACCEPTED;
             }
             case APPROACH_TARGET -> {
+                maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
                 maid.getBrain().setMemory(
                         MemoryModuleType.WALK_TARGET,
                         new WalkTarget(target, (float) MOVEMENT_SPEED, 1)
@@ -100,6 +102,7 @@ public final class CombatActionController {
                 return CombatActionResult.ACCEPTED;
             }
             case RETREAT_FROM_TARGET -> {
+                maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
                 return retreat(maid, target, observation.terrain())
                         ? CombatActionResult.ACCEPTED
                         : CombatActionResult.NO_SAFE_RETREAT_POSITION;
