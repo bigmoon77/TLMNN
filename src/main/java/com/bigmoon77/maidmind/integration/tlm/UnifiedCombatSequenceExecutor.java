@@ -90,7 +90,9 @@ public final class UnifiedCombatSequenceExecutor {
             }
         }
 
-        executions.put(maid.getUUID(), new Execution(observation, sequence));
+        Execution execution = new Execution(maid, observation, sequence);
+        execution.suppressOwnerFollowTeleport();
+        executions.put(maid.getUUID(), execution);
         MaidMind.LOGGER.info(
                 "[UnifiedPolicy] Sequence accepted: maid={} tokens={}",
                 maid.getUUID(), sequence.steps().size()
@@ -167,12 +169,14 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            cancel(maid, String.format(
+            String timeoutReason = String.format(
                     "waypoint movement timed out: target=(%.2f, %.2f, %.2f) current=(%.2f, %.2f, %.2f) distance=%.2f",
                     targetX, targetY, targetZ,
                     maid.getX(), maid.getY(), maid.getZ(),
                     Math.sqrt(distanceSquared)
-            ));
+            );
+            boolean safetyTeleported = trySafetyTeleportToOwner(maid);
+            cancel(maid, timeoutReason + " safetyTeleportToOwner=" + safetyTeleported);
             return;
         }
 
@@ -261,6 +265,15 @@ public final class UnifiedCombatSequenceExecutor {
         return maid.level().noCollision(maid, destination);
     }
 
+    private boolean trySafetyTeleportToOwner(EntityMaid maid) {
+        LivingEntity owner = maid.getOwner();
+        if (owner == null || owner.isRemoved() || !owner.isAlive()
+                || owner.level() != maid.level()) {
+            return false;
+        }
+        return maid.teleportToOwner(owner);
+    }
+
     private LivingEntity findTarget(EntityMaid maid, UUID targetUuid) {
         if (targetUuid == null) {
             return null;
@@ -279,6 +292,7 @@ public final class UnifiedCombatSequenceExecutor {
 
     private void finish(EntityMaid maid, Execution execution) {
         executions.remove(maid.getUUID());
+        execution.restoreOwnerFollowTeleport();
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
@@ -317,6 +331,10 @@ public final class UnifiedCombatSequenceExecutor {
             maid.getMoveControl().setWantedPosition(
                     maid.getX(), maid.getY(), maid.getZ(), 0.0
             );
+            Execution execution = executions.get(maid.getUUID());
+            if (execution != null) {
+                execution.restoreOwnerFollowTeleport();
+            }
             cancel(maid.getUUID(), reason);
         }
     }
@@ -347,10 +365,42 @@ public final class UnifiedCombatSequenceExecutor {
         private int stepIndex;
         private int elapsedTicks;
         private int totalTicks;
+        private final boolean ownerFollowTeleportSuppressed;
+        private final net.minecraft.core.BlockPos originalRestrictCenter;
+        private final float originalRestrictRadius;
 
-        private Execution(CombatObservation observation, CombatActionSequence sequence) {
+        private Execution(
+                EntityMaid maid,
+                CombatObservation observation,
+                CombatActionSequence sequence
+        ) {
+            this.maid = maid;
             this.observation = observation;
             this.sequence = sequence;
+            this.originalRestrictCenter = maid.getRestrictCenter();
+            this.originalRestrictRadius = maid.getRestrictRadius();
+            this.ownerFollowTeleportSuppressed = !maid.isHomeModeEnable();
+        }
+
+        private void suppressOwnerFollowTeleport() {
+            if (ownerFollowTeleportSuppressed) {
+                observationMaid().restrictTo(originalRestrictCenter, 1024);
+            }
+        }
+
+        private EntityMaid observationMaid() {
+            return maid;
+        }
+
+        private final EntityMaid maid;
+
+        private void restoreOwnerFollowTeleport() {
+            if (ownerFollowTeleportSuppressed) {
+                maid.restrictTo(
+                        originalRestrictCenter,
+                        Math.round(originalRestrictRadius)
+                );
+            }
         }
     }
 }
