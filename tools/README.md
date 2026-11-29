@@ -156,3 +156,14 @@ Run its tests with:
 ```powershell
 py -m unittest discover -s tools/training -p "test_*.py"
 ```
+
+
+### Evaluate episodic-memory retrieval
+
+After training the episodic-memory encoder, run leave-one-out retrieval evaluation:
+
+```powershell
+py tools/training/evaluate_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank.npz" --top-k 5 --query-index 0 --device auto
+```
+
+The evaluator excludes each query episode from its own neighbor set, verifies that the checkpoint and latent bank match the dataset, and reports similarity, reward, and action-histogram metrics. `--query-index` prints the nearest episodes for one sample. This is currently an offline whole-episode comparison: it includes actions, next state, and reward, and must not be used as a live decision-time query until a separate current-observation encoder is implemented.
