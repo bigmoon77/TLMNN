@@ -61,8 +61,11 @@ The manager retains live entity references only while those entities are loaded,
 - Projectile arc, gravity, projectile size, and entity hits remain weapon/controller responsibilities. The point-to-point ray is the initial obstruction test; curved trajectories can be sampled as multiple segments later.
 - Terrain capture is on-demand through `MaidObservationManager.captureTerrain(UUID)`, on the logical server thread. It is not scanned every server tick.
 - `CombatObservation` combines a fresh `MaidSnapshot`, nearby living-entity values, `TerrainObservation`, and per-target line-of-sight results.
-- Nearby entity observations use a default 16-block search radius (maximum 32), are sorted by distance, and contain UUID, entity type, relative position, velocity, health, alliance, grounded state, and line of sight.
-- The `allied` flag uses Minecraft's entity alliance check. A non-allied entity is not automatically classified as hostile; target filtering and combat intent belong to the policy/controller layer.
+- Nearby entity observations use a default 16-block search radius (maximum 32) and contain UUID, entity type, relative position, velocity, health, alliance, grounded state, and line of sight.
+- The maid owner is inserted as the first entity token whenever the owner is alive and in the same dimension, even when outside the nearby-entity radius. This gives the policy a stable owner-position reference; the owner is always marked allied and cannot be selected as an attack target.
+- Other loaded living entities are ordered with nearby maids first, hostile entities second, and remaining entities afterward; each group is ordered by distance. This reserves observation capacity for team coordination while retaining enemy targets.
+- Every `EntityMaid` is treated as allied for NN target masking, including maids owned by different players. Their entity type, relative position, velocity, health, and distance are visible to the shared policy, enabling cross-owner team coordination.
+- The `hostile` observation flag is derived from Minecraft's `Enemy` marker interface and is used to gate formation rewards. A non-allied entity is not automatically classified as hostile.
 - `captureCombatObservation(UUID)` runs on demand on the logical server thread. Its result contains only copied values and immutable records, so it can be passed to the background AI worker. It is not yet scheduled automatically.
 - World/entity access remains on the game thread.
 
@@ -81,6 +84,8 @@ The manager retains live entity references only while those entities are loaded,
 
 The initial scalar reward is intentionally transparent and easy to tune:
 
+- When neither the starting nor ending observation contains a hostile entity, a completed sequence receives a small potential-based formation reward: progress toward the owner's 6-block comfort radius is weighted by 0.05 per block, and progress toward the nearest allied maid's 4-block spacing is weighted by 0.025 per block. Each component is clamped to avoid dominating combat feedback.
+- Formation reward is disabled whenever a hostile entity is visible in either endpoint observation, preserving combat reward priority.
 - Damage dealt: +1.0 per damage point.
 - Damage received: -1.0 per damage point.
 - Defeat: +5.0.
