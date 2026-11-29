@@ -331,10 +331,6 @@ public final class UnifiedCombatSequenceExecutor {
             maid.getMoveControl().setWantedPosition(
                     maid.getX(), maid.getY(), maid.getZ(), 0.0
             );
-            Execution execution = executions.get(maid.getUUID());
-            if (execution != null) {
-                execution.restoreOwnerFollowTeleport();
-            }
             cancel(maid.getUUID(), reason);
         }
     }
