@@ -94,8 +94,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             parse_record(record, self.schema)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_end_token_must_be_last(self):
         record = self.make_record()
@@ -109,3 +107,7 @@ if __name__ == "__main__":
         record["experience"]["actions"].pop()
         with self.assertRaisesRegex(ValueError, "must end with END_SEQUENCE"):
             parse_record(record, self.schema)
+
+
+if __name__ == "__main__":
+    unittest.main()
