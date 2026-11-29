@@ -201,7 +201,11 @@ public final class CombatSequenceDemonstrationRecorder {
     }
 
     private int findEntitySlot(CombatObservation observation, UUID targetUuid) {
-        for (int index = 0; index < observation.nearbyEntities().size(); index++) {
+        int entityLimit = Math.min(
+                observation.nearbyEntities().size(),
+                CombatActionSequence.MAX_ENTITY_TARGETS
+        );
+        for (int index = 0; index < entityLimit; index++) {
             if (observation.nearbyEntities().get(index).uuid().equals(targetUuid)) {
                 return index;
             }
