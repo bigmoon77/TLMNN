@@ -96,6 +96,19 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
 
 
+
+    def test_attack_target_must_reference_an_observed_entity(self):
+        record = self.make_record()
+        record["experience"]["actions"][1]["targetIndex"] = 1
+        with self.assertRaisesRegex(ValueError, "outside the observed entity slots"):
+            parse_record(record, self.schema)
+
+    def test_categorical_fields_are_required(self):
+        record = self.make_record()
+        del record["observation"]["entityTypeIds"]
+        with self.assertRaisesRegex(ValueError, "missing categorical fields"):
+            parse_record(record, self.schema)
+
     def test_end_token_must_be_last(self):
         record = self.make_record()
         end_token = record["experience"]["actions"].pop()
