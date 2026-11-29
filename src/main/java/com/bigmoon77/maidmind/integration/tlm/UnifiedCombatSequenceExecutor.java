@@ -221,7 +221,9 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            cancel(maid, "attack approach timed out");
+            boolean safetyTeleported = trySafetyTeleportToOwner(maid);
+            cancel(maid, "attack approach timed out safetyTeleportToOwner="
+                    + safetyTeleported);
             return;
         }
 
