@@ -3,7 +3,13 @@ import unittest
 
 import numpy as np
 
-from evaluate_episodic_memory import build_action_histograms, top_k_indices
+from evaluate_episodic_memory import (
+    build_action_histograms,
+    compute_latent_statistics,
+    compute_random_neighbor_baseline,
+    compute_reconstruction_metrics,
+    top_k_indices,
+)
 
 
 class EpisodicMemoryEvaluationTests(unittest.TestCase):
@@ -15,6 +21,35 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         neighbors = top_k_indices(similarities, query_index=0, top_k=2)
         self.assertEqual(neighbors.tolist(), [1, 2])
         self.assertNotIn(0, neighbors.tolist())
+
+
+    def test_latent_statistics_detect_collapsed_dimensions(self):
+        rng = np.random.default_rng(3)
+        vectors = np.column_stack((rng.normal(size=128), np.zeros((128, 3)))).astype(np.float32)
+        metrics = compute_latent_statistics(vectors, pair_sample_count=1000)
+        self.assertEqual(metrics["latent_active_dimensions"], 1)
+        self.assertGreaterEqual(metrics["latent_effective_rank"], 1.0)
+        self.assertLess(metrics["latent_effective_rank"], 1.01)
+        self.assertTrue(np.isfinite(metrics["random_pair_cosine_mean"]))
+
+    def test_reconstruction_metrics_split_descriptor_sections(self):
+        descriptor = np.zeros((2, 2 * 5 + 32 * 9 + 2), dtype=np.float32)
+        reconstruction = descriptor.copy()
+        reconstruction[:, :5] = 1.0
+        metrics = compute_reconstruction_metrics(descriptor, reconstruction, observation_size=5)
+        self.assertEqual(metrics["state"], 1.0)
+        self.assertEqual(metrics["next_state"], 0.0)
+        self.assertEqual(metrics["actions"], 0.0)
+        self.assertEqual(metrics["reward"], 0.0)
+        self.assertEqual(metrics["terminal"], 0.0)
+
+    def test_random_baseline_is_deterministic(self):
+        rewards = np.asarray([1.0, 0.0, -1.0], dtype=np.float32)
+        histograms = np.asarray([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]], dtype=np.float32)
+        first = compute_random_neighbor_baseline(rewards, histograms, top_k=1, seed=5)
+        second = compute_random_neighbor_baseline(rewards, histograms, top_k=1, seed=5)
+        self.assertEqual(first, second)
+        self.assertTrue(0.0 <= first["random_neighbor_positive_reward_rate"] <= 1.0)
 
     def test_action_histograms_are_l2_normalized(self):
         dataset = {
