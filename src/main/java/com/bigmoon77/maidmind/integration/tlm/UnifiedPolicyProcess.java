@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class UnifiedPolicyProcess implements AutoCloseable {
     private static final Gson GSON = new Gson();
-    private static final Request STOP_REQUEST = new Request(null, null);
+    private static final Request STOP_REQUEST = new Request(null, 0, null, null);
 
     private final String pythonExecutable;
     private final Path workerScript;
@@ -83,7 +83,12 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             throw new IllegalStateException("Inference process is closed");
         }
         CompletableFuture<CombatActionSequence> result = new CompletableFuture<>();
-        requests.add(new Request(GSON.toJson(observation), result));
+        requests.add(new Request(
+                GSON.toJson(observation),
+                observation.schemaVersion(),
+                observation.schemaFingerprint(),
+                result
+        ));
         return result;
     }
 
@@ -137,8 +142,16 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                     if (responseLine == null) {
                         throw new IOException("Inference worker exited while processing a request");
                     }
-                    CombatActionSequence sequence = parseSequence(responseLine);
-                    request.result().complete(sequence);
+                    try {
+                        CombatActionSequence sequence = parseSequence(
+                                responseLine,
+                                request.schemaVersion(),
+                                request.schemaFingerprint()
+                        );
+                        request.result().complete(sequence);
+                    } catch (IOException exception) {
+                        request.result().completeExceptionally(exception);
+                    }
                     pending.remove(request);
                 }
             }
@@ -165,7 +178,11 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         }
     }
 
-    private static CombatActionSequence parseSequence(String responseLine) throws IOException {
+    private static CombatActionSequence parseSequence(
+            String responseLine,
+            int expectedSchemaVersion,
+            String expectedSchemaFingerprint
+    ) throws IOException {
         JsonObject response;
         try {
             response = JsonParser.parseString(responseLine).getAsJsonObject();
@@ -177,6 +194,12 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                     ? response.get("error").getAsString()
                     : "unknown inference worker error";
             throw new IOException("Inference worker rejected observation: " + message);
+        }
+        if (!response.has("schemaVersion")
+                || response.get("schemaVersion").getAsInt() != expectedSchemaVersion
+                || !response.has("schemaFingerprint")
+                || !response.get("schemaFingerprint").getAsString().equals(expectedSchemaFingerprint)) {
+            throw new IOException("Inference response schema does not match the submitted observation");
         }
         JsonElement actionsElement = response.get("actions");
         if (actionsElement == null || !actionsElement.isJsonArray()) {
@@ -242,6 +265,8 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
 
     private record Request(
             String json,
+            int schemaVersion,
+            String schemaFingerprint,
             CompletableFuture<CombatActionSequence> result
     ) {
     }
