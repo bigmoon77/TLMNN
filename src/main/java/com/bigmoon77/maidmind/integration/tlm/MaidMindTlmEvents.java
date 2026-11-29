@@ -3,6 +3,8 @@ package com.bigmoon77.maidmind.integration.tlm;
 import com.bigmoon77.maidmind.MaidMind;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
+import com.bigmoon77.maidmind.command.LearningModeCommand;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
@@ -14,7 +16,13 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 public final class MaidMindTlmEvents {
     @SubscribeEvent
+    public void onRegisterCommands(RegisterCommandsEvent event) {
+        LearningModeCommand.register(event);
+    }
+
+    @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
+        LearningModeController.reset();
         CombatExperienceStorage.load(event.getServer());
         UnifiedCombatInferenceRuntime.INSTANCE.start(event.getServer());
     }
