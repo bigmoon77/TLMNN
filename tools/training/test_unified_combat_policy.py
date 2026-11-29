@@ -1,0 +1,77 @@
+"""Shape and shared-gradient tests for the unified sequence policy."""
+
+import unittest
+
+import torch
+
+from unified_combat_policy import (
+    ATTACK_TARGET,
+    END_SEQUENCE,
+    MOVE_TO_CELL,
+    WAIT,
+    UnifiedCombatPolicy,
+)
+
+
+class UnifiedCombatPolicyTests(unittest.TestCase):
+    def test_shared_decoder_predicts_all_sequence_token_types(self):
+        batch_size = 2
+        sequence_length = 4
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=9,
+            entity_vocabulary_size=5,
+            equipment_vocabulary_size=6,
+            inventory_slot_count=4,
+            model_width=32,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+
+        states = torch.zeros(batch_size, input_size)
+        entity_types = torch.zeros(batch_size, 32, dtype=torch.long)
+        equipment_items = torch.zeros(batch_size, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(batch_size, 4)
+        action_types = torch.tensor([
+            [MOVE_TO_CELL, ATTACK_TARGET, WAIT, END_SEQUENCE],
+            [ATTACK_TARGET, MOVE_TO_CELL, WAIT, END_SEQUENCE],
+        ])
+        move_x = torch.tensor([[1, 0, 0, 0], [0, -1, 0, 0]])
+        move_z = torch.tensor([[0, 0, 0, 0], [0, 1, 0, 0]])
+        targets = torch.tensor([[-1, 0, -1, -1], [1, -1, -1, -1]])
+        waits = torch.tensor([[0, 0, 5, 0], [0, 0, 8, 0]])
+        mask = torch.ones(batch_size, sequence_length, dtype=torch.bool)
+
+        outputs = model(
+            states,
+            entity_types,
+            equipment_items,
+            equipment_counts,
+            action_types,
+            move_x,
+            move_z,
+            targets,
+            waits,
+        )
+        batch = {
+            "action_mask": mask,
+            "action_types": action_types,
+            "move_grid_x": move_x,
+            "move_grid_z": move_z,
+            "target_indices": targets,
+            "wait_ticks": waits,
+        }
+        loss = model.sequence_loss(outputs, batch)
+        loss.backward()
+
+        self.assertTrue(torch.isfinite(loss))
+        self.assertEqual(outputs["action_types"].shape, (batch_size, sequence_length, 4))
+        self.assertEqual(outputs["move_grid_x"].shape, (batch_size, sequence_length, 17))
+        self.assertIsNotNone(model.environment_encoder.layers[0].linear1.weight.grad)
+        self.assertIsNotNone(model.sequence_decoder.layers[0].linear1.weight.grad)
+
+
+if __name__ == "__main__":
+    unittest.main()
