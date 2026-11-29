@@ -34,6 +34,8 @@ def load_schema(path: Path) -> dict[str, Any]:
         raise DatasetError(f"Feature schema is missing fields: {', '.join(missing)}")
     if not isinstance(schema["schemaVersion"], int) or isinstance(schema["schemaVersion"], bool):
         raise DatasetError("Feature schema version must be an integer")
+    if schema.get("categoricalSchemaVersion") != 1:
+        raise DatasetError("Unsupported categorical schema version")
     if not isinstance(schema["fingerprint"], str) or not schema["fingerprint"]:
         raise DatasetError("Feature schema fingerprint must be a non-empty string")
     if not isinstance(schema["inputSize"], int) or isinstance(schema["inputSize"], bool) or schema["inputSize"] < 1:
