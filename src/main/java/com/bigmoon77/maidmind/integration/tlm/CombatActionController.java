@@ -47,6 +47,9 @@ public final class CombatActionController {
         LivingEntity target = null;
 
         if (action != CombatAction.HOLD) {
+            if (!(maid.getTask() instanceof IAttackTask attackTask)) {
+                return CombatActionResult.ACTION_NOT_SUPPORTED_BY_TASK;
+            }
             if (targetUuid == null) {
                 return CombatActionResult.TARGET_REQUIRED;
             }
@@ -55,7 +58,7 @@ public final class CombatActionController {
             if (target == null) {
                 return CombatActionResult.TARGET_NOT_FOUND;
             }
-            if (!target.isAlive() || maid.isAlliedTo(target)) {
+            if (!target.isAlive() || !attackTask.canAttack(maid, target)) {
                 return CombatActionResult.TARGET_INVALID;
             }
         }
@@ -97,9 +100,6 @@ public final class CombatActionController {
                         : CombatActionResult.NO_SAFE_RETREAT_POSITION;
             }
             case ATTACK_TARGET -> {
-                if (!(maid.getTask() instanceof IAttackTask)) {
-                    return CombatActionResult.ACTION_NOT_SUPPORTED_BY_TASK;
-                }
                 maid.setTarget(target);
                 maid.getNavigation().moveTo(target, MOVEMENT_SPEED);
                 return CombatActionResult.ACCEPTED;
