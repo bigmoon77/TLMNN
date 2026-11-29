@@ -85,6 +85,81 @@ def compute_high_reward_retrieval_metrics(
     }
 
 
+def compute_reward_reranking_sweep(
+    similarities: np.ndarray,
+    bank_rewards: np.ndarray,
+    query_action_histograms: np.ndarray,
+    bank_action_histograms: np.ndarray,
+    top_k: int,
+    candidate_sizes: tuple[int, ...] = (20, 50, 100),
+    reward_weights: tuple[float, ...] = (0.0, 0.25, 0.5, 1.0, 2.0),
+) -> list[dict[str, float]]:
+    """Evaluate reward-based reranking within state-similar candidate pools."""
+    matrix = np.asarray(similarities, dtype=np.float32)
+    rewards = np.asarray(bank_rewards, dtype=np.float32).reshape(-1)
+    query_actions = np.asarray(query_action_histograms, dtype=np.float32)
+    bank_actions = np.asarray(bank_action_histograms, dtype=np.float32)
+    if matrix.ndim != 2 or matrix.shape[1] != rewards.size:
+        raise ValueError("similarities and bank rewards have incompatible shapes")
+    if query_actions.shape[0] != matrix.shape[0] or bank_actions.shape[0] != rewards.size:
+        raise ValueError("action histogram counts do not match similarities")
+    if matrix.shape[0] == 0 or rewards.size == 0 or top_k <= 0:
+        raise ValueError("reranking requires non-empty queries and bank")
+    if not np.isfinite(matrix).all() or not np.isfinite(rewards).all():
+        raise ValueError("similarities and rewards must be finite")
+    if any(size < top_k for size in candidate_sizes):
+        raise ValueError("candidate sizes must be at least top_k")
+    if any(weight < 0.0 for weight in reward_weights):
+        raise ValueError("reward weights must be non-negative")
+
+    high_reward_mask = rewards >= float(np.percentile(rewards, 90))
+    results: list[dict[str, float]] = []
+    for candidate_size in candidate_sizes:
+        pool_size = min(candidate_size, rewards.size)
+        candidate_indices = np.argpartition(matrix, -pool_size, axis=1)[:, -pool_size:]
+        candidate_similarities = np.take_along_axis(matrix, candidate_indices, axis=1)
+        candidate_rewards = rewards[candidate_indices]
+        similarity_mean = np.mean(candidate_similarities, axis=1, keepdims=True)
+        similarity_std = np.std(candidate_similarities, axis=1, keepdims=True)
+        similarity_scores = (
+            candidate_similarities - similarity_mean
+        ) / np.maximum(similarity_std, 1.0e-6)
+        reward_order = np.argsort(np.argsort(candidate_rewards, axis=1), axis=1)
+        reward_scores = reward_order.astype(np.float32) / max(pool_size - 1, 1)
+
+        for reward_weight in reward_weights:
+            combined_scores = similarity_scores + reward_weight * (reward_scores - 0.5)
+            selected_positions = np.argpartition(
+                combined_scores, -top_k, axis=1
+            )[:, -top_k:]
+            selected_scores = np.take_along_axis(combined_scores, selected_positions, axis=1)
+            selected_order = np.argsort(selected_scores, axis=1)[:, ::-1]
+            selected_positions = np.take_along_axis(
+                selected_positions, selected_order, axis=1
+            )
+            selected_indices = np.take_along_axis(
+                candidate_indices, selected_positions, axis=1
+            )
+            selected_rewards = rewards[selected_indices]
+            selected_actions = bank_actions[selected_indices]
+            action_cosines = np.sum(
+                selected_actions * query_actions[:, None, :], axis=2
+            )
+            selected_similarity = matrix[
+                np.arange(matrix.shape[0])[:, None], selected_indices
+            ]
+            results.append({
+                "candidate_size": int(pool_size),
+                "reward_weight": float(reward_weight),
+                "retrieved_reward_mean": float(np.mean(selected_rewards)),
+                "retrieved_positive_reward_rate": float(np.mean(selected_rewards > 0.0)),
+                "top_decile_precision_at_k": float(np.mean(high_reward_mask[selected_indices])),
+                "action_histogram_cosine_mean": float(np.mean(action_cosines)),
+                "neighbor_similarity_mean": float(np.mean(selected_similarity)),
+            })
+    return results
+
+
 def compute_state_reward_relationship(
     normalized_states: np.ndarray,
     rewards: np.ndarray,
@@ -260,6 +335,13 @@ def main() -> int:
     state_reward_metrics = compute_state_reward_relationship(
         normalized_states[training_indices], bank_rewards
     )
+    reranking_results = compute_reward_reranking_sweep(
+        similarities,
+        bank_rewards,
+        action_histograms[validation_indices],
+        action_histograms[training_indices],
+        args.top_k,
+    )
     print(
         f"[ObservationQueryEval] train_samples={training_indices.size} "
         f"validation_samples={validation_indices.size} "
@@ -276,6 +358,11 @@ def main() -> int:
         "[ObservationQueryEval] high_reward_retrieval "
         + " ".join(f"{name}={value:.6f}" for name, value in high_reward_metrics.items())
     )
+    for result in reranking_results:
+        print(
+            "[ObservationQueryEval] reward_reranking "
+            + " ".join(f"{name}={value:.6f}" for name, value in result.items())
+        )
     print(
         "[ObservationQueryEval] state_reward_relationship "
         + " ".join(f"{name}={value:.6f}" for name, value in state_reward_metrics.items())
