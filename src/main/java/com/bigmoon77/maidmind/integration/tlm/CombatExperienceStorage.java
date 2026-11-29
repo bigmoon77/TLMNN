@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.integration.tlm.CombatObservationEncoder.EncodedCombatObservation;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializationContext;
@@ -21,22 +22,29 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 
 /**
- * Persists immutable combat transitions as newline-delimited JSON in the world save.
+ * Persists raw combat transitions and their fixed-schema numeric vectors as JSONL.
  *
- * The append-only file is the durable source. The in-memory replay buffer is
- * reconstructed from it on server startup and remains bounded per maid.
+ * The append-only file is the durable training source. Older raw-only records
+ * remain readable and can be re-encoded with the current feature schema.
  */
 public final class CombatExperienceStorage {
     private static final String DIRECTORY_NAME = "maidmind";
     private static final String FILE_NAME = "combat_experience.jsonl";
-    private static final int SCHEMA_VERSION = 1;
+    private static final String FEATURE_SCHEMA_FILE_NAME = "combat_feature_schema.json";
+    private static final int LEGACY_RECORD_VERSION = 1;
+    private static final int RECORD_VERSION = 2;
 
     private static final Gson GSON = new GsonBuilder()
             .registerTypeAdapter(ResourceLocation.class, new ResourceLocationAdapter())
             .disableHtmlEscaping()
+            .setPrettyPrinting()
             .create();
+
+    private static final CombatObservationEncoder ENCODER =
+            CombatObservationEncoder.defaultEncoder();
 
     private static Path storagePath;
 
@@ -52,6 +60,7 @@ public final class CombatExperienceStorage {
                 .resolve(FILE_NAME);
 
         CombatExperienceBuffer.INSTANCE.clear();
+        writeFeatureSchema();
 
         if (!Files.exists(storagePath)) {
             MaidMind.LOGGER.info("[CombatExperienceStorage] No existing dataset at {}", storagePath);
@@ -60,6 +69,7 @@ public final class CombatExperienceStorage {
 
         int loadedCount = 0;
         int skippedCount = 0;
+        int legacyCount = 0;
 
         try (BufferedReader reader = Files.newBufferedReader(storagePath, StandardCharsets.UTF_8)) {
             String line;
@@ -71,12 +81,20 @@ public final class CombatExperienceStorage {
                 try {
                     StoredExperience stored = GSON.fromJson(line, StoredExperience.class);
                     if (stored == null || stored.experience() == null
-                            || stored.schemaVersion() != SCHEMA_VERSION) {
+                            || (stored.schemaVersion() != LEGACY_RECORD_VERSION
+                            && stored.schemaVersion() != RECORD_VERSION)) {
                         skippedCount++;
                         continue;
                     }
 
-                    CombatExperienceBuffer.INSTANCE.add(stored.experience());
+                    CombatExperience experience = stored.experience();
+                    if (stored.schemaVersion() == LEGACY_RECORD_VERSION
+                            || stored.observation() == null
+                            || (!experience.terminal() && stored.nextObservation() == null)) {
+                        legacyCount++;
+                    }
+
+                    CombatExperienceBuffer.INSTANCE.add(experience);
                     loadedCount++;
                 } catch (RuntimeException exception) {
                     skippedCount++;
@@ -96,15 +114,16 @@ public final class CombatExperienceStorage {
         }
 
         MaidMind.LOGGER.info(
-                "[CombatExperienceStorage] Loaded {} records into replay buffer ({} invalid records skipped, {} retained)",
+                "[CombatExperienceStorage] Loaded {} records into replay buffer ({} legacy raw-only, {} invalid records skipped, {} retained)",
                 loadedCount,
+                legacyCount,
                 skippedCount,
                 CombatExperienceBuffer.INSTANCE.size()
         );
     }
 
     /**
-     * Appends one completed transition to the active world's durable dataset.
+     * Appends one transition with both raw observations and NN-ready vectors.
      */
     public static void append(CombatExperience experience) {
         if (storagePath == null) {
@@ -116,6 +135,16 @@ public final class CombatExperienceStorage {
 
         try {
             Files.createDirectories(storagePath.getParent());
+            EncodedCombatObservation observation = ENCODER.encode(experience.observation());
+            EncodedCombatObservation nextObservation = experience.nextObservation() == null
+                    ? null : ENCODER.encode(experience.nextObservation());
+            StoredExperience stored = new StoredExperience(
+                    RECORD_VERSION,
+                    experience,
+                    observation,
+                    nextObservation
+            );
+
             try (BufferedWriter writer = Files.newBufferedWriter(
                     storagePath,
                     StandardCharsets.UTF_8,
@@ -123,13 +152,47 @@ public final class CombatExperienceStorage {
                     StandardOpenOption.WRITE,
                     StandardOpenOption.APPEND
             )) {
-                writer.write(GSON.toJson(new StoredExperience(SCHEMA_VERSION, experience)));
+                writer.write(GSON.toJson(stored));
                 writer.newLine();
             }
-        } catch (IOException exception) {
+            writeFeatureSchema();
+        } catch (IOException | RuntimeException exception) {
             MaidMind.LOGGER.error(
                     "[CombatExperienceStorage] Failed to append experience for maid {}",
                     experience.maidUuid(),
+                    exception
+            );
+        }
+    }
+
+    private static void writeFeatureSchema() {
+        if (storagePath == null) {
+            return;
+        }
+
+        CombatFeatureSchema schema = CombatFeatureSchema.defaultSchema();
+        Path schemaPath = storagePath.getParent().resolve(FEATURE_SCHEMA_FILE_NAME);
+        FeatureSchemaMetadata metadata = new FeatureSchemaMetadata(
+                schema.version(),
+                schema.fingerprint(),
+                schema.inputSize(),
+                schema.featureNames()
+        );
+
+        try {
+            Files.createDirectories(schemaPath.getParent());
+            Files.writeString(
+                    schemaPath,
+                    GSON.toJson(metadata),
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE
+            );
+        } catch (IOException exception) {
+            MaidMind.LOGGER.error(
+                    "[CombatExperienceStorage] Failed to write feature schema to {}",
+                    schemaPath,
                     exception
             );
         }
@@ -139,7 +202,20 @@ public final class CombatExperienceStorage {
         storagePath = null;
     }
 
-    private record StoredExperience(int schemaVersion, CombatExperience experience) {
+    private record StoredExperience(
+            int schemaVersion,
+            CombatExperience experience,
+            EncodedCombatObservation observation,
+            EncodedCombatObservation nextObservation
+    ) {
+    }
+
+    private record FeatureSchemaMetadata(
+            int schemaVersion,
+            String fingerprint,
+            int inputSize,
+            List<String> featureNames
+    ) {
     }
 
     private static final class ResourceLocationAdapter
