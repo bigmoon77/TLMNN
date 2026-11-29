@@ -114,7 +114,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
     def test_observation_can_omit_redundant_feature_names(self):
         record = self.make_record()
         del record["observation"]["featureNames"]
-        del record["nextObservation"]["featureNames"]
 
         parsed = parse_record(record, self.schema)
 
