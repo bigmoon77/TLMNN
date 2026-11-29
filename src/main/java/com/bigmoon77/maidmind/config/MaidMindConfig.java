@@ -24,6 +24,29 @@ public final class MaidMindConfig {
                     )
                     .define("enable_tlm_sequence_demonstrations", false);
 
+    public static final ForgeConfigSpec.BooleanValue ENABLE_UNIFIED_COMBAT_POLICY =
+            BUILDER.comment(
+                            "Starts the unified Python neural policy and requests inference for eligible melee-task maids.",
+                            "Inference results are currently logged only; gameplay execution is not enabled yet."
+                    )
+                    .define("enable_unified_combat_policy", false);
+
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_PYTHON =
+            BUILDER.comment("Python executable used by the unified policy worker.")
+                    .define("unified_policy_python", "python");
+
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_WORKER_SCRIPT =
+            BUILDER.comment("Absolute path to tools/training/inference_worker.py.")
+                    .define("unified_policy_worker_script", "");
+
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
+            BUILDER.comment("Absolute path to the trained unified combat policy checkpoint.")
+                    .define("unified_policy_checkpoint", "");
+
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_DEVICE =
+            BUILDER.comment("Inference device: auto, cpu, or cuda.")
+                    .define("unified_policy_device", "auto");
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {
