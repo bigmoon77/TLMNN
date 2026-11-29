@@ -95,13 +95,14 @@ def main() -> int:
     with torch.inference_mode():
         query_tensor = torch.from_numpy(normalized_states[validation_indices]).to(device)
         query_latents = []
-        for start in range(0, query_tensor.shape[0], 256):
-            query_latents.append(model(query_tensor[start:start + 256]).cpu())
-        query_vectors = torch.cat(query_latents, dim=0).to(device)
         query_reward_predictions = []
         for start in range(0, query_tensor.shape[0], 256):
             latent_batch = model(query_tensor[start:start + 256])
-            query_reward_predictions.append(model.predict_reward(latent_batch).cpu().numpy())
+            query_latents.append(latent_batch.cpu())
+            query_reward_predictions.append(
+                model.predict_reward(latent_batch).cpu().numpy()
+            )
+        query_vectors = torch.cat(query_latents, dim=0).to(device)
         query_reward_predictions = np.concatenate(query_reward_predictions, axis=0)
         bank_tensor = torch.from_numpy(bank_vectors).to(device)
         normalized_bank = torch.nn.functional.normalize(bank_tensor, p=2, dim=1, eps=1.0e-8)
