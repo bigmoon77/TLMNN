@@ -111,11 +111,12 @@ class EpisodicMemoryTests(unittest.TestCase):
             rtol=1.0e-5,
         )
         self.assertIsNotNone(model.network[0].weight.grad)
-        reward_prediction = model.predict_reward(latent)
+        model.zero_grad(set_to_none=True)
+        reward_latent = model(observations.detach())
+        reward_prediction = model.predict_reward(reward_latent)
         reward_loss = torch.nn.functional.mse_loss(
             reward_prediction, torch.zeros(5, 1)
         )
-        model.zero_grad(set_to_none=True)
         reward_loss.backward()
         self.assertEqual(reward_prediction.shape, (5, 1))
         self.assertIsNotNone(model.reward_predictor[0].weight.grad)
