@@ -22,7 +22,7 @@ The combat policy is one unified neural network for all combat decisions.
 
 - Minecraft world/entity access is performed on the logical server thread.
 - AI training runs on a background executor using immutable snapshots.
-- The future sequence executor validates every generated waypoint and target before applying it; validation must never replace the model's route or combat choice.
+- The unified sequence executor validates model waypoints and targets, then actuates each waypoint directly through MoveControl. Validation may reject a command but never replaces the model's route or combat choice.
 - Model updates are applied at safe synchronization points.
 - Existing Touhou Little Maid behavior remains active until an explicit, tested handoff is implemented.
 
@@ -236,7 +236,7 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 - CombatSequenceRecorder encodes and persists a completed sequence to the separate world file `maidmind/combat_action_sequences.jsonl`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
 - Encoded observations retain the fixed numeric vector plus categorical enemy types, per-cell ground/feet/head block IDs, and inventory slot/item/count arrays.
 - `tools/dataset/prepare_sequence_dataset.py` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
-- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 2 preserves entity types, terrain block layers, and inventory item identities. Java runtime inference and exact waypoint execution remain unimplemented and must consume this contract without splitting the policy.
+- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 2 preserves entity types, terrain block layers, and inventory item identities. Java runtime inference and direct waypoint execution consume this contract without splitting the policy.
 
 ### Non-negotiable design check
 
@@ -278,7 +278,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Process startup and request/response I/O run on a dedicated daemon thread. The Minecraft server thread only submits a request and receives a `CompletableFuture`; it never waits for Python inference.
 - The startup response and every inference response are checked for schema version and fingerprint compatibility. Returned action tokens are validated by `CombatActionSequence`, including token bounds and the final `END_SEQUENCE`.
 - A malformed individual response completes only that request exceptionally. A process-level failure closes the bridge and completes queued requests exceptionally. Closing the bridge terminates the child process and pending requests.
-- This bridge deliberately does not execute actions or decide when a maid should request inference. Server lifecycle ownership, inference scheduling, live target revalidation, and waypoint actuation are subsequent integration work. No vanilla pathfinding or secondary combat policy is introduced by this bridge.
+- The process bridge itself does not access Minecraft entities or execute actions. The server runtime owns inference scheduling and passes validated model output to the separate sequence executor. No vanilla pathfinding or secondary combat policy is introduced.
 
 
 
