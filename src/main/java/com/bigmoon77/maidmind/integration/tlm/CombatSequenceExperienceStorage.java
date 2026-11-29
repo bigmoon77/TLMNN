@@ -93,6 +93,10 @@ public final class CombatSequenceExperienceStorage {
         }
     }
 
+    public static Path getStoragePath() {
+        return storagePath;
+    }
+
     public static void close() {
         storagePath = null;
     }
