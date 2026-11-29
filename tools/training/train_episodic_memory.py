@@ -10,7 +10,13 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from episodic_memory import EpisodicMemoryAutoencoder, build_episode_descriptors
+from episodic_memory import (
+    EpisodicMemoryAutoencoder,
+    build_episode_descriptors,
+    fit_descriptor_normalizer,
+    normalize_descriptors,
+    vicreg_regularization_loss,
+)
 
 
 def main() -> int:
@@ -22,11 +28,16 @@ def main() -> int:
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--learning-rate", type=float, default=1.0e-3)
+    parser.add_argument("--variance-weight", type=float, default=0.1)
+    parser.add_argument("--covariance-weight", type=float, default=0.01)
+    parser.add_argument("--minimum-feature-std", type=float, default=0.05)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
     args = parser.parse_args()
 
-    if args.epochs <= 0 or args.batch_size <= 0 or args.learning_rate <= 0:
-        parser.error("epochs, batch-size, and learning-rate must be positive")
+    if args.epochs <= 0 or args.batch_size < 2 or args.learning_rate <= 0:
+        parser.error("epochs and learning-rate must be positive; batch-size must be at least 2")
+    if args.variance_weight < 0 or args.covariance_weight < 0 or args.minimum_feature_std <= 0:
+        parser.error("regularization weights must be non-negative and minimum-feature-std positive")
     if args.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA was requested but is unavailable")
     device = torch.device(
@@ -42,7 +53,13 @@ def main() -> int:
     if descriptors.shape[0] < 2:
         parser.error("at least two experiences are required to train episodic memory")
 
-    tensor = torch.from_numpy(descriptors)
+    normalization_mean, normalization_std = fit_descriptor_normalizer(
+        descriptors, minimum_std=args.minimum_feature_std
+    )
+    normalized_descriptors = normalize_descriptors(
+        descriptors, normalization_mean, normalization_std
+    )
+    tensor = torch.from_numpy(normalized_descriptors)
     loader = DataLoader(
         TensorDataset(tensor),
         batch_size=args.batch_size,
@@ -54,7 +71,8 @@ def main() -> int:
     started = time.perf_counter()
     print(
         f"[EpisodicMemory] start samples={len(descriptors)} descriptor_size={descriptors.shape[1]} "
-        f"latent_size={args.latent_size} epochs={args.epochs} device={device}",
+        f"latent_size={args.latent_size} epochs={args.epochs} device={device} "
+        f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight}",
         flush=True,
     )
 
@@ -66,8 +84,14 @@ def main() -> int:
         for (batch,) in loader:
             batch = batch.to(device)
             optimizer.zero_grad(set_to_none=True)
-            reconstruction, _ = model(batch)
-            loss = model.reconstruction_loss(reconstruction, batch)
+            reconstruction, latent = model(batch)
+            reconstruction_loss = model.reconstruction_loss(reconstruction, batch)
+            variance_loss, covariance_loss = vicreg_regularization_loss(latent)
+            loss = (
+                reconstruction_loss
+                + args.variance_weight * variance_loss
+                + args.covariance_weight * covariance_loss
+            )
             loss.backward()
             optimizer.step()
             total_loss += float(loss.detach()) * batch.shape[0]
@@ -93,6 +117,11 @@ def main() -> int:
             "descriptor_size": model.descriptor_size,
             "latent_size": model.latent_size,
             "schema_fingerprint": fingerprint,
+            "normalization_mean": normalization_mean.tolist(),
+            "normalization_std": normalization_std.tolist(),
+            "normalization_minimum_std": args.minimum_feature_std,
+            "variance_weight": args.variance_weight,
+            "covariance_weight": args.covariance_weight,
             "model_state_dict": model.state_dict(),
         },
         args.checkpoint,
