@@ -50,6 +50,14 @@ public final class MaidMindConfig {
             BUILDER.comment("Absolute path to the trained unified combat policy checkpoint.")
                     .define("unified_policy_checkpoint", "");
 
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT =
+            BUILDER.comment("Optional current-observation episodic-memory query encoder checkpoint.")
+                    .define("unified_policy_episodic_query_checkpoint", "");
+
+    public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_EPISODIC_MEMORY =
+            BUILDER.comment("Optional episodic-memory latent bank paired with the query encoder checkpoint.")
+                    .define("unified_policy_episodic_memory", "");
+
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_DEVICE =
             BUILDER.comment("Inference device: auto, cpu, or cuda.")
                     .define("unified_policy_device", "auto");
