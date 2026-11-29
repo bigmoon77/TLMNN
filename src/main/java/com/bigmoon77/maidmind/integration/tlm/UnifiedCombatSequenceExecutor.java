@@ -221,7 +221,8 @@ public final class UnifiedCombatSequenceExecutor {
         CombatObservation.EntityObservation observedTarget =
                 entities.get(step.targetIndex());
         LivingEntity target = findTarget(maid, observedTarget.uuid());
-        if (target == null || !target.isAlive() || maid.isAlliedTo(target)
+        if (observedTarget.allied() || target == null || !target.isAlive()
+                || maid.isAlliedTo(target) || target instanceof EntityMaid
                 || !attackTask.canAttack(maid, target)) {
             cancel(maid, "attack target is no longer valid");
             return;
@@ -319,7 +320,12 @@ public final class UnifiedCombatSequenceExecutor {
                 maid.getX(), maid.getY(), maid.getZ(), 0.0
         );
         CombatObservation nextObservation = CombatObservation.capture(maid);
-        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
+        double formationReward = CombatRewardTracker.calculateFormationReward(
+                execution.observation,
+                nextObservation
+        );
+        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward()
+                + formationReward;
         try {
             CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
                     maid.getUUID(),
@@ -333,6 +339,10 @@ public final class UnifiedCombatSequenceExecutor {
             MaidMind.LOGGER.info(
                     "[UnifiedPolicy] Sequence executed: maid={} reward={} elapsedTicks={}",
                     maid.getUUID(), reward, execution.totalTicks
+            );
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Formation reward: maid={} reward={}",
+                    maid.getUUID(), formationReward
             );
         } catch (RuntimeException exception) {
             MaidMind.LOGGER.error(
