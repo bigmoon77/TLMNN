@@ -202,7 +202,9 @@ def main() -> int:
         descriptor_size=int(checkpoint["descriptor_size"]),
         latent_size=int(checkpoint["latent_size"]),
     ).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+    checkpoint_state = checkpoint["model_state_dict"]
+    has_reward_head = any(name.startswith("reward_predictor.") for name in checkpoint_state)
+    model.load_state_dict(checkpoint_state, strict=False)
     normalization_mean = checkpoint.get("normalization_mean")
     normalization_std = checkpoint.get("normalization_std")
     if normalization_mean is None or normalization_std is None:
@@ -225,13 +227,16 @@ def main() -> int:
             reconstruction, latent = model(batch)
             encoded_parts.append(latent.cpu().numpy())
             reconstruction_parts.append(reconstruction.cpu().numpy())
-            reward_prediction_parts.append(model.predict_reward(latent).cpu().numpy())
+            if has_reward_head:
+                reward_prediction_parts.append(model.predict_reward(latent).cpu().numpy())
     reencoded = np.concatenate(encoded_parts, axis=0).astype(np.float32)
     reconstructions = np.concatenate(reconstruction_parts, axis=0).astype(np.float32)
-    reward_predictions = np.concatenate(reward_prediction_parts, axis=0).astype(np.float32)
-    reward_prediction_metrics = compute_reward_prediction_metrics(
-        reward_predictions, dataset_rewards
-    )
+    reward_prediction_metrics = None
+    if has_reward_head:
+        reward_predictions = np.concatenate(reward_prediction_parts, axis=0).astype(np.float32)
+        reward_prediction_metrics = compute_reward_prediction_metrics(
+            reward_predictions, dataset_rewards
+        )
     if normalization_mean is not None and normalization_std is not None:
         reconstructions = denormalize_descriptors(
             reconstructions,
@@ -304,10 +309,13 @@ def main() -> int:
         "[EpisodicMemoryEval] reconstruction_mse "
         + " ".join(f"{name}={value:.8f}" for name, value in reconstruction_metrics.items())
     )
-    print(
-        "[EpisodicMemoryEval] reward_prediction "
-        + " ".join(f"{name}={value:.6f}" for name, value in reward_prediction_metrics.items())
-    )
+    if reward_prediction_metrics is not None:
+        print(
+            "[EpisodicMemoryEval] reward_prediction "
+            + " ".join(f"{name}={value:.6f}" for name, value in reward_prediction_metrics.items())
+        )
+    else:
+        print("[EpisodicMemoryEval] reward_prediction=unavailable_legacy_checkpoint")
     print(
         f"[EpisodicMemoryEval] neighbor_similarity_mean={float(np.mean(neighbor_similarities)):.6f} "
         f"retrieved_reward_mean={float(np.mean(reward_means)):.6f} "
