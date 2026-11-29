@@ -16,6 +16,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         self.vector = {
             "schemaVersion": 1,
             "schemaFingerprint": "sequence-test-fingerprint",
+            "categoricalSchemaVersion": 1,
             "featureNames": ["maid.health", "maid.inventory"],
             "values": [0.5, 1.0],
             "inventorySlots": [0, 1],
@@ -30,7 +31,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 "maidUuid": "00000000-0000-0000-0000-000000000001",
                 "gameTime": 120,
                 "actions": [
-                    {"actionType": "MOVE_TO_CELL", "gridX": 1, "gridZ": -2, "targetIndex": -1, "durationTicks": 0},
+                    {"actionType": "MOVE_TO_CELL", "gridX": 1, "gridZ": -1, "targetIndex": -1, "durationTicks": 0},
                     {"actionType": "ATTACK_TARGET", "gridX": 0, "gridZ": 0, "targetIndex": 0, "durationTicks": 0},
                     {"actionType": "WAIT", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 10},
                 ],
@@ -44,7 +45,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
     def test_ordered_movement_and_attack_sequence_is_parsed(self):
         parsed = parse_record(self.make_record(), self.schema)
         self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 2])
-        self.assertEqual(parsed["actions"][0][1:3], (1, -2))
+        self.assertEqual(parsed["actions"][0][1:3], (1, -1))
         self.assertEqual(parsed["actions"][1][3], 0)
         self.assertEqual(parsed["actions"][2][4], 10)
         self.assertEqual(parsed["state"]["inventory"][0], (0, "minecraft:iron_sword", 1))
