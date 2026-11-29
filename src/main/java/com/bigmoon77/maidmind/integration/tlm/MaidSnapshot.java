@@ -24,6 +24,13 @@ public record MaidSnapshot(
         double z,
         ResourceLocation taskId,
         float health,
+        float maxHealth,
+        double velocityX,
+        double velocityY,
+        double velocityZ,
+        float yaw,
+        float pitch,
+        boolean onGround,
         List<InventoryEntry> inventory
 ) {
     public MaidSnapshot {
@@ -50,6 +57,13 @@ public record MaidSnapshot(
                 maid.getZ(),
                 maid.getTask().getUid(),
                 maid.getHealth(),
+                maid.getMaxHealth(),
+                maid.getDeltaMovement().x,
+                maid.getDeltaMovement().y,
+                maid.getDeltaMovement().z,
+                maid.getYRot(),
+                maid.getXRot(),
+                maid.onGround(),
                 inventory
         );
     }
