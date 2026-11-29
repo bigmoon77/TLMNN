@@ -18,7 +18,17 @@ bin/
 .vscode/
 
 # Runtime / generated data
-run/
+# Keep normal Minecraft runtime files ignored, but track MaidMind datasets
+# stored inside each local world save.
+run/*
+!run/saves/
+run/saves/*
+!run/saves/*/
+run/saves/*/*
+!run/saves/*/maidmind/
+run/saves/*/maidmind/*
+!run/saves/*/maidmind/**
+
 logs/
 crash-reports/
 hs_err_pid*
