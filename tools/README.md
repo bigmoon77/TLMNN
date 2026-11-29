@@ -63,6 +63,7 @@ The converter validates each complete ordered sequence, including its explicit f
 | `equipment_item_indices` / `next_equipment_item_indices` | [N, inventory_slots] | Current/next categorical item indices |
 | `equipment_counts` / `next_equipment_counts` | [N, inventory_slots] | Current/next stack counts by maid inventory slot |
 | `equipment_vocabulary` | [vocabulary_size] | Item registry identifiers; index 0 is padding |
+| `schema_version`, `categorical_schema_version`, `schema_fingerprint` | scalar | Input contract versions and fingerprint |
 | `rewards`, `terminals` | [N] | Reward for the complete sequence and terminal flag |
 
 Movement and attack tokens remain in one ordered target sequence. The converter does not split them into separate training datasets or policies.
