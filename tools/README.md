@@ -246,6 +246,9 @@ Train a fresh encoder and bank:
 py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/episodic_memory_query_reward.pt" --memory-output "run/saves/New World/maidmind/episodic_memory_bank_query_reward.npz" --device auto
 ```
 
+The current trainer stores a robust reward transform in checkpoint format version 3:
+`sign(reward) * tanh(log1p(abs(reward)) / scale)`. The scale is fitted from the training split only (90th percentile of log reward magnitude). This avoids collapsing almost all high positive rewards to the same value as plain `tanh(reward)`. The evaluator reads the checkpoint transform automatically and remains compatible with older version 2 checkpoints. Retrain after pulling changes; old query checkpoints retain their original saturated reward targets.
+
 Evaluate held-out current-observation queries:
 
 ```powershell
