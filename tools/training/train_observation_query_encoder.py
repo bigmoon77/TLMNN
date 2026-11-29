@@ -109,7 +109,7 @@ def main() -> int:
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     started = time.perf_counter()
     print(
-        f"[ObservationQueryEncoder] start train={training_indices.size} "
+        f"[ObservationQueryTwoHead] start train={training_indices.size} "
         f"validation={validation_indices.size} observation_size={states.shape[1]} "
         f"latent_size={model.latent_size} epochs={args.epochs} device={device} "
         f"objective=independent_state_retrieval_reward_prediction "
@@ -158,7 +158,7 @@ def main() -> int:
             )
             batch_count += 1
         print(
-            f"[ObservationQueryEncoder] epoch={epoch} "
+            f"[ObservationQueryTwoHead] epoch={epoch} "
             f"loss={total_loss / batch_count:.6f} "
             f"reward_loss={total_reward_loss / batch_count:.6f} "
             f"contrastive_loss={total_contrastive_loss / batch_count:.6f} "
@@ -216,7 +216,7 @@ def main() -> int:
         schema_fingerprint=np.asarray(fingerprint),
     )
     print(
-        f"[ObservationQueryEncoder] validation_vectors={validation_vectors.shape[0]} "
+        f"[ObservationQueryTwoHead] validation_vectors={validation_vectors.shape[0]} "
         f"saved={args.output} memory={args.memory_output} "
         f"memory_bytes={args.memory_output.stat().st_size} "
         f"total_seconds={time.perf_counter() - started:.2f}",
