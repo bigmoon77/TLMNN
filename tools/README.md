@@ -44,31 +44,33 @@ This tool only prepares and validates samples. It does not train or modify a mod
 
 The unified-policy dataset is stored separately from the legacy single-action replay:
 
-\`\`\`powershell
+```powershell
 python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
-\`\`\`
+```
 
 The converter validates each complete ordered sequence, including its explicit final END_SEQUENCE token (up to 31 action tokens plus the stop token), and exports:
 
 | Array | Shape | Meaning |
 |---|---|---|
-| \`states\` / \`next_states\` | [N, input_size] | Numeric environment observations |
-| \`action_types\` | [N, 32] | 0 = MOVE_TO_CELL, 1 = ATTACK_TARGET, 2 = WAIT |
-| \`move_grid_x\` / \`move_grid_z\` | [N, 32] | Ordered local 17×17 grid waypoints |
-| \`target_indices\` | [N, 32] | Entity slot for attack tokens; -1 otherwise |
-| \`wait_ticks\` | [N, 32] | WAIT duration; zero otherwise |
-| \`action_mask\` | [N, 32] | Valid sequence-token mask |
-| \`equipment_item_indices\` | [N, inventory_slots] | Categorical item vocabulary indices |
-| \`equipment_counts\` | [N, inventory_slots] | Stack counts by maid inventory slot |
-| \`equipment_vocabulary\` | [vocabulary_size] | Item registry identifiers; index 0 is padding |
-| \`rewards\`, \`terminals\` | [N] | Reward for the complete sequence and terminal flag |
+| `states` / `next_states` | [N, input_size] | Numeric environment observations |
+| `action_types` | [N, 32] | 0 = MOVE_TO_CELL, 1 = ATTACK_TARGET, 2 = WAIT, 3 = END_SEQUENCE |
+| `move_grid_x` / `move_grid_z` | [N, 32] | Ordered local 17×17 grid waypoints |
+| `target_indices` | [N, 32] | Entity slot for attack tokens; -1 otherwise |
+| `wait_ticks` | [N, 32] | WAIT duration; zero otherwise |
+| `action_mask` | [N, 32] | Valid sequence-token mask |
+| `entity_type_indices` | [N, 32] | Categorical enemy entity-type vocabulary indices |
+| `entity_type_vocabulary` | [vocabulary_size] | Entity registry identifiers; index 0 is padding |
+| `equipment_item_indices` | [N, inventory_slots] | Categorical item vocabulary indices |
+| `equipment_counts` | [N, inventory_slots] | Stack counts by maid inventory slot |
+| `equipment_vocabulary` | [vocabulary_size] | Item registry identifiers; index 0 is padding |
+| `rewards`, `terminals` | [N] | Reward for the complete sequence and terminal flag |
 
 Movement and attack tokens remain in one ordered target sequence. The converter does not split them into separate training datasets or policies.
 
 Run validation tests with:
 
-\`\`\`powershell
+```powershell
 python -m unittest discover -s tools/dataset -p "test_*.py"
-\`\`\`
+```
 
 The sequence format currently defines the training-data contract. Live NN inference, route execution, and model optimization are subsequent implementation steps.
