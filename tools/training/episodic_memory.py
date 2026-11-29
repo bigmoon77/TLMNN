@@ -233,11 +233,21 @@ class ObservationQueryEncoder(nn.Module):
             nn.GELU(),
             nn.Linear(128, latent_size),
         )
+        self.reward_predictor = nn.Sequential(
+            nn.Linear(latent_size, 32),
+            nn.GELU(),
+            nn.Linear(32, 1),
+            nn.Tanh(),
+        )
 
     def forward(self, observations: Tensor) -> Tensor:
         if observations.ndim != 2 or observations.shape[1] != self.observation_size:
             raise ValueError("observations have an incompatible shape")
         return F.normalize(self.network(observations), p=2, dim=1, eps=1.0e-8)
+
+    def predict_reward(self, latent: Tensor) -> Tensor:
+        """Predict the episode reward from a current-observation embedding."""
+        return self.reward_predictor(latent)
 
 
 @dataclass(frozen=True)
