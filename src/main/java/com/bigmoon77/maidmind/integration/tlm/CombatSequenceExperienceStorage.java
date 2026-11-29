@@ -83,7 +83,7 @@ public final class CombatSequenceExperienceStorage {
             Files.createDirectories(storagePath.getParent());
             StoredSequence stored = new StoredSequence(
                     RECORD_VERSION,
-                    experience,
+                    StoredExperience.from(experience),
                     StoredObservation.from(observation),
                     nextObservation == null ? null : StoredObservation.from(nextObservation)
             );
@@ -130,10 +130,28 @@ public final class CombatSequenceExperienceStorage {
 
     private record StoredSequence(
             int schemaVersion,
-            CombatSequenceExperience experience,
+            StoredExperience experience,
             StoredObservation observation,
             StoredObservation nextObservation
     ) {
+    }
+
+    private record StoredExperience(
+            java.util.UUID maidUuid,
+            long gameTime,
+            java.util.List<CombatActionSequence.ActionStep> actions,
+            double reward,
+            boolean terminal
+    ) {
+        private static StoredExperience from(CombatSequenceExperience experience) {
+            return new StoredExperience(
+                    experience.maidUuid(),
+                    experience.gameTime(),
+                    experience.actions(),
+                    experience.reward(),
+                    experience.terminal()
+            );
+        }
     }
 
     private record StoredObservation(
