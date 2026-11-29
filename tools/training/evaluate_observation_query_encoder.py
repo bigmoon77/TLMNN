@@ -20,6 +20,106 @@ from evaluate_episodic_memory import (
 from evaluate_episodic_memory_holdout import compute_holdout_retrieval_metrics
 
 
+
+def compute_reward_distribution(rewards: np.ndarray) -> dict[str, float]:
+    """Summarize reward skew without fitting any model parameters."""
+    values = np.asarray(rewards, dtype=np.float32).reshape(-1)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise ValueError("rewards must be a non-empty finite array")
+    quantiles = np.percentile(values, [10, 25, 50, 75, 90, 95, 99])
+    return {
+        "count": int(values.size), "mean": float(np.mean(values)),
+        "std": float(np.std(values)), "min": float(np.min(values)),
+        "p10": float(quantiles[0]), "p25": float(quantiles[1]),
+        "median": float(quantiles[2]), "p75": float(quantiles[3]),
+        "p90": float(quantiles[4]), "p95": float(quantiles[5]),
+        "p99": float(quantiles[6]), "max": float(np.max(values)),
+        "positive_rate": float(np.mean(values > 0.0)),
+    }
+
+
+def compute_high_reward_retrieval_metrics(
+    neighbors: np.ndarray,
+    bank_rewards: np.ndarray,
+    query_rewards: np.ndarray,
+) -> dict[str, float]:
+    """Measure top-decile memory retrieval overall and for top-decile queries."""
+    indices = np.asarray(neighbors, dtype=np.int64)
+    bank_values = np.asarray(bank_rewards, dtype=np.float32).reshape(-1)
+    query_values = np.asarray(query_rewards, dtype=np.float32).reshape(-1)
+    if indices.ndim != 2 or indices.shape[0] != query_values.size:
+        raise ValueError("neighbor indices must match query reward count")
+    if indices.size == 0 or bank_values.size == 0:
+        raise ValueError("retrieval diagnostics require non-empty queries and memory")
+    if np.any(indices < 0) or np.any(indices >= bank_values.size):
+        raise ValueError("neighbor indices are outside the memory bank")
+
+    bank_threshold = float(np.percentile(bank_values, 90))
+    query_threshold = float(np.percentile(query_values, 90))
+    high_bank_mask = bank_values >= bank_threshold
+    retrieved_rewards = bank_values[indices]
+    retrieved_high_mask = high_bank_mask[indices]
+    high_query_mask = query_values >= query_threshold
+    ordinary_query_mask = ~high_query_mask
+
+    def group_metrics(mask: np.ndarray) -> tuple[float, float]:
+        if not np.any(mask):
+            return float("nan"), float("nan")
+        return float(np.mean(retrieved_rewards[mask])), float(np.mean(retrieved_high_mask[mask]))
+
+    high_query_reward, high_query_precision = group_metrics(high_query_mask)
+    ordinary_query_reward, ordinary_query_precision = group_metrics(ordinary_query_mask)
+    return {
+        "bank_top_decile_threshold": bank_threshold,
+        "query_top_decile_threshold": query_threshold,
+        "bank_top_decile_fraction": float(np.mean(high_bank_mask)),
+        "retrieved_top_decile_precision_at_k": float(np.mean(retrieved_high_mask)),
+        "random_top_decile_precision_at_k": float(np.mean(high_bank_mask)),
+        "high_reward_query_count": int(np.count_nonzero(high_query_mask)),
+        "high_reward_query_retrieved_reward_mean": high_query_reward,
+        "high_reward_query_precision_at_k": high_query_precision,
+        "ordinary_query_count": int(np.count_nonzero(ordinary_query_mask)),
+        "ordinary_query_retrieved_reward_mean": ordinary_query_reward,
+        "ordinary_query_precision_at_k": ordinary_query_precision,
+    }
+
+
+def compute_state_reward_relationship(
+    normalized_states: np.ndarray,
+    rewards: np.ndarray,
+    pair_sample_count: int = 50_000,
+    seed: int = 23,
+) -> dict[str, float]:
+    """Estimate whether highly similar training states also have similar rewards."""
+    states = np.asarray(normalized_states, dtype=np.float32)
+    reward_values = np.asarray(rewards, dtype=np.float32).reshape(-1)
+    if states.ndim != 2 or states.shape[0] != reward_values.size or states.shape[0] < 2:
+        raise ValueError("states and rewards must have matching rows and at least two samples")
+    if not np.isfinite(states).all() or not np.isfinite(reward_values).all():
+        raise ValueError("states and rewards must be finite")
+    rng = np.random.default_rng(seed)
+    sample_count = min(pair_sample_count, states.shape[0] * (states.shape[0] - 1) // 2)
+    first = rng.integers(0, states.shape[0], size=sample_count)
+    second = rng.integers(0, states.shape[0] - 1, size=sample_count)
+    second += second >= first
+    normalized = states / np.maximum(np.linalg.norm(states, axis=1, keepdims=True), 1.0e-8)
+    state_cosines = np.sum(normalized[first] * normalized[second], axis=1)
+    reward_gaps = np.abs(reward_values[first] - reward_values[second])
+    cosine_centered = state_cosines - float(np.mean(state_cosines))
+    gap_centered = reward_gaps - float(np.mean(reward_gaps))
+    denominator = float(np.sqrt(np.mean(cosine_centered ** 2) * np.mean(gap_centered ** 2)))
+    correlation = float(np.mean(cosine_centered * gap_centered) / denominator) if denominator > 1.0e-12 else 0.0
+    similar_mask = state_cosines >= float(np.percentile(state_cosines, 75))
+    return {
+        "sampled_pairs": int(sample_count),
+        "state_cosine_mean": float(np.mean(state_cosines)),
+        "reward_gap_mean": float(np.mean(reward_gaps)),
+        "state_cosine_reward_gap_correlation": correlation,
+        "similar_state_pair_reward_gap_mean": float(np.mean(reward_gaps[similar_mask])),
+        "similar_state_pair_fraction": float(np.mean(similar_mask)),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True)
@@ -135,10 +235,32 @@ def main() -> int:
         action_histograms[training_indices],
         args.top_k,
     )
+    training_reward_distribution = compute_reward_distribution(bank_rewards)
+    validation_reward_distribution = compute_reward_distribution(rewards[validation_indices])
+    high_reward_metrics = compute_high_reward_retrieval_metrics(
+        neighbors, bank_rewards, rewards[validation_indices]
+    )
+    state_reward_metrics = compute_state_reward_relationship(
+        normalized_states[training_indices], bank_rewards
+    )
     print(
         f"[ObservationQueryEval] train_samples={training_indices.size} "
         f"validation_samples={validation_indices.size} "
         f"query_source=current_observation_only device={device}"
+    )
+    print(
+        "[ObservationQueryEval] reward_distribution "
+        + " ".join(f"train_{name}={value:.6f}" for name, value in training_reward_distribution.items())
+        + " "
+        + " ".join(f"validation_{name}={value:.6f}" for name, value in validation_reward_distribution.items())
+    )
+    print(
+        "[ObservationQueryEval] high_reward_retrieval "
+        + " ".join(f"{name}={value:.6f}" for name, value in high_reward_metrics.items())
+    )
+    print(
+        "[ObservationQueryEval] state_reward_relationship "
+        + " ".join(f"{name}={value:.6f}" for name, value in state_reward_metrics.items())
     )
     print(
         "[ObservationQueryEval] validation_reward_prediction "
