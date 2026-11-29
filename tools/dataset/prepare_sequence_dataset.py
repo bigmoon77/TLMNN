@@ -356,6 +356,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         maid_uuids=np.asarray(maid_uuids, dtype=np.str_),
         game_times=game_times,
         schema_version=np.asarray(schema["schemaVersion"], dtype=np.int32),
+        categorical_schema_version=np.asarray(1, dtype=np.int32),
         schema_fingerprint=np.asarray(schema["fingerprint"]),
         feature_names=np.asarray(schema["featureNames"], dtype=np.str_),
     )
