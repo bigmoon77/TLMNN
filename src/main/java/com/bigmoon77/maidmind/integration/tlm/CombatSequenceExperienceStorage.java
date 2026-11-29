@@ -1,0 +1,128 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.integration.tlm.CombatObservationEncoder.EncodedCombatObservation;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonSerializationContext;
+import com.google.gson.JsonSerializer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.storage.LevelResource;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+
+/**
+ * Append-only persistence for complete unified-policy action sequences.
+ *
+ * This dataset is deliberately separate from the legacy single-action replay
+ * file so old samples cannot be mistaken for sequence supervision.
+ */
+public final class CombatSequenceExperienceStorage {
+    private static final String DIRECTORY_NAME = "maidmind";
+    private static final String FILE_NAME = "combat_action_sequences.jsonl";
+    private static final int RECORD_VERSION = 1;
+
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(ResourceLocation.class, new ResourceLocationAdapter())
+            .disableHtmlEscaping()
+            .create();
+
+    private static Path storagePath;
+
+    private CombatSequenceExperienceStorage() {
+    }
+
+    public static void initialize(MinecraftServer server) {
+        storagePath = server.getWorldPath(LevelResource.ROOT)
+                .resolve(DIRECTORY_NAME)
+                .resolve(FILE_NAME);
+        MaidMind.LOGGER.info(
+                "[CombatSequenceStorage] Sequence dataset path: {}",
+                storagePath
+        );
+    }
+
+    public static void append(
+            CombatSequenceExperience experience,
+            EncodedCombatObservation observation,
+            EncodedCombatObservation nextObservation
+    ) {
+        if (storagePath == null) {
+            MaidMind.LOGGER.warn(
+                    "[CombatSequenceStorage] Storage is not initialized; sequence was not persisted"
+            );
+            return;
+        }
+
+        try {
+            Files.createDirectories(storagePath.getParent());
+            StoredSequence stored = new StoredSequence(
+                    RECORD_VERSION,
+                    experience,
+                    observation,
+                    nextObservation
+            );
+
+            try (BufferedWriter writer = Files.newBufferedWriter(
+                    storagePath,
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.APPEND
+            )) {
+                writer.write(GSON.toJson(stored));
+                writer.newLine();
+            }
+        } catch (IOException | RuntimeException exception) {
+            MaidMind.LOGGER.error(
+                    "[CombatSequenceStorage] Failed to append sequence for maid {}",
+                    experience.maidUuid(),
+                    exception
+            );
+        }
+    }
+
+    public static void close() {
+        storagePath = null;
+    }
+
+    private record StoredSequence(
+            int schemaVersion,
+            CombatSequenceExperience experience,
+            EncodedCombatObservation observation,
+            EncodedCombatObservation nextObservation
+    ) {
+    }
+
+    private static final class ResourceLocationAdapter
+            implements JsonSerializer<ResourceLocation>, JsonDeserializer<ResourceLocation> {
+        @Override
+        public JsonElement serialize(
+                ResourceLocation source,
+                Type typeOfSource,
+                JsonSerializationContext context
+        ) {
+            return context.serialize(source.toString());
+        }
+
+        @Override
+        public ResourceLocation deserialize(
+                JsonElement json,
+                Type typeOfT,
+                JsonDeserializationContext context
+        ) throws JsonParseException {
+            return new ResourceLocation(json.getAsString());
+        }
+    }
+}
