@@ -178,6 +178,9 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("action sequence must end with END_SEQUENCE")
 
     state = validate_observation(record.get("observation"), schema, "observation")
+    for index, (action_id, _, _, target_index, _) in enumerate(actions):
+        if action_id == ACTION_TYPES["ATTACK_TARGET"] and target_index >= len(state["entity_types"]):
+            raise ValueError(f"actions[{index}] targetIndex is outside the observed entity slots")
     next_encoded = record.get("nextObservation")
     if terminal:
         if next_encoded is not None:
