@@ -260,7 +260,7 @@ The persistent Python worker can optionally load the observation query checkpoin
 
 Set both optional server config entries to non-empty paths to enable retrieval:
 
-- `unified_policy_episodic_query_checkpoint`: the `episodic_memory_query.pt` file.
-- `unified_policy_episodic_memory`: the matching `episodic_memory_bank_semantic_holdout.npz` file.
+- `unified_policy_episodic_query_checkpoint`: the `episodic_memory_query_reward.pt` file.
+- `unified_policy_episodic_memory`: the matching `episodic_memory_bank_query_reward.npz` file.
 
 Leave both empty to run the existing policy without episodic retrieval. The worker validates schema fingerprints, observation width, latent width, and exact training-bank indices before becoming ready.
