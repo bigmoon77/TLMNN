@@ -126,6 +126,49 @@ def vicreg_regularization_loss(latent: Tensor, variance_epsilon: float = 1.0e-4)
     return variance_loss, covariance_loss
 
 
+def semantic_contrastive_loss(
+    latent: Tensor,
+    state_features: Tensor,
+    rewards: Tensor,
+    temperature: float = 0.1,
+    target_temperature: float = 0.2,
+    reward_scale: float = 0.25,
+    state_weight: float = 0.5,
+) -> Tensor:
+    """Align latent neighborhoods with both current-state and reward similarity."""
+    if latent.ndim != 2 or latent.shape[0] < 2:
+        raise ValueError("latent must have shape [batch>=2, latent_size]")
+    if state_features.ndim != 2 or state_features.shape[0] != latent.shape[0]:
+        raise ValueError("state_features must match the latent batch")
+    reward_values = rewards.reshape(-1)
+    if reward_values.shape[0] != latent.shape[0]:
+        raise ValueError("rewards must match the latent batch")
+    if temperature <= 0.0 or target_temperature <= 0.0 or reward_scale <= 0.0:
+        raise ValueError("contrastive temperatures and reward_scale must be positive")
+    if not 0.0 <= state_weight <= 1.0:
+        raise ValueError("state_weight must be between zero and one")
+
+    latent_normalized = F.normalize(latent, dim=1)
+    state_normalized = F.normalize(state_features, dim=1)
+    latent_logits = latent_normalized @ latent_normalized.transpose(0, 1)
+    latent_logits = latent_logits / temperature
+
+    state_similarity = state_normalized @ state_normalized.transpose(0, 1)
+    reward_similarity = torch.exp(
+        -torch.abs(reward_values[:, None] - reward_values[None, :]) / reward_scale
+    )
+    target_similarity = (
+        state_weight * ((state_similarity + 1.0) * 0.5)
+        + (1.0 - state_weight) * reward_similarity
+    )
+    target_similarity = target_similarity.detach()
+    diagonal = torch.eye(latent.shape[0], dtype=torch.bool, device=latent.device)
+    target_similarity = target_similarity.masked_fill(diagonal, 0.0)
+    target_probabilities = F.softmax(target_similarity / target_temperature, dim=1)
+    latent_logits = latent_logits.masked_fill(diagonal, -torch.inf)
+    return -(target_probabilities * F.log_softmax(latent_logits, dim=1)).sum(dim=1).mean()
+
+
 class EpisodicMemoryAutoencoder(nn.Module):
     """Compresses a complete state/action/reward transition into a latent vector."""
 
@@ -149,9 +192,18 @@ class EpisodicMemoryAutoencoder(nn.Module):
             nn.GELU(),
             nn.Linear(256, descriptor_size),
         )
+        self.reward_predictor = nn.Sequential(
+            nn.Linear(latent_size, 32),
+            nn.GELU(),
+            nn.Linear(32, 1),
+            nn.Tanh(),
+        )
 
     def encode(self, descriptors: Tensor) -> Tensor:
         return self.encoder(descriptors)
+
+    def predict_reward(self, latent: Tensor) -> Tensor:
+        return self.reward_predictor(latent)
 
     def forward(self, descriptors: Tensor) -> tuple[Tensor, Tensor]:
         latent = self.encode(descriptors)
