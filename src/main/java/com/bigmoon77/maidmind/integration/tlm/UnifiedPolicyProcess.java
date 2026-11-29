@@ -73,7 +73,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         return ready;
     }
 
-    public CompletableFuture<CombatActionSequence> submit(
+    public CompletableFuture<InferenceResult> submit(
             CombatObservationEncoder.EncodedCombatObservation observation
     ) {
         Objects.requireNonNull(observation, "observation");
@@ -83,7 +83,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         if (closed.get()) {
             throw new IllegalStateException("Inference process is closed");
         }
-        CompletableFuture<CombatActionSequence> result = new CompletableFuture<>();
+        CompletableFuture<InferenceResult> result = new CompletableFuture<>();
         requests.add(new Request(
                 GSON.toJson(observation),
                 observation.schemaVersion(),
@@ -150,12 +150,12 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         throw new IOException("Inference worker exited while processing a request");
                     }
                     try {
-                        CombatActionSequence sequence = parseSequence(
+                        InferenceResult inferenceResult = parseSequence(
                                 responseLine,
                                 request.schemaVersion(),
                                 request.schemaFingerprint()
                         );
-                        request.result().complete(sequence);
+                        request.result().complete(inferenceResult);
                     } catch (Exception exception) {
                         request.result().completeExceptionally(exception);
                     }
@@ -202,7 +202,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         }
     }
 
-    private static CombatActionSequence parseSequence(
+    private static InferenceResult parseSequence(
             String responseLine,
             int expectedSchemaVersion,
             String expectedSchemaFingerprint
@@ -225,6 +225,16 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                 || !response.get("schemaFingerprint").getAsString().equals(expectedSchemaFingerprint)) {
             throw new IOException("Inference response schema does not match the submitted observation");
         }
+        JsonElement inferenceTimeElement = response.get("inferenceTimeMs");
+        if (inferenceTimeElement == null || !inferenceTimeElement.isJsonPrimitive()
+                || !inferenceTimeElement.getAsJsonPrimitive().isNumber()) {
+            throw new IOException("Inference response does not contain a numeric inferenceTimeMs");
+        }
+        double inferenceTimeMs = inferenceTimeElement.getAsDouble();
+        if (!Double.isFinite(inferenceTimeMs) || inferenceTimeMs < 0.0) {
+            throw new IOException("Inference response contains an invalid inferenceTimeMs");
+        }
+
         JsonElement actionsElement = response.get("actions");
         if (actionsElement == null || !actionsElement.isJsonArray()) {
             throw new IOException("Inference response does not contain an actions array");
@@ -247,7 +257,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         action.get("durationTicks").getAsInt()
                 ));
             }
-            return new CombatActionSequence(steps);
+            return new InferenceResult(new CombatActionSequence(steps), inferenceTimeMs);
         } catch (RuntimeException exception) {
             throw new IOException("Inference worker returned an invalid action sequence", exception);
         }
@@ -295,11 +305,14 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
     public record WorkerStatus(int schemaVersion, String schemaFingerprint, String device) {
     }
 
+    public record InferenceResult(CombatActionSequence sequence, double inferenceTimeMs) {
+    }
+
     private record Request(
             String json,
             int schemaVersion,
             String schemaFingerprint,
-            CompletableFuture<CombatActionSequence> result
+            CompletableFuture<InferenceResult> result
     ) {
     }
 }
