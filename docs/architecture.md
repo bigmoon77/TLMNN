@@ -31,7 +31,7 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 
 - `MaidMind` registers `MaidMindTlmEvents` directly on `MinecraftForge.EVENT_BUS` from the Forge `@Mod` constructor. Gameplay event registration does not depend on TLM's extension scanner.
 - `EntityJoinLevelEvent` detects maid entities on the logical server.
-- `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world.
+- `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world and logs the maid's health/alive/removal-reason state for death-path diagnosis.
 - `MaidObservationManager` tracks loaded maids by UUID and refreshes their observations every 20 server ticks.
 - `MaidSnapshot` copies coordinates, health, task id, and inventory values into an immutable snapshot.
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
@@ -40,8 +40,9 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - `LivingDeathEvent` records defeats and maid deaths.
-- `MaidMind` logs an INFO-level `[CombatReward] MaidMindTlmEvents registered...` message immediately after direct event-bus registration.
+- `MaidMind` logs INFO-level registration-start, registration-complete, and registration-failure messages around direct event-bus registration.
 - Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
+- When a maid leaves the level, an INFO-level `[CombatReward] Maid entity leaving level` line records health, alive state, removed state, and removal reason. This determines whether TLM's death flow reaches `LivingDeathEvent` or only the entity-removal path.
 - Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
 - The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
 - `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
@@ -89,9 +90,10 @@ The tracker also retains the raw event totals so reward weights can be changed a
 
 For death-event verification, INFO logging is sufficient. Start the game and filter `latest.log` for `[CombatReward]`:
 
-- `MaidMindTlmEvents registered`: the main mod constructor registered the handler on `MinecraftForge.EVENT_BUS`.
+- `Registering MaidMindTlmEvents` / `registration completed`: the main mod constructor entered and completed handler registration. A registration failure includes its exception.
 - `LivingDeathEvent received`: the server-side handler received a living-entity death event. The `maid` field indicates whether the victim was recognized as `EntityMaid`.
 - `Death`: the victim was recognized as a maid and its death reward was recorded.
+- `Maid entity leaving level`: the maid entity was removed; inspect `health` and `removalReason` to identify the TLM death/removal path.
 
 Damage and defeat verification still requires DEBUG logging:
 
