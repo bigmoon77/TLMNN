@@ -87,6 +87,8 @@ class UnifiedPolicyInference:
             map_location=self.device,
             weights_only=True,
         )
+        if int(query_checkpoint.get("format_version", 0)) < 2:
+            raise InferenceError("episodic query encoder must use reward-aware format version 2")
         if query_checkpoint.get("schema_fingerprint") != self.schema_fingerprint:
             raise InferenceError("episodic query encoder schema fingerprint mismatch")
         observation_size = int(query_checkpoint["observation_size"])
