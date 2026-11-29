@@ -48,9 +48,9 @@ def compute_latent_statistics(vectors: np.ndarray, pair_sample_count: int = 100_
     norms = np.linalg.norm(values, axis=1)
     normalized = values / np.maximum(norms[:, None], 1.0e-8)
     dimension_std = np.std(values, axis=0)
-    centered = values - np.mean(values, axis=0, keepdims=True)
-    covariance = (centered.T @ centered) / max(1, values.shape[0] - 1)
-    eigenvalues = np.maximum(np.linalg.eigvalsh(covariance), 0.0)
+    centered = torch.from_numpy(values - np.mean(values, axis=0, keepdims=True))
+    covariance = centered.transpose(0, 1).matmul(centered) / max(1, values.shape[0] - 1)
+    eigenvalues = torch.clamp(torch.linalg.eigvalsh(covariance), min=0.0).numpy()
     eigenvalue_sum = float(np.sum(eigenvalues))
     effective_rank = eigenvalue_sum ** 2 / max(float(np.sum(eigenvalues ** 2)), 1.0e-20)
     rng = np.random.default_rng(seed)
@@ -110,7 +110,9 @@ def compute_random_neighbor_baseline(rewards: np.ndarray, action_histograms: np.
         candidates = np.concatenate((all_indices[:query_index], all_indices[query_index + 1:]))
         selected = rng.choice(candidates, size=count, replace=False)
         selected_rewards[query_index] = reward_values[selected]
-        selected_action_similarities[query_index] = histograms[selected] @ histograms[query_index]
+        selected_action_similarities[query_index] = np.sum(
+            histograms[selected] * histograms[query_index][None, :], axis=1
+        )
     return {
         "random_neighbor_reward_mean": float(np.mean(selected_rewards)),
         "random_neighbor_positive_reward_rate": float(np.mean(selected_rewards > 0.0)),
