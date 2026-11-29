@@ -71,15 +71,29 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
             raise ValueError(f"{name}[{index}] is not finite")
         numeric_values.append(number)
 
-    entity_types = encoded.get("entityTypeIds", [])
+    categorical_fields = (
+        "entityTypeIds",
+        "inventorySlots",
+        "inventoryItemIds",
+        "inventoryCounts",
+    )
+    missing_categorical_fields = [
+        field for field in categorical_fields if field not in encoded
+    ]
+    if missing_categorical_fields:
+        raise ValueError(
+            f"{name} is missing categorical fields: {', '.join(missing_categorical_fields)}"
+        )
+
+    entity_types = encoded["entityTypeIds"]
     if not isinstance(entity_types, list) or len(entity_types) > MAX_ENTITY_TARGETS:
         raise ValueError(f"{name} entityTypeIds must be an array of at most {MAX_ENTITY_TARGETS} entries")
     if not all(isinstance(entity_type, str) and entity_type for entity_type in entity_types):
         raise ValueError(f"{name} entityTypeIds must contain non-empty strings")
 
-    slots = encoded.get("inventorySlots", [])
-    item_ids = encoded.get("inventoryItemIds", [])
-    counts = encoded.get("inventoryCounts", [])
+    slots = encoded["inventorySlots"]
+    item_ids = encoded["inventoryItemIds"]
+    counts = encoded["inventoryCounts"]
     if not isinstance(slots, list) or not isinstance(item_ids, list) or not isinstance(counts, list):
         raise ValueError(f"{name} inventory categorical fields must be arrays")
     if not (len(slots) == len(item_ids) == len(counts)):
@@ -88,8 +102,8 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
     inventory: list[tuple[int, str, int]] = []
     seen_slots: set[int] = set()
     for index, (slot, item_id, count) in enumerate(zip(slots, item_ids, counts)):
-        if isinstance(slot, bool) or not isinstance(slot, int) or slot < 0:
-            raise ValueError(f"{name}.inventorySlots[{index}] must be a non-negative integer")
+        if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot < 256:
+            raise ValueError(f"{name}.inventorySlots[{index}] must be an integer in [0, 256)")
         if slot in seen_slots:
             raise ValueError(f"{name} contains duplicate inventory slot {slot}")
         seen_slots.add(slot)
