@@ -27,6 +27,7 @@ public final class UnifiedCombatInferenceRuntime {
     private final Set<UUID> inFlightMaids = new HashSet<>();
     private UnifiedPolicyProcess policyProcess;
     private MinecraftServer server;
+    private volatile boolean workerReady;
     private int tickCounter;
 
     private UnifiedCombatInferenceRuntime() {
@@ -35,6 +36,7 @@ public final class UnifiedCombatInferenceRuntime {
     public void start(MinecraftServer minecraftServer) {
         stop();
         server = minecraftServer;
+        workerReady = false;
         tickCounter = 0;
 
         if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
@@ -71,12 +73,14 @@ public final class UnifiedCombatInferenceRuntime {
             );
             policyProcess.start().whenComplete((status, exception) -> {
                 if (exception != null) {
+                    workerReady = false;
                     MaidMind.LOGGER.error(
                             "[UnifiedPolicy] Worker startup failed",
                             unwrap(exception)
                     );
                     return;
                 }
+                workerReady = true;
                 MaidMind.LOGGER.info(
                         "[UnifiedPolicy] Worker ready: schemaVersion={} fingerprint={} device={}",
                         status.schemaVersion(),
@@ -97,7 +101,8 @@ public final class UnifiedCombatInferenceRuntime {
     }
 
     public void tick(MinecraftServer minecraftServer) {
-        if (policyProcess == null || minecraftServer != server || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
+        if (policyProcess == null || !workerReady || minecraftServer != server
+                || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             return;
         }
         if (++tickCounter < INFERENCE_INTERVAL_TICKS) {
@@ -122,8 +127,7 @@ public final class UnifiedCombatInferenceRuntime {
                     try {
                         minecraftServer.execute(() -> completeInference(maidUuid, observation.gameTime(), sequence, exception));
                     } catch (RuntimeException rejected) {
-                        inFlightMaids.remove(maidUuid);
-                    }
+                        // Server shutdown owns cleanup; never mutate server-thread state here.
                 });
             } catch (RuntimeException exception) {
                 inFlightMaids.remove(maidUuid);
@@ -174,6 +178,7 @@ public final class UnifiedCombatInferenceRuntime {
         UnifiedPolicyProcess currentProcess = policyProcess;
         policyProcess = null;
         server = null;
+        workerReady = false;
         tickCounter = 0;
         inFlightMaids.clear();
         if (currentProcess != null) {
