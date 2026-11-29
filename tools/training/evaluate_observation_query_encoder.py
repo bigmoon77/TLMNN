@@ -9,7 +9,10 @@ import numpy as np
 import torch
 
 from episodic_memory import ObservationQueryEncoder, normalize_descriptors
-from evaluate_episodic_memory import build_action_histograms
+from evaluate_episodic_memory import (
+    build_action_histograms,
+    compute_reward_prediction_metrics,
+)
 from evaluate_episodic_memory_holdout import compute_holdout_retrieval_metrics
 
 
@@ -41,6 +44,8 @@ def main() -> int:
         fingerprint = str(np.asarray(dataset["schema_fingerprint"]).item())
 
     query_checkpoint = torch.load(args.query_checkpoint, map_location=device, weights_only=True)
+    if int(query_checkpoint.get("format_version", 0)) < 2:
+        parser.error("query checkpoint must use the reward-aware current-observation format")
     if query_checkpoint.get("schema_fingerprint") != fingerprint:
         parser.error("dataset and query checkpoint schema fingerprints differ")
     if query_checkpoint.get("split_strategy") != "per_maid_chronological":
@@ -93,10 +98,18 @@ def main() -> int:
         for start in range(0, query_tensor.shape[0], 256):
             query_latents.append(model(query_tensor[start:start + 256]).cpu())
         query_vectors = torch.cat(query_latents, dim=0).to(device)
+        query_reward_predictions = []
+        for start in range(0, query_tensor.shape[0], 256):
+            latent_batch = model(query_tensor[start:start + 256])
+            query_reward_predictions.append(model.predict_reward(latent_batch).cpu().numpy())
+        query_reward_predictions = np.concatenate(query_reward_predictions, axis=0)
         bank_tensor = torch.from_numpy(bank_vectors).to(device)
         normalized_bank = torch.nn.functional.normalize(bank_tensor, p=2, dim=1, eps=1.0e-8)
         similarities = (query_vectors @ normalized_bank.transpose(0, 1)).cpu().numpy()
 
+    reward_metrics = compute_reward_prediction_metrics(
+        query_reward_predictions, rewards[validation_indices]
+    )
     metrics, neighbors, similarities = compute_holdout_retrieval_metrics(
         similarities,
         rewards[validation_indices],
@@ -109,6 +122,10 @@ def main() -> int:
         f"[ObservationQueryEval] train_samples={training_indices.size} "
         f"validation_samples={validation_indices.size} "
         f"query_source=current_observation_only device={device}"
+    )
+    print(
+        "[ObservationQueryEval] validation_reward_prediction "
+        + " ".join(f"{name}={value:.6f}" for name, value in reward_metrics.items())
     )
     print(
         f"[ObservationQueryEval] neighbor_similarity_mean={metrics['neighbor_similarity_mean']:.6f} "
