@@ -1,8 +1,13 @@
 """Unit tests for unified combat action-sequence record validation."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from prepare_sequence_dataset import parse_record
+import numpy as np
+
+from prepare_sequence_dataset import convert_dataset, parse_record
 
 
 class SequenceDatasetRecordTests(unittest.TestCase):
@@ -111,6 +116,30 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         del record["observation"]["entityTypeIds"]
         with self.assertRaisesRegex(ValueError, "missing categorical fields"):
             parse_record(record, self.schema)
+
+
+    def test_conversion_exports_sequence_and_categorical_terrain_arrays(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "combat_sequence_dataset.npz"
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(self.make_record(), ensure_ascii=False) + "\\n",
+                encoding="utf-8",
+            )
+
+            summary = convert_dataset(input_path, schema_path, output_path, strict=True)
+
+            self.assertEqual(summary["counts"]["accepted"], 1)
+            with np.load(output_path, allow_pickle=False) as dataset:
+                self.assertEqual(dataset["states"].shape, (1, 2))
+                self.assertEqual(dataset["action_types"].shape, (1, 32))
+                self.assertEqual(dataset["terrain_block_indices"].shape, (1, 289, 3))
+                self.assertEqual(dataset["next_terrain_block_indices"].shape, (1, 289, 3))
+                self.assertEqual(int(dataset["categorical_schema_version"]), 2)
+                self.assertEqual(dataset["action_types"][0, :4].tolist(), [0, 1, 2, 3])
 
     def test_end_token_must_be_last(self):
         record = self.make_record()
