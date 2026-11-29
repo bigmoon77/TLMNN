@@ -2,7 +2,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.config.MaidMindConfig;
-import com.github.tartaric-academy.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -165,10 +165,6 @@ public final class CombatSequenceDemonstrationRecorder {
                 actions.add(CombatActionSequence.ActionStep.moveToCell(gridX, gridZ));
                 previousX = gridX;
                 previousZ = gridZ;
-            }
-            if (path.getNextNodeIndex() < path.getNodeCount()
-                    && actions.size() < path.getNodeCount() - path.getNextNodeIndex()) {
-                pathComplete = false;
             }
         }
 
