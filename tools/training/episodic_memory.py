@@ -148,7 +148,12 @@ class EpisodicMemoryIndex:
         self.game_times = np.asarray(game_times, dtype=np.int64)
         self.rewards = np.asarray(rewards, dtype=np.float32)
 
-    def query(self, vector: np.ndarray, top_k: int = 5) -> list[RetrievedEpisode]:
+    def query(
+        self,
+        vector: np.ndarray,
+        top_k: int = 5,
+        exclude_indices: set[int] | None = None,
+    ) -> list[RetrievedEpisode]:
         if top_k <= 0:
             raise ValueError("top_k must be positive")
         query = np.asarray(vector, dtype=np.float32)
@@ -158,7 +163,14 @@ class EpisodicMemoryIndex:
         if norm <= 1.0e-8 or self.vectors.shape[0] == 0:
             return []
         similarities = self.vectors @ (query / norm)
-        indices = np.argsort(-similarities)[:top_k]
+        if exclude_indices:
+            for index in exclude_indices:
+                if 0 <= index < similarities.shape[0]:
+                    similarities[index] = -np.inf
+        available_count = int(np.count_nonzero(np.isfinite(similarities)))
+        if available_count == 0:
+            return []
+        indices = np.argsort(-similarities)[: min(top_k, available_count)]
         return [
             RetrievedEpisode(
                 index=int(index),
