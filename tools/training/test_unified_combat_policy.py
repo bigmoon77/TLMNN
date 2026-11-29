@@ -22,6 +22,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
             input_size=input_size,
             maid_feature_count=9,
             entity_vocabulary_size=5,
+            terrain_block_vocabulary_size=7,
             equipment_vocabulary_size=6,
             inventory_slot_count=4,
             model_width=32,
@@ -32,6 +33,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
 
         states = torch.zeros(batch_size, input_size)
         entity_types = torch.zeros(batch_size, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(batch_size, 289, 3, dtype=torch.long)
         equipment_items = torch.zeros(batch_size, 4, dtype=torch.long)
         equipment_counts = torch.zeros(batch_size, 4)
         action_types = torch.tensor([
@@ -47,6 +49,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         outputs = model(
             states,
             entity_types,
+            terrain_blocks,
             equipment_items,
             equipment_counts,
             action_types,
