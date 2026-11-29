@@ -84,8 +84,8 @@ public final class CombatSequenceExperienceStorage {
             StoredSequence stored = new StoredSequence(
                     RECORD_VERSION,
                     experience,
-                    observation,
-                    nextObservation
+                    StoredObservation.from(observation),
+                    nextObservation == null ? null : StoredObservation.from(nextObservation)
             );
 
             try (BufferedWriter writer = Files.newBufferedWriter(
@@ -131,9 +131,39 @@ public final class CombatSequenceExperienceStorage {
     private record StoredSequence(
             int schemaVersion,
             CombatSequenceExperience experience,
-            EncodedCombatObservation observation,
-            EncodedCombatObservation nextObservation
+            StoredObservation observation,
+            StoredObservation nextObservation
     ) {
+    }
+
+    private record StoredObservation(
+            int schemaVersion,
+            int categoricalSchemaVersion,
+            String schemaFingerprint,
+            double[] values,
+            java.util.List<String> entityTypeIds,
+            java.util.List<String> terrainGroundBlockIds,
+            java.util.List<String> terrainFeetBlockIds,
+            java.util.List<String> terrainHeadBlockIds,
+            java.util.List<Integer> inventorySlots,
+            java.util.List<String> inventoryItemIds,
+            java.util.List<Integer> inventoryCounts
+    ) {
+        private static StoredObservation from(EncodedCombatObservation observation) {
+            return new StoredObservation(
+                    observation.schemaVersion(),
+                    observation.categoricalSchemaVersion(),
+                    observation.schemaFingerprint(),
+                    observation.values(),
+                    observation.entityTypeIds(),
+                    observation.terrainGroundBlockIds(),
+                    observation.terrainFeetBlockIds(),
+                    observation.terrainHeadBlockIds(),
+                    observation.inventorySlots(),
+                    observation.inventoryItemIds(),
+                    observation.inventoryCounts()
+            );
+        }
     }
 
     private static final class ResourceLocationAdapter
