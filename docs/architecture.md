@@ -157,7 +157,7 @@ The first learning baseline is one unified sequence policy:
 ## Initial combat policy baseline
 
 - `InitialCombatPolicy` is a deterministic heuristic policy used to validate the complete action-to-experience path before neural-network inference is connected.
-- The policy runs every 20 server ticks and considers only loaded, living maids whose current TLM task implements `IAttackTask`.
+- The legacy single-action policy is separate diagnostic code. The deployed unified policy considers only loaded, living maids assigned to `UnifiedCombatTask`; built-in TLM attack tasks remain on their original AI.
 - It selects the nearest living, non-allied entity accepted by the maid's `IAttackTask.canAttack(maid, target)` rule.
 - The baseline selects `APPROACH_TARGET` when the target is farther than 3.5 blocks or not visible, `RETREAT_FROM_TARGET` when maid health is at or below 35% and the target is within 5 blocks, and `ATTACK_TARGET` otherwise.
 - No target means no action is submitted. The policy does not issue `HOLD`, so it does not clear TLM's existing movement when there is no eligible target.
