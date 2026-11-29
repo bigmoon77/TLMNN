@@ -238,7 +238,8 @@ public final class UnifiedCombatInferenceRuntime {
 
     public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
         if (checkpointPath == null || !Files.isRegularFile(checkpointPath)
-                || server == null || pendingCheckpointPath != null || checkpointSwapStarting) {
+                || server == null || policyProcess == null || !workerReady
+                || pendingCheckpointPath != null || checkpointSwapStarting) {
             return false;
         }
         pendingCheckpointPath = checkpointPath.toAbsolutePath().normalize();
@@ -280,6 +281,10 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         candidate.start().whenComplete((status, exception) -> {
+            if (server == null || candidateProcess != candidate) {
+                candidate.close();
+                return;
+            }
             if (exception != null) {
                 candidate.close();
                 candidateProcess = null;
