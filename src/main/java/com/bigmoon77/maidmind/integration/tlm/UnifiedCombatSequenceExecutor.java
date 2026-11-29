@@ -1,0 +1,311 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Executes the exact ordered token stream emitted by the unified policy.
+ *
+ * Waypoints are driven through MoveControl directly. This class never asks
+ * Minecraft navigation/pathfinding to select a route.
+ */
+public final class UnifiedCombatSequenceExecutor {
+    public static final UnifiedCombatSequenceExecutor INSTANCE =
+            new UnifiedCombatSequenceExecutor();
+
+    private static final double MOVEMENT_SPEED = 1.0;
+    private static final double ARRIVAL_DISTANCE_SQUARED = 0.36;
+    private static final double ATTACK_RANGE_SQUARED = 6.25;
+    private static final int MAX_MOVE_TICKS = 200;
+
+    private final Map<UUID, Execution> executions = new HashMap<>();
+
+    private UnifiedCombatSequenceExecutor() {
+    }
+
+    public boolean isExecuting(UUID maidUuid) {
+        return executions.containsKey(maidUuid);
+    }
+
+    /**
+     * Validates the complete sequence against the observation and current
+     * world before accepting any part of it.
+     */
+    public boolean start(
+            EntityMaid maid,
+            CombatObservation observation,
+            CombatActionSequence sequence
+    ) {
+        if (maid == null || observation == null || sequence == null
+                || !maid.isAlive() || maid.isRemoved()
+                || !maid.getUUID().equals(observation.maid().uuid())
+                || executions.containsKey(maid.getUUID())
+                || !(maid.getTask() instanceof IAttackTask attackTask)) {
+            return false;
+        }
+
+        List<CombatObservation.EntityObservation> observedEntities =
+                observation.nearbyEntities();
+        for (CombatActionSequence.ActionStep step : sequence.steps()) {
+            if (step.actionType() == CombatActionSequence.ActionType.MOVE_TO_CELL) {
+                TerrainObservation.Cell cell = observation.terrain().cellAt(
+                        step.gridX(), step.gridZ()
+                );
+                if (cell == null || !cell.hasGround() || !cell.standable()
+                        || !isLiveWaypointSafe(maid, observation, step)) {
+                    return false;
+                }
+            } else if (step.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET) {
+                if (step.targetIndex() >= observedEntities.size()) {
+                    return false;
+                }
+                CombatObservation.EntityObservation target =
+                        observedEntities.get(step.targetIndex());
+                LivingEntity liveTarget = findTarget(maid, target.uuid());
+                if (target.allied() || liveTarget == null || !liveTarget.isAlive()
+                        || maid.isAlliedTo(liveTarget)
+                        || !attackTask.canAttack(maid, liveTarget)) {
+                    return false;
+                }
+            }
+        }
+
+        executions.put(maid.getUUID(), new Execution(observation, sequence));
+        MaidMind.LOGGER.info(
+                "[UnifiedPolicy] Sequence accepted: maid={} tokens={}",
+                maid.getUUID(), sequence.steps().size()
+        );
+        return true;
+    }
+
+    /**
+     * Advances active sequences on the logical server thread.
+     */
+    public void tick(EntityMaid maid) {
+        if (maid == null) {
+            return;
+        }
+        Execution execution = executions.get(maid.getUUID());
+        if (execution == null) {
+            return;
+        }
+        if (!maid.isAlive() || maid.isRemoved()
+                || !(maid.getTask() instanceof IAttackTask attackTask)) {
+            cancel(maid.getUUID(), "maid unavailable or task changed");
+            return;
+        }
+
+        if (execution.stepIndex >= execution.sequence.steps().size()) {
+            finish(maid, execution);
+            return;
+        }
+
+        CombatActionSequence.ActionStep step =
+                execution.sequence.steps().get(execution.stepIndex);
+        execution.elapsedTicks++;
+
+        switch (step.actionType()) {
+            case MOVE_TO_CELL -> tickMove(maid, execution, step);
+            case ATTACK_TARGET -> tickAttack(maid, execution, step, attackTask);
+            case WAIT -> {
+                maid.getNavigation().stop();
+                if (execution.elapsedTicks >= step.durationTicks()) {
+                    advance(execution);
+                }
+            }
+            case END_SEQUENCE -> finish(maid, execution);
+        }
+    }
+
+    private void tickMove(
+            EntityMaid maid,
+            Execution execution,
+            CombatActionSequence.ActionStep step
+    ) {
+        if (!isLiveWaypointSafe(maid, execution.observation, step)) {
+            cancel(maid.getUUID(), "waypoint became unsafe");
+            return;
+        }
+
+        TerrainObservation.Cell cell = execution.observation.terrain().cellAt(
+                step.gridX(), step.gridZ()
+        );
+        double targetX = execution.observation.terrain().centerX()
+                + step.gridX() + 0.5;
+        double targetY = cell.groundY() + 1.0;
+        double targetZ = execution.observation.terrain().centerZ()
+                + step.gridZ() + 0.5;
+
+        double distanceSquared = maid.distanceToSqr(targetX, targetY, targetZ);
+        if (distanceSquared <= ARRIVAL_DISTANCE_SQUARED) {
+            maid.getNavigation().stop();
+            advance(execution);
+            return;
+        }
+        if (execution.elapsedTicks > MAX_MOVE_TICKS) {
+            cancel(maid.getUUID(), "waypoint movement timed out");
+            return;
+        }
+
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getMoveControl().setWantedPosition(
+                targetX, targetY, targetZ, MOVEMENT_SPEED
+        );
+    }
+
+    private void tickAttack(
+            EntityMaid maid,
+            Execution execution,
+            CombatActionSequence.ActionStep step,
+            IAttackTask attackTask
+    ) {
+        List<CombatObservation.EntityObservation> entities =
+                execution.observation.nearbyEntities();
+        if (step.targetIndex() >= entities.size()) {
+            cancel(maid.getUUID(), "attack target index is stale");
+            return;
+        }
+
+        CombatObservation.EntityObservation observedTarget =
+                entities.get(step.targetIndex());
+        LivingEntity target = findTarget(maid, observedTarget.uuid());
+        if (target == null || !target.isAlive() || maid.isAlliedTo(target)
+                || !attackTask.canAttack(maid, target)) {
+            cancel(maid.getUUID(), "attack target is no longer valid");
+            return;
+        }
+
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+        if (maid.distanceToSqr(target) <= ATTACK_RANGE_SQUARED) {
+            maid.getNavigation().stop();
+            maid.doHurtTarget(target);
+            advance(execution);
+            return;
+        }
+
+        if (execution.elapsedTicks > MAX_MOVE_TICKS) {
+            cancel(maid.getUUID(), "attack approach timed out");
+            return;
+        }
+
+        maid.getMoveControl().setWantedPosition(
+                target.getX(), target.getY(), target.getZ(), MOVEMENT_SPEED
+        );
+    }
+
+    private boolean isLiveWaypointSafe(
+            EntityMaid maid,
+            CombatObservation observation,
+            CombatActionSequence.ActionStep step
+    ) {
+        TerrainObservation.Cell cell = observation.terrain().cellAt(
+                step.gridX(), step.gridZ()
+        );
+        if (cell == null || !cell.hasGround() || !cell.standable()) {
+            return false;
+        }
+
+        double x = observation.terrain().centerX() + step.gridX() + 0.5;
+        double y = cell.groundY() + 1.0;
+        double z = observation.terrain().centerZ() + step.gridZ() + 0.5;
+        BlockPos groundPos = BlockPos.containing(x, y - 0.1, z);
+        BlockState groundState = maid.level().getBlockState(groundPos);
+        if (groundState.getCollisionShape(maid.level(), groundPos).isEmpty()) {
+            return false;
+        }
+
+        AABB destination = new AABB(
+                x - maid.getBbWidth() * 0.5, y, z - maid.getBbWidth() * 0.5,
+                x + maid.getBbWidth() * 0.5, y + maid.getBbHeight(),
+                z + maid.getBbWidth() * 0.5
+        );
+        return maid.level().noCollision(maid, destination);
+    }
+
+    private LivingEntity findTarget(EntityMaid maid, UUID targetUuid) {
+        if (targetUuid == null) {
+            return null;
+        }
+        if (maid.level().getEntity(targetUuid) instanceof LivingEntity target) {
+            return target;
+        }
+        return null;
+    }
+
+    private void advance(Execution execution) {
+        execution.stepIndex++;
+        execution.elapsedTicks = 0;
+    }
+
+    private void finish(EntityMaid maid, Execution execution) {
+        executions.remove(maid.getUUID());
+        maid.getNavigation().stop();
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        CombatObservation nextObservation = CombatObservation.capture(maid);
+        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
+        try {
+            CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
+                    maid.getUUID(),
+                    execution.observation.gameTime(),
+                    execution.observation,
+                    execution.sequence.steps(),
+                    reward,
+                    nextObservation,
+                    false
+            ));
+            MaidMind.LOGGER.info(
+                    "[UnifiedPolicy] Sequence executed: maid={} reward={} elapsedTicks={}",
+                    maid.getUUID(), reward, execution.totalTicks
+            );
+        } catch (RuntimeException exception) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Failed to record executed sequence: maid={}",
+                    maid.getUUID(), exception
+            );
+        }
+    }
+
+    private void cancel(UUID maidUuid, String reason) {
+        Execution execution = executions.remove(maidUuid);
+        if (execution != null) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={}",
+                    maidUuid, execution.stepIndex + 1,
+                    execution.sequence.steps().size(), reason
+            );
+        }
+    }
+
+    public void onMaidUnloaded(UUID maidUuid) {
+        cancel(maidUuid, "maid unloaded");
+    }
+
+    public void clear() {
+        executions.clear();
+    }
+
+    private static final class Execution {
+        private final CombatObservation observation;
+        private final CombatActionSequence sequence;
+        private int stepIndex;
+        private int elapsedTicks;
+        private int totalTicks;
+
+        private Execution(CombatObservation observation, CombatActionSequence sequence) {
+            this.observation = observation;
+            this.sequence = sequence;
+        }
+    }
+}
