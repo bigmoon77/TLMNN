@@ -10,6 +10,7 @@ import torch
 
 from episodic_memory import (
     ObservationQueryEncoder,
+    ObservationQueryTwoHeadEncoder,
     normalize_descriptors,
     split_episodes_by_maid_time,
 )
@@ -201,7 +202,12 @@ def main() -> int:
     state_mean = np.asarray(query_checkpoint["normalization_mean"], dtype=np.float32)
     state_std = np.asarray(query_checkpoint["normalization_std"], dtype=np.float32)
     normalized_states = normalize_descriptors(states, state_mean, state_std)
-    model = ObservationQueryEncoder(
+    model_class = (
+        ObservationQueryTwoHeadEncoder
+        if int(query_checkpoint.get("format_version", 0)) >= 4
+        else ObservationQueryEncoder
+    )
+    model = model_class(
         observation_size=int(query_checkpoint["observation_size"]),
         latent_size=int(query_checkpoint["latent_size"]),
     ).to(device)
@@ -215,8 +221,13 @@ def main() -> int:
         for start in range(0, query_tensor.shape[0], 256):
             latent_batch = model(query_tensor[start:start + 256])
             query_latents.append(latent_batch.cpu())
+            reward_input = (
+                query_tensor[start:start + 256]
+                if int(query_checkpoint.get("format_version", 0)) >= 4
+                else latent_batch
+            )
             query_reward_predictions.append(
-                model.predict_reward(latent_batch).cpu().numpy()
+                model.predict_reward(reward_input).cpu().numpy()
             )
         query_vectors = torch.cat(query_latents, dim=0).to(device)
         query_reward_predictions = np.concatenate(query_reward_predictions, axis=0)
