@@ -44,12 +44,14 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         self.assertEqual(metrics["terminal"], 0.0)
 
     def test_random_baseline_is_deterministic(self):
-        rewards = np.asarray([1.0, 0.0, -1.0], dtype=np.float32)
-        histograms = np.asarray([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]], dtype=np.float32)
+        rewards = np.asarray([1.0, -1.0], dtype=np.float32)
+        histograms = np.asarray([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
         first = compute_random_neighbor_baseline(rewards, histograms, top_k=1, seed=5)
         second = compute_random_neighbor_baseline(rewards, histograms, top_k=1, seed=5)
         self.assertEqual(first, second)
-        self.assertTrue(0.0 <= first["random_neighbor_positive_reward_rate"] <= 1.0)
+        self.assertEqual(first["random_neighbor_reward_mean"], 0.0)
+        self.assertEqual(first["random_neighbor_positive_reward_rate"], 0.5)
+        self.assertEqual(first["random_neighbor_action_histogram_cosine_mean"], 0.0)
 
     def test_action_histograms_are_l2_normalized(self):
         dataset = {
