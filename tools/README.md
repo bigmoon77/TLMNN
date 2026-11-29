@@ -228,3 +228,33 @@ py tools/training/evaluate_episodic_memory_holdout.py --dataset "run/saves/New W
 ```
 
 The evaluator reports held-out reward prediction and reconstruction errors, nearest-training-neighbor reward/action similarity, and a deterministic random-bank baseline. The split is chronological per maid, not a random row split, reducing leakage from nearby episodes. The offline validation query still uses the full held-out episode descriptor (including next state, actions, and reward); live Minecraft integration requires a separate current-observation-only query encoder.
+
+
+### Train a live-observation episodic query encoder
+
+The offline episode encoder consumes current state, next state, actions, reward, and terminal status. That full descriptor is unavailable before an action is chosen. The live query encoder is trained separately to map only the current 2,994-value observation into the episode encoder's 64-dimensional latent space. It is distilled from the frozen episodic encoder using training episodes only.
+
+Train it from the chronological holdout model:
+
+```powershell
+py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --episodic-checkpoint "run/saves/New World/maidmind/episodic_memory_semantic_holdout.pt" --output "run/saves/New World/maidmind/episodic_memory_query.pt" --device auto
+```
+
+Evaluate current-observation-only queries against the training-only bank:
+
+```powershell
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic_holdout.npz" --top-k 5 --query-index 0 --device auto
+```
+
+The query encoder and bank must share the dataset schema fingerprint and exact chronological training split. Do not enable runtime retrieval until this current-observation-only evaluation has been reviewed.
+
+### Connect episodic retrieval to the Minecraft inference worker
+
+The persistent Python worker can optionally load the observation query checkpoint and latent bank alongside the unified combat policy. It computes the current-observation query, retrieves the five nearest episodes, and returns their maid UUID, game time, reward, and similarity with the policy response. Java validates and logs the results on the server thread. Retrieval is diagnostic in this first integration stage: it does not modify or override the unified policy's action sequence.
+
+Set both optional server config entries to non-empty paths to enable retrieval:
+
+- `unified_policy_episodic_query_checkpoint`: the `episodic_memory_query.pt` file.
+- `unified_policy_episodic_memory`: the matching `episodic_memory_bank_semantic_holdout.npz` file.
+
+Leave both empty to run the existing policy without episodic retrieval. The worker validates schema fingerprints, observation width, latent width, and exact training-bank indices before becoming ready.
