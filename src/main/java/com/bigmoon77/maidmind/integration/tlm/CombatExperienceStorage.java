@@ -186,6 +186,7 @@ public final class CombatExperienceStorage {
         Path schemaPath = storagePath.getParent().resolve(FEATURE_SCHEMA_FILE_NAME);
         FeatureSchemaMetadata metadata = new FeatureSchemaMetadata(
                 schema.version(),
+                1,
                 schema.fingerprint(),
                 schema.inputSize(),
                 schema.featureNames()
@@ -225,6 +226,7 @@ public final class CombatExperienceStorage {
 
     private record FeatureSchemaMetadata(
             int schemaVersion,
+            int categoricalSchemaVersion,
             String fingerprint,
             int inputSize,
             List<String> featureNames
