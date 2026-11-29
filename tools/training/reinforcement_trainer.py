@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import time
 from pathlib import Path
 from typing import Any
 
@@ -194,8 +195,16 @@ def train(args: argparse.Namespace) -> None:
     generator = torch.Generator(device=device).manual_seed(args.seed)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best_loss = math.inf
+    training_started = time.perf_counter()
+    print(
+        f"training_started samples={sample_count} epochs={args.epochs} "
+        f"batch_size={args.batch_size} batches_per_epoch={math.ceil(sample_count / args.batch_size)} "
+        f"device={device}",
+        flush=True,
+    )
 
     for epoch in range(1, args.epochs + 1):
+        epoch_started = time.perf_counter()
         model.train()
         permutation = torch.randperm(sample_count, generator=generator, device=device)
         epoch_loss = 0.0
@@ -219,7 +228,9 @@ def train(args: argparse.Namespace) -> None:
         print(
             f"epoch={epoch} reinforce_loss={mean_loss:.6f} "
             f"mean_reward={rewards.mean().item():.6f} "
-            f"reward_std={reward_std.item():.6f} device={device}",
+            f"reward_std={reward_std.item():.6f} device={device} "
+            f"epoch_seconds={time.perf_counter() - epoch_started:.2f} "
+            f"samples_per_second={sample_count / max(time.perf_counter() - epoch_started, 1.0e-6):.1f}",
             flush=True,
         )
         if mean_loss < best_loss:
@@ -235,7 +246,11 @@ def train(args: argparse.Namespace) -> None:
             }
             torch.save(updated, args.output)
 
-    print(f"saved_candidate={args.output} best_reinforce_loss={best_loss:.6f}", flush=True)
+    print(
+        f"saved_candidate={args.output} best_reinforce_loss={best_loss:.6f} "
+        f"total_seconds={time.perf_counter() - training_started:.2f}",
+        flush=True,
+    )
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
