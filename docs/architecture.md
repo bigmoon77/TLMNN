@@ -233,9 +233,9 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 ### Sequence experience and dataset
 
 - CombatSequenceExperience stores one initial observation, the complete ordered action list, the reward accumulated for that sequence, the next observation, and terminal state.
-- CombatSequenceRecorder encodes and persists a completed sequence to the separate world file \`maidmind/combat_action_sequences.jsonl\`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
+- CombatSequenceRecorder encodes and persists a completed sequence to the separate world file `maidmind/combat_action_sequences.jsonl`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
 - Encoded observations retain the fixed numeric vector plus categorical inventory slot/item/count arrays.
-- \`tools/dataset/prepare_sequence_dataset.py\` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
+- `tools/dataset/prepare_sequence_dataset.py` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
 - The current change establishes the sequence contract, persistence boundary, and offline dataset format. Numeric observation schema version 2 additionally captures maid velocity/orientation and health ratio; categorical schema version 1 preserves entity types and inventory item identities. It does not yet connect a neural model to live maid control or implement the sequence executor/training loop; those must consume this contract without splitting the policy.
 
 ### Non-negotiable design check
