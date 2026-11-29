@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from episodic_memory import (
-    ObservationQueryEncoder,
+    ObservationQueryTwoHeadEncoder,
     fit_descriptor_normalizer,
     normalize_descriptors,
     semantic_contrastive_loss,
@@ -22,7 +22,7 @@ from episodic_memory import (
 
 
 def encode_observations(
-    model: ObservationQueryEncoder,
+    model: ObservationQueryTwoHeadEncoder,
     observations: np.ndarray,
     indices: np.ndarray,
     device: torch.device,
@@ -51,8 +51,6 @@ def main() -> int:
     parser.add_argument("--contrastive-weight", type=float, default=0.1)
     parser.add_argument("--contrastive-temperature", type=float, default=0.1)
     parser.add_argument("--target-temperature", type=float, default=0.2)
-    parser.add_argument("--reward-similarity-scale", type=float, default=0.25)
-    parser.add_argument("--state-similarity-weight", type=float, default=0.25)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
@@ -104,7 +102,7 @@ def main() -> int:
         drop_last=False,
     )
 
-    model = ObservationQueryEncoder(
+    model = ObservationQueryTwoHeadEncoder(
         observation_size=states.shape[1],
         latent_size=64,
     ).to(device)
@@ -114,8 +112,8 @@ def main() -> int:
         f"[ObservationQueryEncoder] start train={training_indices.size} "
         f"validation={validation_indices.size} observation_size={states.shape[1]} "
         f"latent_size={model.latent_size} epochs={args.epochs} device={device} "
-        f"objective=reward_aware_state_contrastive reward_transform=log_tanh "
-        f"reward_transform_scale={reward_transform_scale:.6f}",
+        f"objective=independent_state_retrieval_reward_prediction "
+        f"reward_transform=log_tanh reward_transform_scale={reward_transform_scale:.6f}",
         flush=True,
     )
 
@@ -131,7 +129,7 @@ def main() -> int:
             reward_batch = reward_batch.to(device)
             state_batch = state_batch.to(device)
             latent = model(input_batch)
-            reward_prediction = model.predict_reward(latent)
+            reward_prediction = model.predict_reward(input_batch)
             reward_loss = torch.nn.functional.mse_loss(reward_prediction, reward_batch)
             if latent.shape[0] >= 2:
                 contrastive_loss = semantic_contrastive_loss(
@@ -140,8 +138,7 @@ def main() -> int:
                     reward_batch,
                     temperature=args.contrastive_temperature,
                     target_temperature=args.target_temperature,
-                    reward_scale=args.reward_similarity_scale,
-                    state_weight=args.state_similarity_weight,
+                    state_weight=1.0,
                 )
             else:
                 contrastive_loss = latent.new_zeros(())
@@ -180,7 +177,8 @@ def main() -> int:
     args.memory_output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "format_version": 3,
+            "format_version": 4,
+            "model_architecture": "independent_state_reward_heads",
             "schema_fingerprint": fingerprint,
             "observation_size": int(states.shape[1]),
             "latent_size": int(model.latent_size),
@@ -200,9 +198,8 @@ def main() -> int:
                 "contrastive_weight": args.contrastive_weight,
                 "contrastive_temperature": args.contrastive_temperature,
                 "target_temperature": args.target_temperature,
-                "reward_similarity_scale": args.reward_similarity_scale,
-                "state_similarity_weight": args.state_similarity_weight,
-                "objective": "reward_aware_state_contrastive",
+                "objective": "state_only_contrastive_plus_independent_reward_head",
+                "state_similarity_weight": 1.0,
                 "reward_transform": "signed_log1p_tanh",
                 "reward_transform_scale": reward_transform_scale,
             },
