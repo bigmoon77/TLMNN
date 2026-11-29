@@ -253,7 +253,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 ### Unified model implementation
 
 - `tools/training/unified_combat_policy.py` implements one shared neural network.
-- The environment encoder creates tokens for maid state, 32 entity slots, 289 terrain cells, and inventory slots. Enemy entity types, terrain block layers, and equipment item identifiers use learned categorical embeddings.
+- The environment encoder creates tokens for maid state, 32 entity slots, 289 terrain cells, and inventory slots. Entity types, terrain block layers, and equipment item identifiers use learned categorical embeddings.
 - One Transformer encoder fuses the environment tokens. One autoregressive Transformer decoder generates the mixed action sequence.
 - Action-type, terrain-cell, attack-target, and wait-duration projections are heads over the same decoder representation. They are not separate networks or independent policies.
 - The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. MOVE_TO_CELL uses one 289-class terrain-cell head, avoiding inconsistent independently predicted x/z coordinates. Inference masks non-standable cells, non-adjacent waypoints, missing/allied/dead attack targets, and END_SEQUENCE is supervised as the stop token.
