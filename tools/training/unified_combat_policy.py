@@ -31,6 +31,8 @@ class SequenceDataset(Dataset):
         with np.load(dataset_path, allow_pickle=False) as data:
             self.states = data["states"].astype(np.float32)
             self.entity_type_indices = data["entity_type_indices"].astype(np.int64)
+            self.terrain_block_indices = data["terrain_block_indices"].astype(np.int64)
+            self.terrain_block_vocabulary = data["terrain_block_vocabulary"].astype(str).tolist()
             self.equipment_item_indices = data["equipment_item_indices"].astype(np.int64)
             self.equipment_counts = data["equipment_counts"].astype(np.float32)
             self.action_types = data["action_types"].astype(np.int64)
@@ -53,10 +55,11 @@ class SequenceDataset(Dataset):
         sample_count = self.states.shape[0]
         if self.states.ndim != 2 or sample_count == 0:
             raise ValueError("states must be a non-empty [N, input_size] array")
-        if self.categorical_schema_version != 1:
+        if self.categorical_schema_version != 2:
             raise ValueError("unsupported categorical observation schema version")
         expected_shapes = {
             "entity_type_indices": (sample_count, MAX_ENTITY_TARGETS),
+            "terrain_block_indices": (sample_count, GRID_WIDTH * GRID_WIDTH, 3),
             "action_types": (sample_count, MAX_STEPS),
             "move_grid_x": (sample_count, MAX_STEPS),
             "move_grid_z": (sample_count, MAX_STEPS),
@@ -78,6 +81,10 @@ class SequenceDataset(Dataset):
             self.entity_type_indices >= len(self.entity_type_vocabulary)
         ):
             raise ValueError("entity type index is outside its vocabulary")
+        if np.any(self.terrain_block_indices < 0) or np.any(
+            self.terrain_block_indices >= len(self.terrain_block_vocabulary)
+        ):
+            raise ValueError("terrain block index is outside its vocabulary")
         if np.any(self.equipment_item_indices < 0) or np.any(
             self.equipment_item_indices >= len(self.equipment_vocabulary)
         ):
@@ -107,6 +114,7 @@ class SequenceDataset(Dataset):
         return {
             "states": torch.from_numpy(self.states[index]),
             "entity_type_indices": torch.from_numpy(self.entity_type_indices[index]),
+            "terrain_block_indices": torch.from_numpy(self.terrain_block_indices[index]),
             "equipment_item_indices": torch.from_numpy(self.equipment_item_indices[index]),
             "equipment_counts": torch.from_numpy(self.equipment_counts[index]),
             "action_types": torch.from_numpy(self.action_types[index]),
@@ -126,6 +134,7 @@ class UnifiedCombatPolicy(nn.Module):
         input_size: int,
         maid_feature_count: int,
         entity_vocabulary_size: int,
+        terrain_block_vocabulary_size: int,
         equipment_vocabulary_size: int,
         inventory_slot_count: int,
         model_width: int = 192,
@@ -158,6 +167,9 @@ class UnifiedCombatPolicy(nn.Module):
         )
         self.entity_position_embedding = nn.Embedding(MAX_ENTITY_TARGETS, model_width)
         self.terrain_projection = nn.Linear(9, model_width)
+        self.terrain_block_embedding = nn.Embedding(
+            terrain_block_vocabulary_size, model_width, padding_idx=0
+        )
         self.terrain_position_embedding = nn.Embedding(
             GRID_WIDTH * GRID_WIDTH, model_width
         )
@@ -214,6 +226,7 @@ class UnifiedCombatPolicy(nn.Module):
         self,
         states: Tensor,
         entity_type_indices: Tensor,
+        terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
     ) -> tuple[Tensor, Tensor]:
@@ -247,6 +260,7 @@ class UnifiedCombatPolicy(nn.Module):
         ).unsqueeze(0)
         terrain_tokens = (
             self.terrain_projection(terrain_features)
+            + self.terrain_block_embedding(terrain_block_indices).sum(dim=2)
             + self.terrain_position_embedding(terrain_positions)
         )
         terrain_padding = terrain_features[:, :, 0] <= 0.0
@@ -313,6 +327,7 @@ class UnifiedCombatPolicy(nn.Module):
         self,
         states: Tensor,
         entity_type_indices: Tensor,
+        terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
         action_types: Tensor,
@@ -324,6 +339,7 @@ class UnifiedCombatPolicy(nn.Module):
         memory, memory_padding = self.encode_environment(
             states,
             entity_type_indices,
+            terrain_block_indices,
             equipment_item_indices,
             equipment_counts,
         )
@@ -411,6 +427,7 @@ class UnifiedCombatPolicy(nn.Module):
         self,
         states: Tensor,
         entity_type_indices: Tensor,
+        terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
         max_steps: int = MAX_STEPS - 1,
@@ -450,6 +467,7 @@ class UnifiedCombatPolicy(nn.Module):
         memory, memory_padding = self.encode_environment(
             states,
             entity_type_indices,
+            terrain_block_indices,
             equipment_item_indices,
             equipment_counts,
         )
@@ -608,6 +626,7 @@ def train_epoch(
         outputs = model(
             batch["states"],
             batch["entity_type_indices"],
+            batch["terrain_block_indices"],
             batch["equipment_item_indices"],
             batch["equipment_counts"],
             batch["action_types"],
@@ -674,6 +693,7 @@ def train(args: argparse.Namespace) -> None:
         input_size=dataset.states.shape[1],
         maid_feature_count=maid_feature_count,
         entity_vocabulary_size=len(dataset.entity_type_vocabulary),
+        terrain_block_vocabulary_size=len(dataset.terrain_block_vocabulary),
         equipment_vocabulary_size=len(dataset.equipment_vocabulary),
         inventory_slot_count=dataset.equipment_item_indices.shape[1],
         model_width=args.model_width,
@@ -735,6 +755,7 @@ def train(args: argparse.Namespace) -> None:
                         "input_size": dataset.states.shape[1],
                         "maid_feature_count": maid_feature_count,
                         "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
+                        "terrain_block_vocabulary_size": len(dataset.terrain_block_vocabulary),
                         "equipment_vocabulary_size": len(dataset.equipment_vocabulary),
                         "inventory_slot_count": dataset.equipment_item_indices.shape[1],
                         "model_width": args.model_width,
@@ -746,6 +767,7 @@ def train(args: argparse.Namespace) -> None:
                     "categorical_schema_version": dataset.categorical_schema_version,
                     "schema_fingerprint": dataset.schema_fingerprint,
                     "entity_type_vocabulary": dataset.entity_type_vocabulary,
+                    "terrain_block_vocabulary": dataset.terrain_block_vocabulary,
                     "equipment_vocabulary": dataset.equipment_vocabulary,
                     "action_types": [
                         "MOVE_TO_CELL",
