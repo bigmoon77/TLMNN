@@ -16,8 +16,8 @@ import java.util.concurrent.CompletionException;
 /**
  * Owns the unified policy process and schedules non-blocking per-maid inference.
  *
- * Generated sequences are diagnostic-only at this stage. They are deliberately
- * not handed to TLM navigation or the legacy single-action controller.
+ * Inference runs asynchronously; accepted sequences are executed by the
+ * server-thread unified sequence executor.
  */
 public final class UnifiedCombatInferenceRuntime {
     public static final UnifiedCombatInferenceRuntime INSTANCE = new UnifiedCombatInferenceRuntime();
