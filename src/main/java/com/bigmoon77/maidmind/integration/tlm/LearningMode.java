@@ -24,6 +24,14 @@ public enum LearningMode {
         return id;
     }
 
+    public String getDisplayName() {
+        return switch (this) {
+            case INFERENCE_ONLY -> "推論専用";
+            case CONTINUOUS -> "常時学習";
+            case BATCH -> "バッチ学習";
+        };
+    }
+
     public static LearningMode fromId(String id) {
         String normalized = id.trim().toLowerCase(Locale.ROOT);
         for (LearningMode mode : values()) {
