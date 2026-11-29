@@ -166,10 +166,13 @@ public final class LearningTrainingManager {
             if (currentServer == null) {
                 throw new IOException("Minecraft server stopped before candidate promotion");
             }
-            UnifiedCombatInferenceRuntime.INSTANCE.requestCheckpointSwap(
+            boolean swapQueued = UnifiedCombatInferenceRuntime.INSTANCE.requestCheckpointSwap(
                     candidatePath,
                     () -> promoteCandidate(candidatePath)
             );
+            if (!swapQueued) {
+                throw new IOException("Inference runtime rejected the candidate checkpoint swap");
+            }
             lastTrainingSampleCount = sampleCount;
             lastResult = "候補モデルの切り替え待ち";
         } catch (Exception exception) {
