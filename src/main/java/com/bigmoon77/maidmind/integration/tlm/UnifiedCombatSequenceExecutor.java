@@ -168,7 +168,9 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
+        maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         maid.getMoveControl().setWantedPosition(
                 targetX, targetY, targetZ, MOVEMENT_SPEED
         );
@@ -196,6 +198,7 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
+        maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         if (maid.distanceToSqr(target) <= ATTACK_RANGE_SQUARED) {
