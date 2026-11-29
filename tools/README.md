@@ -101,3 +101,22 @@ Run the optional model shape/gradient test after installing the training depende
 ```powershell
 python -m unittest discover -s tools/training -p "test_*.py"
 ```
+
+## Collect sequence demonstrations in Minecraft
+
+In the server config, set:
+
+```toml
+enable_tlm_sequence_demonstrations = true
+enable_initial_combat_policy = false
+```
+
+The collector observes the normal TLM melee task's current navigation path and attack target. It does not control the maid. Every 20 ticks it closes one sequence sample with the reward accumulated during that window. Only maids using an `IAttackTask` are included.
+
+After collecting enough samples, convert the file:
+
+```powershell
+python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
+```
+
+This is an optional teacher-data source. The eventual runtime policy remains one unified neural network for both route generation and attacks.
