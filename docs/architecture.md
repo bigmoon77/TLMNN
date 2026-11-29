@@ -271,3 +271,12 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Standard output is reserved for protocol JSON. Startup and request failures are represented as JSON objects; Python diagnostics remain on standard error.
 - This establishes a process boundary for Java integration and allows model execution to stay off the Minecraft server tick. Java-side process lifecycle, request scheduling, response validation against live entities/terrain, and exact waypoint execution remain to be implemented.
 
+### Java inference process bridge
+
+- `UnifiedPolicyProcess` owns one persistent Python inference worker launched with `ProcessBuilder`, an explicit Python executable, worker script, checkpoint, and device selection.
+- The worker protocol is newline-delimited JSON. Java sends the immutable `EncodedCombatObservation` record and parses the returned ordered action tokens into the existing `CombatActionSequence` value type.
+- Process startup and request/response I/O run on a dedicated daemon thread. The Minecraft server thread only submits a request and receives a `CompletableFuture`; it never waits for Python inference.
+- The startup response and every inference response are checked for schema version and fingerprint compatibility. Returned action tokens are validated by `CombatActionSequence`, including token bounds and the final `END_SEQUENCE`.
+- A malformed individual response completes only that request exceptionally. A process-level failure closes the bridge and completes queued requests exceptionally. Closing the bridge terminates the child process and pending requests.
+- This bridge deliberately does not execute actions or decide when a maid should request inference. Server lifecycle ownership, inference scheduling, live target revalidation, and waypoint actuation are subsequent integration work. No vanilla pathfinding or secondary combat policy is introduced by this bridge.
+
