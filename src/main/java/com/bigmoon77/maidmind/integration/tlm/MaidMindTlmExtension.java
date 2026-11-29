@@ -8,5 +8,8 @@ import net.minecraftforge.common.MinecraftForge;
 public final class MaidMindTlmExtension implements ILittleMaid {
     public MaidMindTlmExtension() {
         MinecraftForge.EVENT_BUS.register(new MaidMindTlmEvents());
+        com.bigmoon77.maidmind.MaidMind.LOGGER.info(
+                "[CombatReward] MaidMindTlmEvents registered on MinecraftForge.EVENT_BUS"
+        );
     }
 }
