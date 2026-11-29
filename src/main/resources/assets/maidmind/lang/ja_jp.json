@@ -1,4 +1,7 @@
 {
   "key.maidmind.toggle_terrain_debug": "地形グリッドのデバッグ表示切り替え",
-  "key.maidmind.toggle_line_of_sight_debug": "視線遮蔽デバッグログ切り替え"
+  "key.maidmind.toggle_line_of_sight_debug": "視線遮蔽デバッグログ切り替え",
+  "task.maidmind.reinforcement_combat": "強化学習戦闘",
+  "task.maidmind.reinforcement_combat.desc": "移動と戦闘の判断を統合NNに任せます。",
+  "task.maidmind.reinforcement_combat.enable_condition.policy_enabled": "サーバー設定で統合戦闘ポリシーが有効"
 }
