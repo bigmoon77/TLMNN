@@ -40,6 +40,7 @@ MaidMind is an addon mod and uses the official extension mechanism:
 - `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - `LivingDeathEvent` records defeats and maid deaths.
+- Reward event handlers emit DEBUG logs prefixed with `[CombatReward]`, including the maid UUID, target/source identity, and damage amount where applicable. These logs verify event attribution; they do not expose the accumulated reward total.
 - The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
 - `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
 
@@ -83,6 +84,15 @@ The initial scalar reward is intentionally transparent and easy to tune:
 - Survival: +0.01 per second while loaded and alive.
 
 The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. The training loop should drain rewards at explicit episode/step boundaries rather than treating the accumulated total as a per-tick reward.
+
+For event verification, start the game with DEBUG logging enabled and filter `latest.log` for `[CombatReward]`:
+
+- `DamageDealt`: a maid was the direct entity source of positive damage.
+- `DamageReceived`: a maid received positive damage; the source may be another entity or the environment.
+- `Defeat`: a maid was the direct entity source of a living entity's death.
+- `Death`: a maid died; the source may be another entity or the environment.
+
+A death event is attributed to the direct entity source only. Indirect kills (for example, damage-over-time or projectiles whose owner is not the direct source) may require additional attribution logic later.
 
 ## MVP
 
