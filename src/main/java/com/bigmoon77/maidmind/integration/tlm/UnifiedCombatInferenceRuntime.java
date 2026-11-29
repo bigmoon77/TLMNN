@@ -128,6 +128,7 @@ public final class UnifiedCombatInferenceRuntime {
                         minecraftServer.execute(() -> completeInference(maidUuid, observation.gameTime(), sequence, exception));
                     } catch (RuntimeException rejected) {
                         // Server shutdown owns cleanup; never mutate server-thread state here.
+                    }
                 });
             } catch (RuntimeException exception) {
                 inFlightMaids.remove(maidUuid);
