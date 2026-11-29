@@ -20,6 +20,7 @@ public final class MaidMindTlmEvents {
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
+        CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
     }
 
@@ -48,6 +49,7 @@ public final class MaidMindTlmEvents {
         );
 
         CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
+        CombatSequenceDemonstrationRecorder.INSTANCE.cancel(maid);
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
     }
 
@@ -108,6 +110,7 @@ public final class MaidMindTlmEvents {
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
             CombatExperienceRecorder.INSTANCE.onMaidDeath(maid.getUUID());
+            CombatSequenceDemonstrationRecorder.INSTANCE.onMaidDeath(maid);
             MaidMind.LOGGER.info(
                     "[CombatReward] Death: maid={} source={} sourceType={}",
                     maid.getUUID(),
@@ -123,6 +126,7 @@ public final class MaidMindTlmEvents {
             MaidObservationManager.INSTANCE.tick();
             CombatExperienceRecorder.INSTANCE.tick();
             InitialCombatPolicy.INSTANCE.tick();
+            CombatSequenceDemonstrationRecorder.INSTANCE.tick();
         }
     }
 }
