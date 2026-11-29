@@ -377,7 +377,7 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 - The episodic-memory trainer splits each maid's episodes chronologically: the latest fraction (20% by default) becomes validation data, while earlier episodes remain in the training set. Maids with only one episode remain in training because they cannot provide a within-maid temporal holdout.
 - Descriptor normalization is fitted exclusively on training episodes. The autoencoder, reward predictor, contrastive objective, and latent bank are also built from training episodes only. The checkpoint stores exact split indices and the split strategy; the bank stores original dataset indices for validation.
 - Run `tools/training/evaluate_episodic_memory_holdout.py` after training. It encodes held-out episodes as queries and searches only the training latent bank. It reports held-out reward prediction, reconstruction, retrieved reward, action-histogram similarity, and a deterministic random-training-bank baseline.
-- The query descriptor still contains the complete held-out episode, including next observation, actions, and reward. This is a valid offline generalization test for the episode encoder, but it is not yet a live decision-time query. Runtime integration still needs an encoder that consumes only the current observation and any other information available before action selection.
+- The query descriptor still contains the complete held-out episode, including next observation, actions, and reward. This validates the full episode encoder offline. The separate current-observation query encoder provides the live decision-time interface and is evaluated independently.
 
 
 ### Live-observation episodic memory query and runtime connection
