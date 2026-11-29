@@ -22,7 +22,7 @@ The combat policy is one unified neural network for all combat decisions.
 
 - Minecraft world/entity access is performed on the logical server thread.
 - AI training runs on a background executor using immutable snapshots.
-- The action controller validates every proposed action before applying it to the world.
+- The future sequence executor validates every generated waypoint and target before applying it; validation must never replace the model's route or combat choice.
 - Model updates are applied at safe synchronization points.
 - Existing Touhou Little Maid behavior remains active until an explicit, tested handoff is implemented.
 
@@ -140,14 +140,14 @@ The replay dataset is persisted per world and reloaded into the bounded in-memor
 
 ## MVP
 
-The first learning baseline is combat with a single policy:
+The first learning baseline is one unified sequence policy:
 
-1. Observe nearby allies, potential targets, terrain passability, and line-of-sight.
-2. Select movement, attack, dodge, or retreat actions.
-3. Validate and execute the selected action through the action controller.
-4. Record damage dealt/received, defeats, survival, and time to defeat.
-5. Update shared model parameters and per-maid memory.
-6. Persist learned state per world.
+1. Observe maid motion/health, nearby entities, categorical enemy types, terrain passability, line-of-sight, and categorical equipment.
+2. Generate a complete ordered sequence of adjacent-cell waypoints, attacks, and optional waits from one neural network.
+3. Validate and execute the exact generated sequence without delegating route selection or combat decisions to another AI.
+4. Record reward for the complete sequence and the resulting next observation.
+5. Train the same model jointly on movement and attack tokens.
+6. Persist the unified model and per-maid context per world.
 
 ## Initial combat policy baseline
 
@@ -165,15 +165,15 @@ The first learning baseline is combat with a single policy:
 ## Combat observation vectorization
 
 - `CombatFeatureSchema` defines the ordered numeric input layout independently from the encoder. `CombatObservationEncoder` applies that schema to immutable `CombatObservation` values.
-- The default schema is version 1 and currently emits 2,988 numeric inputs: 3 maid features, 32 entity slots with 12 values each (presence mask plus 11 features), and a 17×17 terrain grid with 9 values per cell (presence mask plus 8 features).
-- Maid features currently include normalized health, occupied inventory-slot ratio, and total inventory item count.
+- The default numeric schema is version 2 and emits 2,994 inputs: 9 maid features, 32 entity slots with 12 values each (presence mask plus 11 features), and a 17×17 terrain grid with 9 values per cell (presence mask plus 8 features).
+- Maid numeric features include health ratio, velocity, yaw, pitch, grounded state, occupied inventory-slot ratio, and total inventory item count. Categorical inventory slot/item/count arrays are stored beside the numeric vector.
 - Entity slots follow the existing nearest-first observation order and include a presence mask, relative position, velocity, health ratio, distance, alliance, grounded state, and line of sight. Unused slots are zero-filled with a zero presence mask.
 - Terrain cells use a fixed radius of 8 around the maid, independent of the captured terrain radius. Each cell includes a presence mask, relative ground-height delta, ground existence, standability, collision flags, water, and lava. Cells outside the captured observation radius are zero-filled.
 - Continuous values are scaled and clamped by each feature definition. Boolean values are encoded as 0 or 1. Non-finite extractor results use the feature's configured default value.
 - `CombatFeatureSchema.Builder` supports `addMaid`, `addEntity`, and `addTerrain`. Adding a feature automatically adds its name and values to the fixed layout; the encoder loops do not need to be modified. The schema also configures maximum entity slots and terrain radius.
-- `EncodedCombatObservation` returns schema version, SHA-256 schema fingerprint, ordered feature names, and a defensive copy of the numeric values. Consumers should store the version and fingerprint with model parameters or exported vectors and reject mismatches.
+- `EncodedCombatObservation` returns schema version, categorical schema version, SHA-256 schema fingerprint, ordered feature names, a defensive copy of the numeric values, categorical enemy entity types, and categorical inventory slot/item/count arrays. Enemy and item identifiers must be consumed through categorical vocabularies/embeddings.
 - Feature order and meaning are part of the model input contract. Once a model or dataset depends on a schema, preserve its existing feature names/order/semantics. Increment the schema version when changing meaning or normalization; add new features at the end of the corresponding group where practical.
-- Each newly appended experience record uses storage record version 2 and contains both raw observations and encoded current/next observations (`schemaVersion`, `schemaFingerprint`, `featureNames`, and numeric `values`). Terminal transitions store a null next-observation vector.
+- Legacy single-action records use storage record version 2 and contain raw observations and encoded current/next observations. Unified sequence records use their own JSONL file and include numeric vectors plus categorical enemy/equipment identifiers. Terminal sequence records store a null next-observation vector.
 - `combat_feature_schema.json` is written beside the JSONL file and describes the active input schema: version, fingerprint, input size, and ordered feature names. Training code should verify each record's fingerprint against this metadata before batching samples.
 - Legacy record version 1 remains readable. Those records contain raw observations only and are counted as `legacy raw-only` during load; they can be re-encoded with the matching schema before training. New records use version 2 and are ready for vector-based training.
 - The experience recorder encodes and validates current/next observations once before adding the transition to the buffer and storage. It rejects non-finite encoded values and includes schema version, input size, and fingerprint in the `[CombatExperience] Stored` log. The storage layer reuses those validated vectors instead of encoding the observations a second time.
@@ -235,7 +235,7 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 - CombatSequenceRecorder encodes and persists a completed sequence to the separate world file \`maidmind/combat_action_sequences.jsonl\`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
 - Encoded observations retain the fixed numeric vector plus categorical inventory slot/item/count arrays.
 - \`tools/dataset/prepare_sequence_dataset.py\` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
-- The current change establishes the sequence contract, persistence boundary, and offline dataset format. It does not yet connect a neural model to live maid control or implement the sequence executor/training loop; those must consume this contract without splitting the policy.
+- The current change establishes the sequence contract, persistence boundary, and offline dataset format. Numeric observation schema version 2 additionally captures maid velocity/orientation and health ratio; categorical schema version 1 preserves entity types and inventory item identities. It does not yet connect a neural model to live maid control or implement the sequence executor/training loop; those must consume this contract without splitting the policy.
 
 ### Non-negotiable design check
 
