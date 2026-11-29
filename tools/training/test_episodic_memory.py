@@ -87,11 +87,13 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertEqual(reconstruction.shape, descriptors.shape)
         self.assertTrue(torch.isfinite(loss))
         self.assertIsNotNone(model.encoder[0].weight.grad)
+        reward_latent = model.encode(descriptors)
+        reward_prediction = model.predict_reward(reward_latent)
         reward_loss = torch.nn.functional.mse_loss(
-            model.predict_reward(latent), torch.zeros(4, 1)
+            reward_prediction, torch.zeros(4, 1)
         )
         reward_loss.backward()
-        self.assertEqual(model.predict_reward(latent).shape, (4, 1))
+        self.assertEqual(reward_prediction.shape, (4, 1))
         self.assertIsNotNone(model.reward_predictor[0].weight.grad)
 
     def test_index_returns_most_similar_episode(self):
