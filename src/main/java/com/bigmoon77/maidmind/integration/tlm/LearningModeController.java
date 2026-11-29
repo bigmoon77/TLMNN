@@ -22,7 +22,7 @@ public final class LearningModeController {
         LearningMode previousMode = mode;
         mode = nextMode;
         MaidMind.LOGGER.info(
-                "[Learning] Mode changed: previous={} current={}",
+                "[学習] モードを変更しました: 変更前={} 変更後={}",
                 previousMode.id(),
                 nextMode.id()
         );
@@ -35,11 +35,11 @@ public final class LearningModeController {
     public static String getModeDescription(LearningMode selectedMode) {
         return switch (selectedMode) {
             case INFERENCE_ONLY ->
-                    "Uses the loaded policy without updating model weights.";
+                    "読み込み済みモデルで推論します。モデルの重みは更新しません。";
             case CONTINUOUS ->
-                    "Selected for continuous background training; the training backend is not connected yet, so inference remains active.";
+                    "常時学習モードを選択中です。学習機能は未接続のため、現在は推論のみ実行します。";
             case BATCH ->
-                    "Selected for deferred batch training; the training backend is not connected yet, so inference remains active.";
+                    "バッチ学習モードを選択中です。学習機能は未接続のため、現在は推論のみ実行します。";
         };
     }
 }
