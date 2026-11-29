@@ -16,6 +16,7 @@ from episodic_memory import (
     fit_descriptor_normalizer,
     normalize_descriptors,
     semantic_contrastive_loss,
+    split_episodes_by_maid_time,
     vicreg_regularization_loss,
 )
 
@@ -38,6 +39,7 @@ def main() -> int:
     parser.add_argument("--target-temperature", type=float, default=0.2)
     parser.add_argument("--reward-similarity-scale", type=float, default=0.25)
     parser.add_argument("--state-similarity-weight", type=float, default=0.5)
+    parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
     args = parser.parse_args()
 
@@ -49,6 +51,7 @@ def main() -> int:
         or args.minimum_feature_std <= 0 or args.contrastive_temperature <= 0
         or args.target_temperature <= 0 or args.reward_similarity_scale <= 0
         or not 0.0 <= args.state_similarity_weight <= 1.0
+        or not 0.0 < args.validation_fraction < 0.5
     ):
         parser.error("loss weights must be non-negative; scales/temperatures positive; state-similarity-weight in [0, 1]")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -63,17 +66,28 @@ def main() -> int:
         game_times = dataset["game_times"].astype(np.int64)
         rewards = dataset["rewards"].astype(np.float32)
         fingerprint = str(dataset["schema_fingerprint"])
-    if descriptors.shape[0] < 2:
-        parser.error("at least two experiences are required to train episodic memory")
+    if descriptors.shape[0] < 3:
+        parser.error("at least three experiences are required for train/validation splitting")
 
+    try:
+        training_indices, validation_indices = split_episodes_by_maid_time(
+            maid_uuids, game_times, validation_fraction=args.validation_fraction
+        )
+    except ValueError as error:
+        parser.error(str(error))
+
+    training_descriptors = descriptors[training_indices]
+    training_rewards = rewards[training_indices]
+    training_maid_uuids = maid_uuids[training_indices]
+    training_game_times = game_times[training_indices]
     normalization_mean, normalization_std = fit_descriptor_normalizer(
-        descriptors, minimum_std=args.minimum_feature_std
+        training_descriptors, minimum_std=args.minimum_feature_std
     )
-    normalized_descriptors = normalize_descriptors(
-        descriptors, normalization_mean, normalization_std
+    normalized_training_descriptors = normalize_descriptors(
+        training_descriptors, normalization_mean, normalization_std
     )
-    tensor = torch.from_numpy(normalized_descriptors)
-    reward_tensor = torch.from_numpy(np.tanh(rewards).astype(np.float32).reshape(-1, 1))
+    tensor = torch.from_numpy(normalized_training_descriptors)
+    reward_tensor = torch.from_numpy(np.tanh(training_rewards).astype(np.float32).reshape(-1, 1))
     observation_size = (descriptors.shape[1] - 290) // 2
     loader = DataLoader(
         TensorDataset(tensor, reward_tensor),
@@ -85,8 +99,10 @@ def main() -> int:
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     started = time.perf_counter()
     print(
-        f"[EpisodicMemory] start samples={len(descriptors)} descriptor_size={descriptors.shape[1]} "
-        f"latent_size={args.latent_size} epochs={args.epochs} device={device} "
+        f"[EpisodicMemory] start samples={len(descriptors)} train={len(training_indices)} "
+        f"validation={len(validation_indices)} split=per_maid_chronological "
+        f"descriptor_size={descriptors.shape[1]} latent_size={args.latent_size} "
+        f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
         f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight}",
         flush=True,
@@ -171,6 +187,10 @@ def main() -> int:
             "descriptor_size": model.descriptor_size,
             "latent_size": model.latent_size,
             "schema_fingerprint": fingerprint,
+            "training_indices": training_indices.tolist(),
+            "validation_indices": validation_indices.tolist(),
+            "validation_fraction": args.validation_fraction,
+            "split_strategy": "per_maid_chronological",
             "normalization_mean": normalization_mean.tolist(),
             "normalization_std": normalization_std.tolist(),
             "normalization_minimum_std": args.minimum_feature_std,
@@ -189,9 +209,10 @@ def main() -> int:
     np.savez_compressed(
         args.memory,
         vectors=vectors,
-        maid_uuids=maid_uuids,
-        game_times=game_times,
-        rewards=rewards,
+        maid_uuids=training_maid_uuids,
+        game_times=training_game_times,
+        rewards=training_rewards,
+        sample_indices=training_indices,
         schema_fingerprint=np.asarray(fingerprint),
     )
     print(
