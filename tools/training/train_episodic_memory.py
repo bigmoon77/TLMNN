@@ -15,6 +15,7 @@ from episodic_memory import (
     build_episode_descriptors,
     fit_descriptor_normalizer,
     normalize_descriptors,
+    semantic_contrastive_loss,
     vicreg_regularization_loss,
 )
 
@@ -31,13 +32,25 @@ def main() -> int:
     parser.add_argument("--variance-weight", type=float, default=0.1)
     parser.add_argument("--covariance-weight", type=float, default=0.01)
     parser.add_argument("--minimum-feature-std", type=float, default=0.05)
+    parser.add_argument("--contrastive-weight", type=float, default=0.05)
+    parser.add_argument("--reward-weight", type=float, default=0.2)
+    parser.add_argument("--contrastive-temperature", type=float, default=0.1)
+    parser.add_argument("--target-temperature", type=float, default=0.2)
+    parser.add_argument("--reward-similarity-scale", type=float, default=0.25)
+    parser.add_argument("--state-similarity-weight", type=float, default=0.5)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
     args = parser.parse_args()
 
     if args.epochs <= 0 or args.batch_size < 2 or args.learning_rate <= 0:
         parser.error("epochs and learning-rate must be positive; batch-size must be at least 2")
-    if args.variance_weight < 0 or args.covariance_weight < 0 or args.minimum_feature_std <= 0:
-        parser.error("regularization weights must be non-negative and minimum-feature-std positive")
+    if (
+        args.variance_weight < 0 or args.covariance_weight < 0
+        or args.contrastive_weight < 0 or args.reward_weight < 0
+        or args.minimum_feature_std <= 0 or args.contrastive_temperature <= 0
+        or args.target_temperature <= 0 or args.reward_similarity_scale <= 0
+        or not 0.0 <= args.state_similarity_weight <= 1.0
+    ):
+        parser.error("loss weights must be non-negative; scales/temperatures positive; state-similarity-weight in [0, 1]")
     if args.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA was requested but is unavailable")
     device = torch.device(
@@ -60,8 +73,10 @@ def main() -> int:
         descriptors, normalization_mean, normalization_std
     )
     tensor = torch.from_numpy(normalized_descriptors)
+    reward_tensor = torch.from_numpy(np.tanh(rewards).astype(np.float32).reshape(-1, 1))
+    observation_size = (descriptors.shape[1] - 290) // 2
     loader = DataLoader(
-        TensorDataset(tensor),
+        TensorDataset(tensor, reward_tensor),
         batch_size=args.batch_size,
         shuffle=True,
         drop_last=False,
@@ -72,7 +87,8 @@ def main() -> int:
     print(
         f"[EpisodicMemory] start samples={len(descriptors)} descriptor_size={descriptors.shape[1]} "
         f"latent_size={args.latent_size} epochs={args.epochs} device={device} "
-        f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight}",
+        f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
+        f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight}",
         flush=True,
     )
 
@@ -81,11 +97,27 @@ def main() -> int:
         epoch_started = time.perf_counter()
         total_loss = 0.0
         sample_total = 0
-        for (batch,) in loader:
+        for batch, reward_target in loader:
             batch = batch.to(device)
+            reward_target = reward_target.to(device)
             optimizer.zero_grad(set_to_none=True)
             reconstruction, latent = model(batch)
             reconstruction_loss = model.reconstruction_loss(reconstruction, batch)
+            reward_prediction_loss = torch.nn.functional.mse_loss(
+                model.predict_reward(latent), reward_target
+            )
+            if latent.shape[0] >= 2:
+                contrastive_loss = semantic_contrastive_loss(
+                    latent,
+                    batch[:, :observation_size],
+                    reward_target,
+                    temperature=args.contrastive_temperature,
+                    target_temperature=args.target_temperature,
+                    reward_scale=args.reward_similarity_scale,
+                    state_weight=args.state_similarity_weight,
+                )
+            else:
+                contrastive_loss = latent.new_zeros(())
             if latent.shape[0] >= 2:
                 variance_loss, covariance_loss = vicreg_regularization_loss(latent)
             else:
@@ -95,6 +127,8 @@ def main() -> int:
                 reconstruction_loss
                 + args.variance_weight * variance_loss
                 + args.covariance_weight * covariance_loss
+                + args.contrastive_weight * contrastive_loss
+                + args.reward_weight * reward_prediction_loss
             )
             loss.backward()
             optimizer.step()
@@ -110,7 +144,7 @@ def main() -> int:
     model.eval()
     with torch.no_grad():
         latent_vectors = []
-        for (batch,) in DataLoader(TensorDataset(tensor), batch_size=args.batch_size):
+        for (batch, _) in DataLoader(TensorDataset(tensor, reward_tensor), batch_size=args.batch_size):
             latent_vectors.append(model.encode(batch.to(device)).cpu().numpy())
     vectors = np.concatenate(latent_vectors, axis=0).astype(np.float16)
 
@@ -126,6 +160,12 @@ def main() -> int:
             "normalization_minimum_std": args.minimum_feature_std,
             "variance_weight": args.variance_weight,
             "covariance_weight": args.covariance_weight,
+            "contrastive_weight": args.contrastive_weight,
+            "reward_weight": args.reward_weight,
+            "contrastive_temperature": args.contrastive_temperature,
+            "target_temperature": args.target_temperature,
+            "reward_similarity_scale": args.reward_similarity_scale,
+            "state_similarity_weight": args.state_similarity_weight,
             "model_state_dict": model.state_dict(),
         },
         args.checkpoint,
