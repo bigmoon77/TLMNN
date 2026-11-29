@@ -160,7 +160,7 @@ py -m unittest discover -s tools/training -p "test_*.py"
 
 ### Train the regularized episodic-memory encoder
 
-The regularized trainer standardizes descriptor features and adds VICReg-style variance and covariance penalties to reconstruction loss. Normalization parameters are saved in the checkpoint and applied by the evaluator.
+The regularized trainer standardizes descriptor features using training-split statistics and adds VICReg-style variance and covariance penalties to reconstruction loss. Normalization parameters are saved in the checkpoint and applied by the evaluator.
 
 Keep the original model and memory bank. Use separate output names for the experiment:
 
@@ -209,3 +209,22 @@ py tools/training/evaluate_episodic_memory.py --dataset "run/saves/New World/mai
 ```
 
 The evaluator excludes each query episode from its own neighbor set, verifies that the checkpoint and latent bank match the dataset, and reports similarity, reward, and action-histogram metrics. It also reports latent dimension spread, active dimensions, covariance effective rank, random-pair cosine statistics, per-section reconstruction MSE, and a deterministic random-neighbor baseline. These diagnostics help identify latent representation collapse and determine whether nearest-neighbor retrieval improves over random selection. `--query-index` prints the nearest episodes for one sample. This is currently an offline whole-episode comparison: it includes actions, next state, and reward, and must not be used as a live decision-time query until a separate current-observation encoder is implemented.
+
+
+### Validate episodic-memory generalization
+
+The trainer now reserves the latest 20% of each maid's episodes for validation. Earlier episodes are used for training and form the exported memory bank. Single-episode maid histories remain in training. Normalization statistics are fitted on training data only, preventing validation leakage.
+
+Train a fresh reward-aware model and bank (the existing semantic artifacts are preserved if you choose new output names):
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_semantic_holdout.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic_holdout.npz" --device auto
+```
+
+Evaluate held-out queries against the training-only memory bank:
+
+```powershell
+py tools/training/evaluate_episodic_memory_holdout.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_semantic_holdout.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic_holdout.npz" --top-k 5 --query-index 0 --device auto
+```
+
+The evaluator reports held-out reward prediction and reconstruction errors, nearest-training-neighbor reward/action similarity, and a deterministic random-bank baseline. The split is chronological per maid, not a random row split, reducing leakage from nearby episodes. The offline validation query still uses the full held-out episode descriptor (including next state, actions, and reward); live Minecraft integration requires a separate current-observation-only query encoder.
