@@ -30,7 +30,7 @@ public final class LearningTrainingManager {
     });
     private final AtomicBoolean training = new AtomicBoolean(false);
 
-    private MinecraftServer server;
+    private volatile MinecraftServer server;
     private Path experiencePath;
     private Path trainingSnapshotPath;
     private Path schemaPath;
@@ -43,12 +43,16 @@ public final class LearningTrainingManager {
     private int tickCounter;
     private volatile Process trainingProcess;
     private volatile String lastResult = "未実行";
+    private volatile String phase = "待機中";
+    private volatile boolean stopping;
 
     private LearningTrainingManager() {
     }
 
     public void initialize(MinecraftServer minecraftServer) {
         server = minecraftServer;
+        stopping = false;
+        phase = "待機中";
         Path workerScript = Path.of(
                 MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()
         ).toAbsolutePath().normalize();
@@ -126,6 +130,7 @@ public final class LearningTrainingManager {
         }
 
         lastResult = "学習中";
+        phase = "スナップショット作成";
         trainingExecutor.submit(() -> runTraining(sampleCount));
         MaidMind.LOGGER.info(
                 "[Learning] Reinforcement training started: mode={} samples={}",
@@ -139,9 +144,19 @@ public final class LearningTrainingManager {
         Path candidatePath = activeCheckpointPath.resolveSibling(
                 activeCheckpointPath.getFileName() + ".candidate.pt"
         );
+        long startedNanos = System.nanoTime();
+        boolean trainingSucceeded = false;
         try {
+            phase = "スナップショット作成";
             CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
+            MaidMind.LOGGER.info(
+                    "[Learning] Snapshot ready: samples={} size={} bytes",
+                    sampleCount, fileSize(trainingSnapshotPath)
+            );
+
+            phase = "データセット変換";
             runCommand(
+                    "dataset_conversion",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     converterScript.toString(),
                     "--input", trainingSnapshotPath.toString(),
@@ -149,8 +164,15 @@ public final class LearningTrainingManager {
                     "--output", datasetPath.toString(),
                     "--strict"
             );
+            MaidMind.LOGGER.info(
+                    "[Learning] Dataset ready: size={} bytes",
+                    fileSize(datasetPath)
+            );
+
+            phase = "REINFORCE学習";
             Files.deleteIfExists(candidatePath);
             runCommand(
+                    "reinforcement_training",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     trainerScript.toString(),
                     "--dataset", datasetPath.toString(),
@@ -163,11 +185,12 @@ public final class LearningTrainingManager {
             if (!Files.isRegularFile(candidatePath) || Files.size(candidatePath) == 0L) {
                 throw new IOException("Training completed without producing a candidate checkpoint");
             }
+            trainingSucceeded = true;
 
-            MinecraftServer currentServer = server;
-            if (currentServer == null) {
+            if (server == null || stopping) {
                 throw new IOException("Minecraft server stopped before candidate promotion");
             }
+            phase = "モデル切り替え待ち";
             boolean swapQueued = UnifiedCombatInferenceRuntime.INSTANCE.requestCheckpointSwap(
                     candidatePath,
                     () -> promoteCandidate(candidatePath)
@@ -177,18 +200,43 @@ public final class LearningTrainingManager {
             }
             lastTrainingSampleCount = sampleCount;
             lastResult = "候補モデルの切り替え待ち";
+            MaidMind.LOGGER.info(
+                    "[Learning] Candidate ready: samples={} size={} bytes elapsedMs={}",
+                    sampleCount, fileSize(candidatePath), elapsedMillis(startedNanos)
+            );
         } catch (Exception exception) {
-            lastResult = "失敗: " + exception.getMessage();
-            MaidMind.LOGGER.error("[Learning] Reinforcement training failed", exception);
+            if (stopping || server == null) {
+                lastResult = "サーバー終了により中断";
+                phase = "中断";
+                MaidMind.LOGGER.info(
+                        "[Learning] Training cancelled during server shutdown: samples={}",
+                        sampleCount
+                );
+            } else {
+                lastResult = "失敗: " + exception.getMessage();
+                phase = "失敗";
+                MaidMind.LOGGER.error("[Learning] Reinforcement training failed", exception);
+            }
         } finally {
             try {
                 if (trainingSnapshotPath != null) {
                     Files.deleteIfExists(trainingSnapshotPath);
                 }
+                if (trainingSucceeded && datasetPath != null) {
+                    Files.deleteIfExists(datasetPath);
+                }
+                if (!trainingSucceeded) {
+                    Files.deleteIfExists(candidatePath);
+                }
             } catch (IOException exception) {
-                MaidMind.LOGGER.warn("[Learning] Could not remove training snapshot", exception);
+                MaidMind.LOGGER.warn("[Learning] Could not remove temporary training files", exception);
             }
+            trainingProcess = null;
             training.set(false);
+            MaidMind.LOGGER.info(
+                    "[Learning] Training worker finished: phase={} samples={} elapsedMs={} experienceBytes={}",
+                    phase, sampleCount, elapsedMillis(startedNanos), fileSize(experiencePath)
+            );
         }
     }
 
@@ -209,6 +257,7 @@ public final class LearningTrainingManager {
                 );
             }
             lastResult = "学習済みモデルを有効化";
+            phase = "完了";
             MaidMind.LOGGER.info(
                     "[Learning] Candidate checkpoint promoted: {}",
                     activeCheckpointPath
@@ -222,7 +271,8 @@ public final class LearningTrainingManager {
         }
     }
 
-    private void runCommand(String executable, String... arguments) throws IOException, InterruptedException {
+    private void runCommand(String stage, String executable, String... arguments) throws IOException, InterruptedException {
+        long startedNanos = System.nanoTime();
         java.util.List<String> command = new java.util.ArrayList<>();
         command.add(executable);
         command.addAll(java.util.List.of(arguments));
@@ -230,6 +280,10 @@ public final class LearningTrainingManager {
                 .redirectErrorStream(true)
                 .start();
         trainingProcess = process;
+        MaidMind.LOGGER.info(
+                "[Learning] Python stage started: stage={} command={}",
+                stage, command
+        );
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 process.getInputStream(), StandardCharsets.UTF_8
         ))) {
@@ -240,8 +294,12 @@ public final class LearningTrainingManager {
         }
         int exitCode = process.waitFor();
         if (exitCode != 0) {
-            throw new IOException("Command failed with exit code " + exitCode + ": " + command);
+            throw new IOException("Stage " + stage + " failed with exit code " + exitCode + ": " + command);
         }
+        MaidMind.LOGGER.info(
+                "[Learning] Python stage completed: stage={} elapsedMs={}",
+                stage, elapsedMillis(startedNanos)
+        );
     }
 
     private boolean validatePaths() {
@@ -267,16 +325,36 @@ public final class LearningTrainingManager {
 
     public String getStatus() {
         return "training=" + training.get()
+                + ", phase=" + phase
                 + ", samples=" + countExperiences()
+                + ", experienceBytes=" + fileSize(experiencePath)
                 + ", lastResult=" + lastResult;
     }
 
+    private static long fileSize(Path path) {
+        if (path == null) {
+            return 0L;
+        }
+        try {
+            return Files.isRegularFile(path) ? Files.size(path) : 0L;
+        } catch (IOException exception) {
+            return -1L;
+        }
+    }
+
+    private static long elapsedMillis(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000L;
+    }
+
     public void stop() {
+        stopping = true;
         server = null;
         Process process = trainingProcess;
         trainingProcess = null;
         if (process != null && process.isAlive()) {
+            phase = "サーバー終了により中断";
             process.destroyForcibly();
+            MaidMind.LOGGER.info("[Learning] Stopping active Python training process with the server");
         }
     }
 }
