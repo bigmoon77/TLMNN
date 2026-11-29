@@ -78,6 +78,25 @@ def compute_latent_statistics(vectors: np.ndarray, pair_sample_count: int = 100_
     }
 
 
+def compute_reward_prediction_metrics(predictions: np.ndarray, rewards: np.ndarray) -> dict[str, float]:
+    """Compare latent reward-head predictions with tanh-scaled observed rewards."""
+    predicted = np.asarray(predictions, dtype=np.float32).reshape(-1)
+    targets = np.tanh(np.asarray(rewards, dtype=np.float32).reshape(-1))
+    if predicted.shape != targets.shape or predicted.size == 0:
+        raise ValueError("reward predictions and targets must be non-empty matching arrays")
+    errors = predicted - targets
+    correlation = 0.0
+    if float(np.std(predicted)) > 1.0e-8 and float(np.std(targets)) > 1.0e-8:
+        correlation = float(np.corrcoef(predicted, targets)[0, 1])
+    baseline = np.full_like(targets, float(np.mean(targets)))
+    return {
+        "reward_prediction_mae": float(np.mean(np.abs(errors))),
+        "reward_prediction_rmse": float(np.sqrt(np.mean(errors ** 2))),
+        "reward_prediction_correlation": correlation,
+        "reward_mean_baseline_mae": float(np.mean(np.abs(baseline - targets))),
+    }
+
+
 def compute_reconstruction_metrics(descriptors: np.ndarray, reconstruction: np.ndarray, observation_size: int) -> dict[str, float]:
     """Report reconstruction error for each semantic section of an episode descriptor."""
     target = np.asarray(descriptors, dtype=np.float32)
@@ -183,7 +202,7 @@ def main() -> int:
         descriptor_size=int(checkpoint["descriptor_size"]),
         latent_size=int(checkpoint["latent_size"]),
     ).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    model.load_state_dict(checkpoint["model_state_dict"], strict=False)
     normalization_mean = checkpoint.get("normalization_mean")
     normalization_std = checkpoint.get("normalization_std")
     if normalization_mean is None or normalization_std is None:
@@ -200,13 +219,19 @@ def main() -> int:
     with torch.inference_mode():
         encoded_parts = []
         reconstruction_parts = []
+    reward_prediction_parts = []
         for start in range(0, sample_count, 256):
             batch = torch.from_numpy(normalized_descriptors[start:start + 256]).to(device)
             reconstruction, latent = model(batch)
             encoded_parts.append(latent.cpu().numpy())
             reconstruction_parts.append(reconstruction.cpu().numpy())
+            reward_prediction_parts.append(model.predict_reward(latent).cpu().numpy())
     reencoded = np.concatenate(encoded_parts, axis=0).astype(np.float32)
     reconstructions = np.concatenate(reconstruction_parts, axis=0).astype(np.float32)
+    reward_predictions = np.concatenate(reward_prediction_parts, axis=0).astype(np.float32)
+    reward_prediction_metrics = compute_reward_prediction_metrics(
+        reward_predictions, dataset_rewards
+    )
     if normalization_mean is not None and normalization_std is not None:
         reconstructions = denormalize_descriptors(
             reconstructions,
@@ -278,6 +303,10 @@ def main() -> int:
     print(
         "[EpisodicMemoryEval] reconstruction_mse "
         + " ".join(f"{name}={value:.8f}" for name, value in reconstruction_metrics.items())
+    )
+    print(
+        "[EpisodicMemoryEval] reward_prediction "
+        + " ".join(f"{name}={value:.6f}" for name, value in reward_prediction_metrics.items())
     )
     print(
         f"[EpisodicMemoryEval] neighbor_similarity_mean={float(np.mean(neighbor_similarities)):.6f} "
