@@ -3,7 +3,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaric-academy.touhoulittlemaid.entity.passive.EntityMaid;
-import com.github.tartaric-academy.touhoulittlemaid.entity.ai.brain.task.IAttackTask;
+import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.pathfinder.Node;
@@ -102,7 +102,7 @@ public final class CombatSequenceDemonstrationRecorder {
             boolean terminal
     ) {
         pendingSequences.remove(maid.getUUID());
-        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID());
+        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
         CombatSequenceExperience experience = new CombatSequenceExperience(
                 pending.maidUuid(),
                 pending.gameTime(),
