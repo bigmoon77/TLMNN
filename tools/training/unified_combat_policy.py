@@ -44,6 +44,7 @@ class SequenceDataset(Dataset):
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
+            self.categorical_schema_version = int(data["categorical_schema_version"])
             self.schema_fingerprint = str(data["schema_fingerprint"])
 
         self._validate()
@@ -52,6 +53,8 @@ class SequenceDataset(Dataset):
         sample_count = self.states.shape[0]
         if self.states.ndim != 2 or sample_count == 0:
             raise ValueError("states must be a non-empty [N, input_size] array")
+        if self.categorical_schema_version != 1:
+            raise ValueError("unsupported categorical observation schema version")
         expected_shapes = {
             "entity_type_indices": (sample_count, MAX_ENTITY_TARGETS),
             "action_types": (sample_count, MAX_STEPS),
@@ -670,6 +673,7 @@ def train(args: argparse.Namespace) -> None:
                         "decoder_layers": args.decoder_layers,
                     },
                     "schema_version": dataset.schema_version,
+                    "categorical_schema_version": dataset.categorical_schema_version,
                     "schema_fingerprint": dataset.schema_fingerprint,
                     "entity_type_vocabulary": dataset.entity_type_vocabulary,
                     "equipment_vocabulary": dataset.equipment_vocabulary,
