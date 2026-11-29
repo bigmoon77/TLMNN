@@ -16,6 +16,9 @@ public final class CombatExperienceRecorder {
 
     public static final int DEFAULT_STEP_DURATION_TICKS = 20;
 
+    private static final CombatObservationEncoder OBSERVATION_ENCODER =
+            CombatObservationEncoder.defaultEncoder();
+
     private final Map<UUID, PendingStep> pendingSteps = new LinkedHashMap<>();
     private int stepDurationTicks = DEFAULT_STEP_DURATION_TICKS;
 
@@ -98,19 +101,41 @@ public final class CombatExperienceRecorder {
                 terminal
         );
 
+        CombatObservationEncoder.EncodedCombatObservation encodedObservation =
+                OBSERVATION_ENCODER.encode(experience.observation());
+        CombatObservationEncoder.EncodedCombatObservation encodedNextObservation =
+                nextObservation == null ? null : OBSERVATION_ENCODER.encode(nextObservation);
+        validateEncodedObservation(encodedObservation);
+        if (encodedNextObservation != null) {
+            validateEncodedObservation(encodedNextObservation);
+        }
+
         CombatExperienceBuffer.INSTANCE.add(experience);
         CombatExperienceStorage.append(experience);
         pendingSteps.remove(maidUuid);
 
         MaidMind.LOGGER.info(
-                "[CombatExperience] Stored: maid={} action={} reward={} terminal={} durationTicks={} bufferSize={}",
+                "[CombatExperience] Stored: maid={} action={} reward={} terminal={} durationTicks={} bufferSize={} schemaVersion={} inputSize={} schemaFingerprint={}",
                 maidUuid,
                 CombatAction.fromId(pending.actionId()),
                 reward.totalReward(),
                 terminal,
                 terminal ? "terminal" : nextObservation.gameTime() - pending.gameTime(),
-                CombatExperienceBuffer.INSTANCE.size(maidUuid)
+                CombatExperienceBuffer.INSTANCE.size(maidUuid),
+                encodedObservation.schemaVersion(),
+                encodedObservation.size(),
+                encodedObservation.schemaFingerprint()
         );
+    }
+
+    private void validateEncodedObservation(
+            CombatObservationEncoder.EncodedCombatObservation encodedObservation
+    ) {
+        for (double value : encodedObservation.values()) {
+            if (!Double.isFinite(value)) {
+                throw new IllegalStateException("Combat observation encoder produced a non-finite value");
+            }
+        }
     }
 
     /**
