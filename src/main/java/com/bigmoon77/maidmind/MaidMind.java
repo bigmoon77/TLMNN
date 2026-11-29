@@ -14,7 +14,13 @@ public final class MaidMind {
     public MaidMind() {
         LOGGER.info("MaidMind is initializing.");
 
-        MinecraftForge.EVENT_BUS.register(new MaidMindTlmEvents());
-        LOGGER.info("[CombatReward] MaidMindTlmEvents registered directly from the @Mod constructor");
+        LOGGER.info("[CombatReward] Registering MaidMindTlmEvents on MinecraftForge.EVENT_BUS");
+        try {
+            MinecraftForge.EVENT_BUS.register(new MaidMindTlmEvents());
+            LOGGER.info("[CombatReward] MaidMindTlmEvents registration completed");
+        } catch (RuntimeException exception) {
+            LOGGER.error("[CombatReward] MaidMindTlmEvents registration failed", exception);
+            throw exception;
+        }
     }
 }
