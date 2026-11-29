@@ -16,6 +16,8 @@ from episodic_memory import (
     normalize_descriptors,
     semantic_contrastive_loss,
     split_episodes_by_maid_time,
+    fit_reward_transform_scale,
+    transform_reward_targets,
 )
 
 
@@ -89,7 +91,8 @@ def main() -> int:
     training_states = states[training_indices]
     state_mean, state_std = fit_descriptor_normalizer(training_states)
     normalized_states = normalize_descriptors(states, state_mean, state_std)
-    reward_targets = np.tanh(rewards).astype(np.float32)
+    reward_transform_scale = fit_reward_transform_scale(rewards[training_indices])
+    reward_targets = transform_reward_targets(rewards, reward_transform_scale)
 
     train_inputs = torch.from_numpy(normalized_states[training_indices])
     train_rewards = torch.from_numpy(reward_targets[training_indices, None])
@@ -111,7 +114,8 @@ def main() -> int:
         f"[ObservationQueryEncoder] start train={training_indices.size} "
         f"validation={validation_indices.size} observation_size={states.shape[1]} "
         f"latent_size={model.latent_size} epochs={args.epochs} device={device} "
-        f"objective=reward_aware_state_contrastive",
+        f"objective=reward_aware_state_contrastive reward_transform=log_tanh "
+        f"reward_transform_scale={reward_transform_scale:.6f}",
         flush=True,
     )
 
@@ -176,7 +180,7 @@ def main() -> int:
     args.memory_output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
-            "format_version": 2,
+            "format_version": 3,
             "schema_fingerprint": fingerprint,
             "observation_size": int(states.shape[1]),
             "latent_size": int(model.latent_size),
@@ -186,6 +190,7 @@ def main() -> int:
             "validation_fraction": args.validation_fraction,
             "normalization_mean": state_mean.tolist(),
             "normalization_std": state_std.tolist(),
+            "reward_transform_scale": reward_transform_scale,
             "model_state_dict": model.state_dict(),
             "training": {
                 "epochs": args.epochs,
@@ -198,6 +203,8 @@ def main() -> int:
                 "reward_similarity_scale": args.reward_similarity_scale,
                 "state_similarity_weight": args.state_similarity_weight,
                 "objective": "reward_aware_state_contrastive",
+                "reward_transform": "signed_log1p_tanh",
+                "reward_transform_scale": reward_transform_scale,
             },
         },
         args.output,
