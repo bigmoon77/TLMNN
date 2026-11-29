@@ -2,11 +2,39 @@ import unittest
 
 import torch
 
-from reinforcement_trainer import _sequence_log_probability
+import numpy as np
+
+from reinforcement_trainer import (
+    _remap_vocabulary_indices,
+    _sequence_log_probability,
+)
 from unified_combat_policy import UnifiedCombatPolicy
 
 
 class ReinforcementTrainerTests(unittest.TestCase):
+    def test_vocabulary_indices_are_remapped_to_checkpoint_and_unknowns_use_padding(self) -> None:
+        indices = np.asarray([0, 1, 2, 3], dtype=np.int64)
+        source = ["<padding>", "minecraft:zombie", "minecraft:slime", "minecraft:creeper"]
+        target = ["<padding>", "minecraft:slime", "minecraft:zombie"]
+
+        remapped = _remap_vocabulary_indices(
+            indices,
+            source,
+            target,
+            "entity_type_vocabulary",
+        )
+
+        np.testing.assert_array_equal(remapped, np.asarray([0, 2, 1, 0]))
+
+    def test_vocabulary_indices_reject_out_of_range_source_index(self) -> None:
+        with self.assertRaisesRegex(ValueError, "outside its vocabulary"):
+            _remap_vocabulary_indices(
+                np.asarray([2], dtype=np.int64),
+                ["<padding>", "minecraft:zombie"],
+                ["<padding>", "minecraft:zombie"],
+                "entity_type_vocabulary",
+            )
+
     def test_sequence_log_probability_produces_finite_policy_gradients(self) -> None:
         model = UnifiedCombatPolicy(
             input_size=2994,
