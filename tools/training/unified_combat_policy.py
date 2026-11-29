@@ -74,6 +74,16 @@ class SequenceDataset(Dataset):
             raise ValueError("equipment_item_indices must have shape [N, inventory_slots]")
         if self.equipment_counts.shape != self.equipment_item_indices.shape:
             raise ValueError("equipment_counts must match equipment_item_indices shape")
+        if np.any(self.entity_type_indices < 0) or np.any(
+            self.entity_type_indices >= len(self.entity_type_vocabulary)
+        ):
+            raise ValueError("entity type index is outside its vocabulary")
+        if np.any(self.equipment_item_indices < 0) or np.any(
+            self.equipment_item_indices >= len(self.equipment_vocabulary)
+        ):
+            raise ValueError("equipment item index is outside its vocabulary")
+        if np.any(self.equipment_counts < 0):
+            raise ValueError("equipment counts must be non-negative")
         if not np.isfinite(self.states).all() or not np.isfinite(self.rewards).all():
             raise ValueError("dataset contains non-finite numeric values")
         if self.action_mask.dtype != np.bool_:
@@ -672,10 +682,13 @@ def train(args: argparse.Namespace) -> None:
         decoder_layers=args.decoder_layers,
     ).to(device)
 
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
     generator = torch.Generator().manual_seed(args.seed)
     indices = torch.randperm(len(dataset), generator=generator).tolist()
     validation_count = int(len(indices) * args.validation_ratio)
-    if len(indices) > 1:
+    if args.validation_ratio > 0.0 and len(indices) > 1:
         validation_count = min(max(1, validation_count), len(indices) - 1)
     else:
         validation_count = 0
