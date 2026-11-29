@@ -62,6 +62,18 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(metrics["reward_prediction_correlation"], 1.0, places=5)
         self.assertGreater(metrics["reward_mean_baseline_mae"], 0.0)
 
+    def test_reward_prediction_metrics_accept_robust_transform_scale(self):
+        from episodic_memory import fit_reward_transform_scale, transform_reward_targets
+
+        rewards = np.asarray([0.01, 1.0, 12.0, 14.0, 126.0], dtype=np.float32)
+        scale = fit_reward_transform_scale(rewards)
+        predictions = transform_reward_targets(rewards, scale)
+        metrics = compute_reward_prediction_metrics(
+            predictions, rewards, reward_transform_scale=scale
+        )
+        self.assertLess(metrics["reward_prediction_mae"], 1.0e-6)
+        self.assertAlmostEqual(metrics["reward_prediction_correlation"], 1.0, places=5)
+
     def test_action_histograms_are_l2_normalized(self):
         dataset = {
             "action_types": np.asarray([[0, 0, 1, 3], [0, 2, 2, 3]], dtype=np.int64),
