@@ -9,18 +9,21 @@ class SequenceDatasetRecordTests(unittest.TestCase):
     def setUp(self):
         self.schema = {
             "schemaVersion": 2,
-            "categoricalSchemaVersion": 1,
+            "categoricalSchemaVersion": 2,
             "fingerprint": "sequence-test-fingerprint",
             "inputSize": 2,
             "featureNames": ["maid.health", "maid.inventory"],
         }
         self.vector = {
             "schemaVersion": 2,
-            "categoricalSchemaVersion": 1,
+            "categoricalSchemaVersion": 2,
             "schemaFingerprint": "sequence-test-fingerprint",
             "featureNames": ["maid.health", "maid.inventory"],
             "values": [0.5, 1.0],
             "entityTypeIds": ["minecraft:zombie"],
+            "terrainGroundBlockIds": ["minecraft:stone"] * 289,
+            "terrainFeetBlockIds": ["minecraft:air"] * 289,
+            "terrainHeadBlockIds": ["minecraft:air"] * 289,
             "inventorySlots": [0, 1],
             "inventoryItemIds": ["minecraft:iron_sword", "minecraft:shield"],
             "inventoryCounts": [1, 1],
