@@ -112,7 +112,7 @@ public final class UnifiedCombatSequenceExecutor {
         execution.totalTicks++;
         if (!maid.isAlive() || maid.isRemoved()
                 || !(maid.getTask() instanceof IAttackTask attackTask)) {
-            cancel(maid.getUUID(), "maid unavailable or task changed");
+            cancel(maid, "maid unavailable or task changed");
             return;
         }
 
@@ -130,6 +130,9 @@ public final class UnifiedCombatSequenceExecutor {
             case ATTACK_TARGET -> tickAttack(maid, execution, step, attackTask);
             case WAIT -> {
                 maid.getNavigation().stop();
+                maid.getMoveControl().setWantedPosition(
+                        maid.getX(), maid.getY(), maid.getZ(), 0.0
+                );
                 if (execution.elapsedTicks >= step.durationTicks()) {
                     advance(execution);
                 }
@@ -144,7 +147,7 @@ public final class UnifiedCombatSequenceExecutor {
             CombatActionSequence.ActionStep step
     ) {
         if (!isLiveWaypointSafe(maid, execution.observation, step)) {
-            cancel(maid.getUUID(), "waypoint became unsafe");
+            cancel(maid, "waypoint became unsafe");
             return;
         }
 
@@ -164,7 +167,7 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            cancel(maid.getUUID(), "waypoint movement timed out");
+            cancel(maid, "waypoint movement timed out");
             return;
         }
 
@@ -185,7 +188,7 @@ public final class UnifiedCombatSequenceExecutor {
         List<CombatObservation.EntityObservation> entities =
                 execution.observation.nearbyEntities();
         if (step.targetIndex() >= entities.size()) {
-            cancel(maid.getUUID(), "attack target index is stale");
+            cancel(maid, "attack target index is stale");
             return;
         }
 
@@ -194,7 +197,7 @@ public final class UnifiedCombatSequenceExecutor {
         LivingEntity target = findTarget(maid, observedTarget.uuid());
         if (target == null || !target.isAlive() || maid.isAlliedTo(target)
                 || !attackTask.canAttack(maid, target)) {
-            cancel(maid.getUUID(), "attack target is no longer valid");
+            cancel(maid, "attack target is no longer valid");
             return;
         }
 
@@ -209,7 +212,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            cancel(maid.getUUID(), "attack approach timed out");
+            cancel(maid, "attack approach timed out");
             return;
         }
 
@@ -274,6 +277,9 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        maid.getMoveControl().setWantedPosition(
+                maid.getX(), maid.getY(), maid.getZ(), 0.0
+        );
         CombatObservation nextObservation = CombatObservation.capture(maid);
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
         try {
@@ -295,6 +301,18 @@ public final class UnifiedCombatSequenceExecutor {
                     "[UnifiedPolicy] Failed to record executed sequence: maid={}",
                     maid.getUUID(), exception
             );
+        }
+    }
+
+    private void cancel(EntityMaid maid, String reason) {
+        if (maid != null) {
+            maid.getNavigation().stop();
+            maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            maid.getMoveControl().setWantedPosition(
+                    maid.getX(), maid.getY(), maid.getZ(), 0.0
+            );
+            cancel(maid.getUUID(), reason);
         }
     }
 
