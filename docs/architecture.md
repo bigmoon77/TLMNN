@@ -9,13 +9,14 @@
 
 ## AI structure
 
-The first combat experiment uses one neural network policy for all combat decisions.
+The combat policy is one unified neural network for all combat decisions.
 
-- A single policy observes the maid, nearby entities, terrain, and combat visibility.
-- The policy will select movement, attack, dodge, and retreat actions from one action space.
+- One model observes the maid, nearby entities, terrain, equipment, and combat visibility.
+- The same model generates one ordered action sequence containing both movement waypoints and attacks.
+- Movement planning and combat decisions must never be split into separate neural networks or independently trained policies.
 - Per-maid memory stores individual experience and local context.
 - World-scoped storage holds shared model parameters and training experience.
-- Hierarchical strategic/tactical networks are postponed until a single-policy baseline is evaluated.
+- Hierarchical strategic/tactical networks are postponed; the single unified policy is an invariant, not a temporary baseline.
 
 ## Runtime boundaries
 
@@ -189,3 +190,53 @@ The first learning baseline is combat with a single policy:
 - Invalid records are skipped and reported by default. The `--strict` option rejects the conversion if any invalid record is encountered. The converter never rewrites the source JSONL.
 - Install Python dependencies with `python -m pip install -r tools/requirements.txt`. The default output is `combat_dataset.npz` beside the input and is ignored by Git to keep generated training artifacts out of source control.
 - This stage prepares validated data only. Network architecture, loss, replay sampling, optimizer, and model checkpointing remain separate training milestones.
+
+
+## Unified end-to-end combat policy (required architecture)
+
+The required policy output is a complete ordered sequence, not a single high-level action. A single neural network consumes the environment observation and autoregressively generates a mixed sequence of movement and combat tokens. Movement and attack tokens share the same model, decoder state, training sample, and reward.
+
+### Input contract
+
+- The numeric observation vector remains schema-versioned and includes the maid, up to 32 nearby living entities, and the local 17×17 terrain grid.
+- Entity slots are nearest-first. An attack token refers to the entity slot in the observation that conditioned the sequence.
+- Terrain waypoints are offsets in the observation's 17×17 grid (x/z offsets -8 through +8).
+- Equipment is categorical input. Encoded observations preserve inventory slot indices, registry item identifiers, and stack counts alongside the numeric vector. The offline sequence converter builds a dataset-wide item vocabulary; item identifiers must be treated as categorical tokens/embeddings, never as continuous scalar values.
+- The input is environmental/body state. The model must not depend on the current TLM task, the legacy heuristic's selected action, or hand-authored policy decisions as input features.
+
+### Output contract
+
+CombatActionSequence is the shared output contract. It contains 1–32 ordered steps:
+
+| Token | ID | Arguments | Meaning |
+|---|---:|---|---|
+| MOVE_TO_CELL | 0 | gridX, gridZ | Visit the specified local terrain cell |
+| ATTACK_TARGET | 1 | targetIndex | Attack the entity slot from the current observation |
+| WAIT | 2 | durationTicks | Wait for a bounded number of ticks |
+
+- Movement coordinates are relative to the observation center and bounded to the 17×17 grid.
+- Attack targets are indices 0–31 into the same nearest-first entity list.
+- WAIT durations are bounded to 1–200 ticks.
+- The end of the token list terminates the generated sequence. The sequence is the indivisible supervised label and reward unit.
+- The model may generate movement, attack, and wait tokens in any valid order, including moving between attacks.
+
+### Runtime boundary
+
+- Minecraft captures immutable environment observations on the logical server thread.
+- The unified model generates the complete mixed action sequence from that observation.
+- The executor validates every waypoint and target against the current world before applying it. Validation may reject unsafe or stale commands, but it must not choose a replacement route or make a new combat decision.
+- The executor follows the model's ordered waypoints. Minecraft navigation/pathfinding must not be used to choose a route on behalf of the model. Native movement and collision handling may still physically execute each waypoint.
+- When the environment changes enough to invalidate the remaining sequence, capture a new observation and ask the same unified model to regenerate the sequence.
+- Existing CombatAction / InitialCombatPolicy single-action code is legacy instrumentation and a temporary test baseline. It is not the target NN policy and must not be connected as a second movement or combat policy.
+
+### Sequence experience and dataset
+
+- CombatSequenceExperience stores one initial observation, the complete ordered action list, the reward accumulated for that sequence, the next observation, and terminal state.
+- CombatSequenceRecorder encodes and persists a completed sequence to the separate world file \`maidmind/combat_action_sequences.jsonl\`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
+- Encoded observations retain the fixed numeric vector plus categorical inventory slot/item/count arrays.
+- \`tools/dataset/prepare_sequence_dataset.py\` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
+- The current change establishes the sequence contract, persistence boundary, and offline dataset format. It does not yet connect a neural model to live maid control or implement the sequence executor/training loop; those must consume this contract without splitting the policy.
+
+### Non-negotiable design check
+
+Any proposed implementation, optimization, or refactor must preserve one shared neural network that jointly learns route generation and attack decisions. Separate movement/attack networks, a movement planner that silently chooses a route, or a combat heuristic that overrides generated tokens violate this requirement.
