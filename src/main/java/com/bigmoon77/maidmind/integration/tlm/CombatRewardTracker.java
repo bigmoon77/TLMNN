@@ -142,7 +142,7 @@ public final class CombatRewardTracker {
 
     private static double nearestMaidDistance(CombatObservation observation) {
         return observation.nearbyEntities().stream()
-                .filter(CombatObservation.EntityObservation::maid)
+                .filter(entity -> entity.maid() && !entity.owner())
                 .mapToDouble(entity -> Math.sqrt(entity.distanceSquared()))
                 .min()
                 .orElse(Double.POSITIVE_INFINITY);
