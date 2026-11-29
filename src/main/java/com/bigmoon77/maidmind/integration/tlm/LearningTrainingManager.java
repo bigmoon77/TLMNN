@@ -194,12 +194,20 @@ public final class LearningTrainingManager {
 
     private void promoteCandidate(Path candidatePath) {
         try {
-            Files.move(
-                    candidatePath,
-                    activeCheckpointPath,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
-            );
+            try {
+                Files.move(
+                        candidatePath,
+                        activeCheckpointPath,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                );
+            } catch (IOException atomicMoveException) {
+                Files.move(
+                        candidatePath,
+                        activeCheckpointPath,
+                        StandardCopyOption.REPLACE_EXISTING
+                );
+            }
             lastResult = "学習済みモデルを有効化";
             MaidMind.LOGGER.info(
                     "[Learning] Candidate checkpoint promoted: {}",
