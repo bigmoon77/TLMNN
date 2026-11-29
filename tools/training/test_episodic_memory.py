@@ -78,6 +78,23 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertIsNotNone(latent.grad)
         self.assertTrue(torch.isfinite(latent.grad).all())
 
+    def test_semantic_contrastive_loss_excludes_diagonal_targets(self):
+        latent = torch.randn(8, 6, requires_grad=True)
+        states = torch.randn(8, 10)
+        rewards = torch.arange(8, dtype=torch.float32) * 100.0
+        loss = semantic_contrastive_loss(
+            latent,
+            states,
+            rewards,
+            reward_scale=0.01,
+            state_weight=0.0,
+        )
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        self.assertLess(float(loss), 10.0)
+        self.assertIsNotNone(latent.grad)
+        self.assertTrue(torch.isfinite(latent.grad).all())
+
     def test_autoencoder_compresses_and_reconstructs_descriptor(self):
         descriptors = torch.randn(4, 64)
         model = EpisodicMemoryAutoencoder(descriptor_size=64, latent_size=8)
