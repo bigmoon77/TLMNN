@@ -1,4 +1,7 @@
 {
   "key.maidmind.toggle_terrain_debug": "Toggle terrain grid debug overlay",
-  "key.maidmind.toggle_line_of_sight_debug": "Toggle line-of-sight debug logging"
+  "key.maidmind.toggle_line_of_sight_debug": "Toggle line-of-sight debug logging",
+  "task.maidmind.reinforcement_combat": "Reinforcement Learning Combat",
+  "task.maidmind.reinforcement_combat.desc": "Uses the unified neural policy for both movement and combat decisions.",
+  "task.maidmind.reinforcement_combat.enable_condition.policy_enabled": "Unified combat policy is enabled in the server config"
 }
