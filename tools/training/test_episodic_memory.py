@@ -56,6 +56,29 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertEqual(results[0].maid_uuid, "maid-a")
         self.assertGreater(results[0].similarity, results[1].similarity)
 
+    def test_index_can_exclude_query_episode(self):
+        index = EpisodicMemoryIndex(
+            np.asarray([[1.0, 0.0], [0.9, 0.1], [0.0, 1.0]], dtype=np.float32),
+            np.asarray(["self", "similar", "other"]),
+            np.asarray([1, 2, 3]),
+            np.asarray([0.0, 1.0, -1.0]),
+        )
+        results = index.query(
+            np.asarray([1.0, 0.0]), top_k=2, exclude_indices={0}
+        )
+        self.assertEqual([item.maid_uuid for item in results], ["similar", "other"])
+
+    def test_index_returns_empty_when_all_entries_are_excluded(self):
+        index = EpisodicMemoryIndex(
+            np.asarray([[1.0, 0.0]], dtype=np.float32),
+            np.asarray(["maid-a"]),
+            np.asarray([10]),
+            np.asarray([1.0]),
+        )
+        self.assertEqual(
+            index.query(np.asarray([1.0, 0.0]), exclude_indices={0}), []
+        )
+
 
 if ( __name__ == "__main__"):
     unittest.main()
