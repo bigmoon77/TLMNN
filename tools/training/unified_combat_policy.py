@@ -436,6 +436,9 @@ class UnifiedCombatPolicy(nn.Module):
         )
 
         for _ in range(min(max_steps, MAX_STEPS - 1)):
+            allowed_move_cells = valid_move_cells.clone()
+            if not generated:
+                allowed_move_cells[:, GRID_RADIUS * GRID_WIDTH + GRID_RADIUS] = False
             action_prefix = [BEGIN_SEQUENCE] + [
                 _action_name_to_id(step["actionType"]) for step in generated
             ]
@@ -472,7 +475,7 @@ class UnifiedCombatPolicy(nn.Module):
             action_logits = self.action_type_head(last)
             if not torch.any(valid_targets):
                 action_logits[:, ATTACK_TARGET] = -torch.inf
-            if not torch.any(valid_move_cells):
+            if not torch.any(allowed_move_cells):
                 action_logits[:, MOVE_TO_CELL] = -torch.inf
             action_id = int(action_logits.argmax(dim=-1).item())
             if action_id == END_SEQUENCE:
@@ -486,11 +489,9 @@ class UnifiedCombatPolicy(nn.Module):
                 break
             if action_id == MOVE_TO_CELL:
                 move_logits = self.move_cell_head(last).masked_fill(
-                    ~valid_move_cells,
+                    ~allowed_move_cells,
                     -torch.inf,
                 )
-                if not generated:
-                    move_logits[:, GRID_RADIUS * GRID_WIDTH + GRID_RADIUS] = -torch.inf
                 cell_index = int(move_logits.argmax(dim=-1).item())
                 grid_x = cell_index % GRID_WIDTH - GRID_RADIUS
                 grid_z = cell_index // GRID_WIDTH - GRID_RADIUS
