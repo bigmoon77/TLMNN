@@ -48,7 +48,7 @@ The unified-policy dataset is stored separately from the legacy single-action re
 python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
 \`\`\`
 
-The converter validates each complete ordered sequence and exports:
+The converter validates each complete ordered sequence, including its explicit final END_SEQUENCE token (up to 31 action tokens plus the stop token), and exports:
 
 | Array | Shape | Meaning |
 |---|---|---|
