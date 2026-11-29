@@ -161,7 +161,8 @@ public final class UnifiedCombatInferenceRuntime {
                 long captureEncodeElapsedNanos = System.nanoTime() - captureStartedNanos;
                 long submittedNanos = System.nanoTime();
                 inFlightMaids.add(maidUuid);
-                policyProcess.submit(encoded).whenComplete((inferenceResult, exception) -> {
+                boolean stochastic = LearningModeController.getMode() == LearningMode.CONTINUOUS;
+                policyProcess.submit(encoded, stochastic).whenComplete((inferenceResult, exception) -> {
                     try {
                         minecraftServer.execute(() -> completeInference(
                                 maid,
