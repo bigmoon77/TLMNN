@@ -34,11 +34,11 @@ def load_schema(path: Path) -> dict[str, Any]:
     missing = [key for key in required if key not in schema]
     if missing:
         raise DatasetError(f"Feature schema is missing fields: {', '.join(missing)}")
-    if not isinstance(schema["schemaVersion"], int) or schema["schemaVersion"] < 1:
+    if isinstance(schema["schemaVersion"], bool) or not isinstance(schema["schemaVersion"], int) or schema["schemaVersion"] < 1:
         raise DatasetError("Feature schema version must be a positive integer")
     if not isinstance(schema["fingerprint"], str) or not schema["fingerprint"]:
         raise DatasetError("Feature schema fingerprint must be a non-empty string")
-    if not isinstance(schema["inputSize"], int) or schema["inputSize"] < 1:
+    if isinstance(schema["inputSize"], bool) or not isinstance(schema["inputSize"], int) or schema["inputSize"] < 1:
         raise DatasetError("Feature schema inputSize must be a positive integer")
     if not isinstance(schema["featureNames"], list):
         raise DatasetError("Feature schema featureNames must be an array")
@@ -82,6 +82,8 @@ def parse_record(record: Any, schema: dict[str, Any]) -> tuple | str:
     if not isinstance(record, dict):
         raise ValueError("record must be a JSON object")
     version = record.get("schemaVersion")
+    if isinstance(version, bool):
+        raise ValueError("record schemaVersion must be an integer")
     if version == 1:
         return "legacy"
     if version != RECORD_VERSION:
@@ -91,7 +93,7 @@ def parse_record(record: Any, schema: dict[str, Any]) -> tuple | str:
     if not isinstance(experience, dict):
         raise ValueError("experience object is missing")
     action_id = experience.get("actionId")
-    if isinstance(action_id, bool) or action_id not in ACTION_NAMES:
+    if isinstance(action_id, bool) or not isinstance(action_id, int) or action_id not in ACTION_NAMES:
         raise ValueError(f"unknown actionId: {action_id}")
     reward = experience.get("reward")
     if isinstance(reward, bool) or not isinstance(reward, (int, float)):
