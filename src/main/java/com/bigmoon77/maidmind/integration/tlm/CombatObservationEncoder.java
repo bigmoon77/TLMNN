@@ -56,6 +56,10 @@ public final class CombatObservationEncoder {
 
         double[] vector = new double[values.size()];
         for (int index = 0; index < values.size(); index++) vector[index] = values.get(index);
+        List<String> entityTypeIds = observation.nearbyEntities().stream()
+                .limit(schema.maxEntities())
+                .map(entity -> entity.entityType().toString())
+                .toList();
         List<Integer> inventorySlots = new ArrayList<>(observation.maid().inventory().size());
         List<String> inventoryItemIds = new ArrayList<>(observation.maid().inventory().size());
         List<Integer> inventoryCounts = new ArrayList<>(observation.maid().inventory().size());
@@ -71,6 +75,7 @@ public final class CombatObservationEncoder {
                 schema.fingerprint(),
                 schema.featureNames(),
                 vector,
+                entityTypeIds,
                 inventorySlots,
                 inventoryItemIds,
                 inventoryCounts
@@ -83,6 +88,7 @@ public final class CombatObservationEncoder {
             String schemaFingerprint,
             List<String> featureNames,
             double[] values,
+            List<String> entityTypeIds,
             List<Integer> inventorySlots,
             List<String> inventoryItemIds,
             List<Integer> inventoryCounts
@@ -90,6 +96,7 @@ public final class CombatObservationEncoder {
         public EncodedCombatObservation {
             featureNames = List.copyOf(featureNames);
             values = values.clone();
+            entityTypeIds = entityTypeIds == null ? List.of() : List.copyOf(entityTypeIds);
             inventorySlots = inventorySlots == null ? List.of() : List.copyOf(inventorySlots);
             inventoryItemIds = inventoryItemIds == null ? List.of() : List.copyOf(inventoryItemIds);
             inventoryCounts = inventoryCounts == null ? List.of() : List.copyOf(inventoryCounts);
