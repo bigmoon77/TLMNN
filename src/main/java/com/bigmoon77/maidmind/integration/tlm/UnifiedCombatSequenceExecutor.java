@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.server.level.ServerLevel;
 
@@ -58,15 +59,22 @@ public final class UnifiedCombatSequenceExecutor {
 
         List<CombatObservation.EntityObservation> observedEntities =
                 observation.nearbyEntities();
+        int previousX = 0;
+        int previousZ = 0;
         for (CombatActionSequence.ActionStep step : sequence.steps()) {
             if (step.actionType() == CombatActionSequence.ActionType.MOVE_TO_CELL) {
                 TerrainObservation.Cell cell = observation.terrain().cellAt(
                         step.gridX(), step.gridZ()
                 );
+                int deltaX = Math.abs(step.gridX() - previousX);
+                int deltaZ = Math.abs(step.gridZ() - previousZ);
                 if (cell == null || !cell.hasGround() || !cell.standable()
+                        || deltaX > 1 || deltaZ > 1 || (deltaX == 0 && deltaZ == 0)
                         || !isLiveWaypointSafe(maid, observation, step)) {
                     return false;
                 }
+                previousX = step.gridX();
+                previousZ = step.gridZ();
             } else if (step.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET) {
                 if (step.targetIndex() >= observedEntities.size()) {
                     return false;
@@ -189,7 +197,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
-        maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+        maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         if (maid.distanceToSqr(target) <= ATTACK_RANGE_SQUARED) {
             maid.getNavigation().stop();
             maid.doHurtTarget(target);
@@ -225,6 +233,12 @@ public final class UnifiedCombatSequenceExecutor {
         BlockPos groundPos = BlockPos.containing(x, y - 0.1, z);
         BlockState groundState = maid.level().getBlockState(groundPos);
         if (groundState.getCollisionShape(maid.level(), groundPos).isEmpty()) {
+            return false;
+        }
+        BlockPos feetPos = groundPos.above();
+        BlockPos headPos = feetPos.above();
+        if (maid.level().getFluidState(feetPos).is(FluidTags.LAVA)
+                || maid.level().getFluidState(headPos).is(FluidTags.LAVA)) {
             return false;
         }
 
