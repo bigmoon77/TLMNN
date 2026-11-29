@@ -1,85 +1,85 @@
-[2911月2026 15:26:00.305] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--launchTarget, forgeclientuserdev, --version, MOD_DEV, --assetIndex, 5, --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --gameDir, ., --fml.forgeVersion, 47.3.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412]
-[2911月2026 15:26:00.316] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher 10.0.9+10.0.9+main.dcd20f30 starting: java version 17.0.12 by Oracle Corporation; OS Windows 11 arch amd64 version 10.0
-[2911月2026 15:26:00.504] [main/INFO] [net.minecraftforge.fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlywindow
-[2911月2026 15:26:00.602] [main/INFO] [EARLYDISPLAY/]: Trying GL version 4.6
-[2911月2026 15:26:00.902] [main/INFO] [EARLYDISPLAY/]: Requested GL version 4.6 got version 4.6
-[2911月2026 15:26:01.026] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.5 Source=union:/C:/Users/User/.gradle/caches/modules-2/files-2.1/org.spongepowered/mixin/0.8.5/9d1c0c3a304ae6697ecd477218fa61b850bf57fc/mixin-0.8.5.jar%23128!/ Service=ModLauncher Env=CLIENT
-[2911月2026 15:26:01.084] [pool-2-thread-1/INFO] [EARLYDISPLAY/]: GL info: NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2 GL version 4.6.0 NVIDIA 610.88, NVIDIA Corporation
-[2911月2026 15:26:01.391] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\javafmllanguage\1.20.1-47.3.0\d7ebc62120f202109e300e084ca1a31a7b946a62\javafmllanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 15:26:01.397] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\lowcodelanguage\1.20.1-47.3.0\1bf3e845ea0ce750096da8c71c8364b188ab74d4\lowcodelanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 15:26:01.401] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\mclanguage\1.20.1-47.3.0\6093682e943ddccbabf70539319d7f2fe64db2e7\mclanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 15:26:01.410] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\fmlcore\1.20.1-47.3.0\3b6be96aba3e323f3c918e8ef6a96312d82d76ad\fmlcore-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 15:26:01.638] [main/INFO] [net.minecraftforge.fml.loading.moddiscovery.JarInJarDependencyLocator/]: Found 4 dependencies adding them to mods collection
-[2911月2026 15:26:03.251] [main/INFO] [mixin/]: Compatibility level set to JAVA_17
-[2911月2026 15:26:03.258] [main/INFO] [cpw.mods.modlauncher.LaunchServiceHandler/MODLAUNCHER]: Launching target 'forgeclientuserdev' with arguments [--version, MOD_DEV, --gameDir, ., --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --assetIndex, 5]
-[2911月2026 15:26:03.864] [main/INFO] [mixin/]: Remapping refMap touhou_little_maid.refmap.json using E:\code\bigmoon77\TLMNN\TLMNN/build/createSrgToMcp/output.srg
-[2911月2026 15:26:09.619] [Datafixer Bootstrap/INFO] [com.mojang.datafixers.DataFixerBuilder/]: 188 Datafixer optimizations took 214 milliseconds
-[2911月2026 15:26:11.889] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/assets/.mcassetsroot' uses unexpected schema
-[2911月2026 15:26:11.889] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/data/.mcassetsroot' uses unexpected schema
-[2911月2026 15:26:11.909] [Render thread/INFO] [com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService/]: Environment: authHost='https://authserver.mojang.com', accountsHost='https://api.mojang.com', sessionHost='https://sessionserver.mojang.com', servicesHost='https://api.minecraftservices.com', name='PROD'
-[2911月2026 15:26:11.915] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Setting user: Dev
-[2911月2026 15:26:12.043] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Backend library: LWJGL version 3.3.1 build 7
-[2911月2026 15:26:12.338] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: MaidMind is initializing.
-[2911月2026 15:26:12.380] [modloading-worker-0/INFO] [net.minecraftforge.common.ForgeMod/FORGEMOD]: Forge mod loading, version 47.3.0, for MC 1.20.1 with MCP 20230612.114412
-[2911月2026 15:26:12.380] [modloading-worker-0/INFO] [net.minecraftforge.common.MinecraftForge/FORGE]: MinecraftForge v47.3.0 Initialized
-[2911月2026 15:26:12.616] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init start...
-[2911月2026 15:26:20.791] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init finished, cost time: 8170.938 ms
-[2911月2026 15:26:21.853] [Render thread/INFO] [net.minecraftforge.gametest.ForgeGameTestHooks/]: Enabled Gametest Namespaces: []
-[2911月2026 15:26:22.211] [Render thread/INFO] [net.minecraft.server.packs.resources.ReloadableResourceManager/]: Reloading ResourceManager: vanilla, mod_resources
-[2911月2026 15:26:22.227] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/shrine.json
-[2911月2026 15:26:22.244] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/altar.json
-[2911月2026 15:26:22.272] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/tank_backpack.json
-[2911月2026 15:26:22.276] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_fairy.json
-[2911月2026 15:26:22.285] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/small_backpack.json
-[2911月2026 15:26:22.285] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/broom.json
-[2911月2026 15:26:22.292] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess.json
-[2911月2026 15:26:22.293] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku.json
-[2911月2026 15:26:22.296] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/computer.json
-[2911月2026 15:26:22.313] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku_piece.json
-[2911月2026 15:26:22.313] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/bookshelf.json
-[2911月2026 15:26:22.331] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/end_chest_backpack.json
-[2911月2026 15:26:22.334] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/keyboard.json
-[2911月2026 15:26:22.344] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/crafting_table_backpack.json
-[2911月2026 15:26:22.352] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_mat.json
-[2911月2026 15:26:22.380] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/statue_base.json
-[2911月2026 15:26:22.387] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess.json
-[2911月2026 15:26:22.387] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_basket.json
-[2911月2026 15:26:22.387] [Worker-Main-5/INFO] [net.minecraft.client.gui.font.providers.UnihexProvider/]: Found unifont_all_no_pua-15.0.06.hex, loading
-[2911月2026 15:26:22.388] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_banner.json
-[2911月2026 15:26:22.389] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess_pieces.json
-[2911月2026 15:26:22.441] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/tombstone.json
-[2911月2026 15:26:22.443] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/cake_box.json
-[2911月2026 15:26:22.444] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/middle_backpack.json
-[2911月2026 15:26:22.447] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/new_maid_fairy.json
-[2911月2026 15:26:22.454] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/big_backpack.json
-[2911月2026 15:26:22.473] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/marisa_yukkuri.json
-[2911月2026 15:26:22.475] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess_pieces.json
-[2911月2026 15:26:22.476] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/furnace_backpack.json
-[2911月2026 15:26:22.478] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/reimu_yukkuri.json
-[2911月2026 15:26:23.015] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Starting version check at https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json
-[2911月2026 15:26:23.450] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Found status: OUTDATED Current: 47.3.0 Target: 47.4.28
-[2911月2026 15:26:23.899] [Downloader 0/INFO] [touhou_little_maid/]: The download info file was successfully updated and loaded
-[2911月2026 15:26:25.249] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:item.goat_horn.play
-[2911月2026 15:26:25.249] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:entity.goat.screaming.horn_break
-[2911月2026 15:26:25.299] [Render thread/INFO] [com.mojang.blaze3d.audio.Library/]: OpenAL initialized on device OpenAL Soft on スピーカー (MosArt USB Audio Device)
-[2911月2026 15:26:25.300] [Render thread/INFO] [net.minecraft.client.sounds.SoundEngine/SOUNDS]: Sound engine started
-[2911月2026 15:26:25.430] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas
-[2911月2026 15:26:25.438] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/signs.png-atlas
-[2911月2026 15:26:25.439] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/banner_patterns.png-atlas
-[2911月2026 15:26:25.440] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/shield_patterns.png-atlas
-[2911月2026 15:26:25.441] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x1024x4 minecraft:textures/atlas/armor_trims.png-atlas
-[2911月2026 15:26:25.444] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/chest.png-atlas
-[2911月2026 15:26:25.446] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x64x4 minecraft:textures/atlas/decorated_pot.png-atlas
-[2911月2026 15:26:25.446] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/shulker_boxes.png-atlas
-[2911月2026 15:26:25.446] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/beds.png-atlas
-[2911月2026 15:26:25.584] [Render thread/WARN] [net.minecraft.client.renderer.ShaderInstance/]: Shader rendertype_entity_translucent_emissive could not find sampler named Sampler2 in the specified shader program.
-[2911月2026 15:26:25.642] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/particles.png-atlas
-[2911月2026 15:26:25.643] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/paintings.png-atlas
-[2911月2026 15:26:25.644] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x128x0 minecraft:textures/atlas/mob_effects.png-atlas
-[2911月2026 15:26:32.349] [Render thread/INFO] [touhou_little_maid/]: Model loading time: 6703.354 ms
-[2911月2026 15:26:32.528] [Realms Notification Availability checker #1/INFO] [com.mojang.realmsclient.client.RealmsClient/]: Could not authorize you against Realms server: java.lang.RuntimeException: Failed to parse into SignedJWT: 0
-[2911月2026 15:26:38.885] [Render thread/INFO] [net.minecraftforge.registries.GameData/REGISTRIES]: Injecting existing registry data into this CLIENT instance
-[2911月2026 15:26:40.846] [Worker-Main-4/ERROR] [net.minecraftforge.common.ForgeHooks/]: Couldn't parse element loot_tables:touhou_little_maid:grant_book_on_first_join
+[2911月2026 15:36:16.432] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--launchTarget, forgeclientuserdev, --version, MOD_DEV, --assetIndex, 5, --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --gameDir, ., --fml.forgeVersion, 47.3.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412]
+[2911月2026 15:36:16.439] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher 10.0.9+10.0.9+main.dcd20f30 starting: java version 17.0.12 by Oracle Corporation; OS Windows 11 arch amd64 version 10.0
+[2911月2026 15:36:16.592] [main/INFO] [net.minecraftforge.fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlywindow
+[2911月2026 15:36:16.682] [main/INFO] [EARLYDISPLAY/]: Trying GL version 4.6
+[2911月2026 15:36:17.024] [main/INFO] [EARLYDISPLAY/]: Requested GL version 4.6 got version 4.6
+[2911月2026 15:36:17.140] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.5 Source=union:/C:/Users/User/.gradle/caches/modules-2/files-2.1/org.spongepowered/mixin/0.8.5/9d1c0c3a304ae6697ecd477218fa61b850bf57fc/mixin-0.8.5.jar%23128!/ Service=ModLauncher Env=CLIENT
+[2911月2026 15:36:17.213] [pool-2-thread-1/INFO] [EARLYDISPLAY/]: GL info: NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2 GL version 4.6.0 NVIDIA 610.88, NVIDIA Corporation
+[2911月2026 15:36:17.499] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\javafmllanguage\1.20.1-47.3.0\d7ebc62120f202109e300e084ca1a31a7b946a62\javafmllanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 15:36:17.505] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\lowcodelanguage\1.20.1-47.3.0\1bf3e845ea0ce750096da8c71c8364b188ab74d4\lowcodelanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 15:36:17.510] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\mclanguage\1.20.1-47.3.0\6093682e943ddccbabf70539319d7f2fe64db2e7\mclanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 15:36:17.516] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\fmlcore\1.20.1-47.3.0\3b6be96aba3e323f3c918e8ef6a96312d82d76ad\fmlcore-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 15:36:17.742] [main/INFO] [net.minecraftforge.fml.loading.moddiscovery.JarInJarDependencyLocator/]: Found 4 dependencies adding them to mods collection
+[2911月2026 15:36:19.148] [main/INFO] [mixin/]: Compatibility level set to JAVA_17
+[2911月2026 15:36:19.153] [main/INFO] [cpw.mods.modlauncher.LaunchServiceHandler/MODLAUNCHER]: Launching target 'forgeclientuserdev' with arguments [--version, MOD_DEV, --gameDir, ., --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --assetIndex, 5]
+[2911月2026 15:36:19.797] [main/INFO] [mixin/]: Remapping refMap touhou_little_maid.refmap.json using E:\code\bigmoon77\TLMNN\TLMNN/build/createSrgToMcp/output.srg
+[2911月2026 15:36:25.098] [Datafixer Bootstrap/INFO] [com.mojang.datafixers.DataFixerBuilder/]: 188 Datafixer optimizations took 173 milliseconds
+[2911月2026 15:36:27.117] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/assets/.mcassetsroot' uses unexpected schema
+[2911月2026 15:36:27.117] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/data/.mcassetsroot' uses unexpected schema
+[2911月2026 15:36:27.137] [Render thread/INFO] [com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService/]: Environment: authHost='https://authserver.mojang.com', accountsHost='https://api.mojang.com', sessionHost='https://sessionserver.mojang.com', servicesHost='https://api.minecraftservices.com', name='PROD'
+[2911月2026 15:36:27.144] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Setting user: Dev
+[2911月2026 15:36:27.301] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Backend library: LWJGL version 3.3.1 build 7
+[2911月2026 15:36:27.586] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: MaidMind is initializing.
+[2911月2026 15:36:27.622] [modloading-worker-0/INFO] [net.minecraftforge.common.ForgeMod/FORGEMOD]: Forge mod loading, version 47.3.0, for MC 1.20.1 with MCP 20230612.114412
+[2911月2026 15:36:27.622] [modloading-worker-0/INFO] [net.minecraftforge.common.MinecraftForge/FORGE]: MinecraftForge v47.3.0 Initialized
+[2911月2026 15:36:27.846] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init start...
+[2911月2026 15:36:35.660] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init finished, cost time: 7811.19 ms
+[2911月2026 15:36:37.426] [Render thread/INFO] [net.minecraftforge.gametest.ForgeGameTestHooks/]: Enabled Gametest Namespaces: []
+[2911月2026 15:36:37.875] [Render thread/INFO] [net.minecraft.server.packs.resources.ReloadableResourceManager/]: Reloading ResourceManager: vanilla, mod_resources
+[2911月2026 15:36:37.895] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/shrine.json
+[2911月2026 15:36:37.930] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/altar.json
+[2911月2026 15:36:38.020] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/tank_backpack.json
+[2911月2026 15:36:38.023] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_fairy.json
+[2911月2026 15:36:38.032] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/small_backpack.json
+[2911月2026 15:36:38.033] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/broom.json
+[2911月2026 15:36:38.049] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess.json
+[2911月2026 15:36:38.051] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku.json
+[2911月2026 15:36:38.053] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/computer.json
+[2911月2026 15:36:38.063] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku_piece.json
+[2911月2026 15:36:38.064] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/bookshelf.json
+[2911月2026 15:36:38.083] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/end_chest_backpack.json
+[2911月2026 15:36:38.098] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/keyboard.json
+[2911月2026 15:36:38.139] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/crafting_table_backpack.json
+[2911月2026 15:36:38.144] [Worker-Main-4/INFO] [net.minecraft.client.gui.font.providers.UnihexProvider/]: Found unifont_all_no_pua-15.0.06.hex, loading
+[2911月2026 15:36:38.146] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_mat.json
+[2911月2026 15:36:38.161] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/statue_base.json
+[2911月2026 15:36:38.167] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess.json
+[2911月2026 15:36:38.170] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_basket.json
+[2911月2026 15:36:38.173] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_banner.json
+[2911月2026 15:36:38.182] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess_pieces.json
+[2911月2026 15:36:38.255] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/tombstone.json
+[2911月2026 15:36:38.256] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/cake_box.json
+[2911月2026 15:36:38.257] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/middle_backpack.json
+[2911月2026 15:36:38.259] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/new_maid_fairy.json
+[2911月2026 15:36:38.269] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/big_backpack.json
+[2911月2026 15:36:38.271] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/marisa_yukkuri.json
+[2911月2026 15:36:38.277] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess_pieces.json
+[2911月2026 15:36:38.278] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/furnace_backpack.json
+[2911月2026 15:36:38.280] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/reimu_yukkuri.json
+[2911月2026 15:36:38.591] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Starting version check at https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json
+[2911月2026 15:36:39.688] [Downloader 0/INFO] [touhou_little_maid/]: The download info file was successfully updated and loaded
+[2911月2026 15:36:40.113] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Found status: OUTDATED Current: 47.3.0 Target: 47.4.28
+[2911月2026 15:36:42.531] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:item.goat_horn.play
+[2911月2026 15:36:42.531] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:entity.goat.screaming.horn_break
+[2911月2026 15:36:42.627] [Render thread/INFO] [com.mojang.blaze3d.audio.Library/]: OpenAL initialized on device OpenAL Soft on スピーカー (MosArt USB Audio Device)
+[2911月2026 15:36:42.628] [Render thread/INFO] [net.minecraft.client.sounds.SoundEngine/SOUNDS]: Sound engine started
+[2911月2026 15:36:42.752] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas
+[2911月2026 15:36:42.763] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/signs.png-atlas
+[2911月2026 15:36:42.764] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/shield_patterns.png-atlas
+[2911月2026 15:36:42.765] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/banner_patterns.png-atlas
+[2911月2026 15:36:42.766] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x1024x4 minecraft:textures/atlas/armor_trims.png-atlas
+[2911月2026 15:36:42.769] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x64x4 minecraft:textures/atlas/decorated_pot.png-atlas
+[2911月2026 15:36:42.773] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/chest.png-atlas
+[2911月2026 15:36:42.773] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/shulker_boxes.png-atlas
+[2911月2026 15:36:42.774] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/beds.png-atlas
+[2911月2026 15:36:42.921] [Render thread/WARN] [net.minecraft.client.renderer.ShaderInstance/]: Shader rendertype_entity_translucent_emissive could not find sampler named Sampler2 in the specified shader program.
+[2911月2026 15:36:42.982] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/particles.png-atlas
+[2911月2026 15:36:42.983] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/paintings.png-atlas
+[2911月2026 15:36:42.983] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x128x0 minecraft:textures/atlas/mob_effects.png-atlas
+[2911月2026 15:36:49.763] [Render thread/INFO] [touhou_little_maid/]: Model loading time: 6776.76 ms
+[2911月2026 15:36:49.944] [Realms Notification Availability checker #1/INFO] [com.mojang.realmsclient.client.RealmsClient/]: Could not authorize you against Realms server: java.lang.RuntimeException: Failed to parse into SignedJWT: 0
+[2911月2026 15:36:53.614] [Render thread/INFO] [net.minecraftforge.registries.GameData/REGISTRIES]: Injecting existing registry data into this CLIENT instance
+[2911月2026 15:36:55.273] [Worker-Main-4/ERROR] [net.minecraftforge.common.ForgeHooks/]: Couldn't parse element loot_tables:touhou_little_maid:grant_book_on_first_join
 com.google.gson.JsonSyntaxException: Expected name to be an item, was unknown string 'patchouli:guide_book'
 	at net.minecraft.util.GsonHelper.lambda$convertToItem$0(GsonHelper.java:145) ~[forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/:?]
 	at java.util.Optional.orElseThrow(Optional.java:403) ~[?:?]
@@ -131,83 +131,59 @@ com.google.gson.JsonSyntaxException: Expected name to be an item, was unknown st
 	at java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1655) ~[?:?]
 	at java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1622) ~[?:?]
 	at java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:165) ~[?:?]
-[2911月2026 15:26:40.908] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Skipping loading recipe touhou_little_maid:memorizable_gensokyo as it's serializer returned null
-[2911月2026 15:26:40.925] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Loaded 8 recipes
-[2911月2026 15:26:40.993] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 1324 advancements
-[2911月2026 15:26:41.466] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Starting integrated minecraft server version 1.20.1
-[2911月2026 15:26:41.467] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Generating keypair
-[2911月2026 15:26:41.886] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Preparing start region for dimension minecraft:overworld
-[2911月2026 15:26:44.180] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.180] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.180] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.181] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.181] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.411] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 15:26:44.903] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 68%
-[2911月2026 15:26:45.143] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 3252 ms
-[2911月2026 15:26:45.159] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
-[2911月2026 15:26:45.315] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=0
-[2911月2026 15:26:45.335] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing view distance to 12, from 10
-[2911月2026 15:26:45.337] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing simulation distance to 12, from 0
-[2911月2026 15:26:45.442] [Render thread/WARN] [io.netty.util.internal.SystemPropertyUtil/]: Unable to parse the boolean system property 'java.net.preferIPv6Addresses':system - using the default value: false
-[2911月2026 15:26:45.835] [Netty Local Client IO #0/INFO] [net.minecraftforge.network.NetworkHooks/]: Connected to a modded server.
-[2911月2026 15:26:45.907] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Dev[local:E:97d87b9b] logged in with entity id 128 at (-25.86441772619975, -60.0, 6.645297324926214)
-[2911月2026 15:26:45.952] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev joined the game
-[2911月2026 15:26:46.826] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] [TLM] Click Here To Install Patchouli Mod To Get The Manual
-[2911月2026 15:26:46.839] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 114 advancements
-[2911月2026 15:26:47.471] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
-[2911月2026 15:26:47.503] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
-[2911月2026 15:26:48.206] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
-[2911月2026 15:26:48.211] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
-[2911月2026 15:26:49.986] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-28.95, -61.00, 8.30), inventoryChanges=[0:minecraft:airx0->minecraft:arrowx1]
-[2911月2026 15:26:50.975] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-29.27, -61.00, 8.30)
-[2911月2026 15:26:54.969] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-29.32, -59.59, 7.48)
-[2911月2026 15:26:55.970] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-34.24, -60.00, 6.50)
-[2911月2026 15:26:56.966] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-32.37, -60.00, 6.49)
-[2911月2026 15:26:58.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-36.30, -60.00, 6.82)
-[2911月2026 15:26:59.967] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-32.14, -60.00, 6.50)
-[2911月2026 15:27:00.969] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-30.58, -60.00, 5.79)
-[2911月2026 15:27:01.966] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-35.29, -60.00, 6.48)
-[2911月2026 15:27:02.970] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-33.46, -60.00, 6.50)
-[2911月2026 15:27:03.969] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-31.48, -60.00, 3.82), inventoryChanges=[1:minecraft:airx0->minecraft:piglin_spawn_eggx1]
-[2911月2026 15:27:04.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-33.20, -60.00, 2.30), health=20.0->18.0
-[2911月2026 15:27:05.970] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-33.21, -60.00, 0.41), health=18.0->16.9
-[2911月2026 15:27:06.973] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-33.19, -59.21, -2.30), health=16.9->16.0
-[2911月2026 15:27:07.969] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-32.48, -59.36, -4.34), health=16.0->15.0
-[2911月2026 15:27:08.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-31.91, -60.00, -4.30)
-[2911月2026 15:27:09.966] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-31.24, -59.36, -2.19), health=15.0->14.0
-[2911月2026 15:27:10.966] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-30.54, -60.00, -0.20)
-[2911月2026 15:27:12.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-28.24, -60.00, -6.12), inventoryChanges=[0:minecraft:arrowx1->minecraft:arrowx2, 2:minecraft:airx0->minecraft:bonex1]
-[2911月2026 15:27:13.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-29.40, -60.00, -7.68)
-[2911月2026 15:27:14.969] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-23.52, -60.00, -10.32), inventoryChanges=[0:minecraft:arrowx2->minecraft:arrowx3]
-[2911月2026 15:27:15.967] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-25.28, -59.06, -8.93), health=14.0->12.4
-[2911月2026 15:27:16.967] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-28.42, -59.42, -11.89), health=12.4->10.4
-[2911月2026 15:27:17.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-27.27, -60.00, -12.37), inventoryChanges=[2:minecraft:bonex1->minecraft:bonex3]
-[2911月2026 15:27:18.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-21.39, -60.00, -10.37), inventoryChanges=[2:minecraft:bonex3->minecraft:bonex4]
-[2911月2026 15:27:20.967] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-23.75, -60.00, -8.78), health=10.4->9.6
-[2911月2026 15:27:21.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-25.69, -60.00, -7.35), health=9.6->8.4
-[2911月2026 15:27:22.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-24.01, -60.00, -6.01)
-[2911月2026 15:27:23.968] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-21.47, -60.00, -4.08), health=8.4->7.6
-[2911月2026 15:27:24.967] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-19.36, -59.17, -2.10), health=7.6->3.6
-[2911月2026 15:27:25.966] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-17.10, -60.00, -0.04), health=3.6->2.0
-[2911月2026 15:27:26.626] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] Urumi Ushizaki was slain by Dev
-[2911月2026 15:27:26.981] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=e1fa041e-5f29-4269-b881-ac13b3ca6059, position=(-14.22, -59.42, 2.25), health=2.0->0.0, inventoryChanges=[0:minecraft:arrowx3->minecraft:airx0, 1:minecraft:piglin_spawn_eggx1->minecraft:airx0, 2:minecraft:bonex4->minecraft:airx0]
-[2911月2026 15:27:32.408] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=0
-[2911月2026 15:27:33.562] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
-[2911月2026 15:27:33.580] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
-[2911月2026 15:27:33.589] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
-[2911月2026 15:27:33.594] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
-[2911月2026 15:27:34.270] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!
-[2911月2026 15:27:34.317] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Dev lost connection: Disconnected
-[2911月2026 15:27:34.318] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev left the game
-[2911月2026 15:27:34.335] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Stopping singleplayer server as player logged out
-[2911月2026 15:27:34.372] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
-[2911月2026 15:27:34.372] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
-[2911月2026 15:27:34.372] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
-[2911月2026 15:27:34.694] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
-[2911月2026 15:27:37.895] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
-[2911月2026 15:27:37.897] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
-[2911月2026 15:27:37.920] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (New World): All chunks are saved
-[2911月2026 15:27:37.920] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
-[2911月2026 15:27:37.920] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
-[2911月2026 15:27:37.920] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved
+[2911月2026 15:36:55.335] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Skipping loading recipe touhou_little_maid:memorizable_gensokyo as it's serializer returned null
+[2911月2026 15:36:55.349] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Loaded 8 recipes
+[2911月2026 15:36:55.425] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 1324 advancements
+[2911月2026 15:36:55.928] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Starting integrated minecraft server version 1.20.1
+[2911月2026 15:36:55.928] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Generating keypair
+[2911月2026 15:36:56.343] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Preparing start region for dimension minecraft:overworld
+[2911月2026 15:36:58.605] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 15:36:58.605] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 15:36:58.605] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 15:36:58.605] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 15:36:58.605] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 15:36:58.864] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 4%
+[2911月2026 15:36:59.351] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 69%
+[2911月2026 15:36:59.548] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 3199 ms
+[2911月2026 15:36:59.549] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[2911月2026 15:36:59.709] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=0
+[2911月2026 15:36:59.729] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing view distance to 12, from 10
+[2911月2026 15:36:59.730] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing simulation distance to 12, from 0
+[2911月2026 15:36:59.833] [Render thread/WARN] [io.netty.util.internal.SystemPropertyUtil/]: Unable to parse the boolean system property 'java.net.preferIPv6Addresses':system - using the default value: false
+[2911月2026 15:37:00.228] [Netty Local Client IO #0/INFO] [net.minecraftforge.network.NetworkHooks/]: Connected to a modded server.
+[2911月2026 15:37:00.296] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Dev[local:E:63884adb] logged in with entity id 113 at (-24.545894623828918, -60.0, 3.8069697683964767)
+[2911月2026 15:37:00.356] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev joined the game
+[2911月2026 15:37:02.862] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] [TLM] Click Here To Install Patchouli Mod To Get The Manual
+[2911月2026 15:37:02.871] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 114 advancements
+[2911月2026 15:37:07.013] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-27.81, -58.17, 4.07), health=20.0->18.0
+[2911月2026 15:37:08.012] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-30.91, -59.64, 4.40), health=18.0->14.0
+[2911月2026 15:37:09.011] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-30.74, -60.00, 3.14)
+[2911月2026 15:37:10.009] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-28.86, -60.00, 3.17), health=14.0->12.0
+[2911月2026 15:37:11.010] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-25.66, -59.06, 3.35), health=12.0->8.0
+[2911月2026 15:37:12.014] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-23.10, -59.42, 3.17), health=8.0->6.0
+[2911月2026 15:37:13.010] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-21.90, -60.00, 3.66), health=6.0->4.0
+[2911月2026 15:37:14.009] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-18.34, -60.46, 4.30)
+[2911月2026 15:37:15.009] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, inventoryChanges=[0:minecraft:airx0->minecraft:arrowx3, 1:minecraft:airx0->minecraft:bonex1]
+[2911月2026 15:37:16.008] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-19.70, -62.00, 4.30), inventoryChanges=[0:minecraft:arrowx3->minecraft:arrowx5, 1:minecraft:bonex1->minecraft:bonex4]
+[2911月2026 15:37:18.009] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-18.30, -60.75, 4.68), health=4.0->0.4
+[2911月2026 15:37:18.438] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] Urumi Ushizaki was slain by Dev
+[2911月2026 15:37:19.009] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=2f45dda6-f7ef-410e-8dae-d8e2b3a70703, position=(-16.13, -60.00, 5.15), health=0.4->0.0, inventoryChanges=[0:minecraft:arrowx5->minecraft:airx0, 1:minecraft:bonex4->minecraft:airx0]
+[2911月2026 15:37:23.221] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=f58e1226-b2f4-4484-b3c5-12a24a118187, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=0
+[2911月2026 15:37:24.051] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
+[2911月2026 15:37:24.073] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[2911月2026 15:37:24.092] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[2911月2026 15:37:24.095] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[2911月2026 15:37:24.763] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!
+[2911月2026 15:37:24.809] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Dev lost connection: Disconnected
+[2911月2026 15:37:24.809] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev left the game
+[2911月2026 15:37:24.827] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Stopping singleplayer server as player logged out
+[2911月2026 15:37:24.862] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
+[2911月2026 15:37:24.863] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
+[2911月2026 15:37:24.863] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
+[2911月2026 15:37:25.332] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[2911月2026 15:37:28.116] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[2911月2026 15:37:28.117] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[2911月2026 15:37:28.144] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (New World): All chunks are saved
+[2911月2026 15:37:28.144] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[2911月2026 15:37:28.144] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[2911月2026 15:37:28.144] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved
