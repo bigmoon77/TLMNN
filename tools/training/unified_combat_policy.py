@@ -428,6 +428,15 @@ class UnifiedCombatPolicy(nn.Module):
             (terrain_features[:, :, 0] > 0.0)
             & (terrain_features[:, :, 3] > 0.5)
         )
+        cell_grid_x = (
+            torch.arange(GRID_WIDTH, device=device).repeat(GRID_WIDTH)
+            - GRID_RADIUS
+        )
+        cell_grid_z = (
+            torch.arange(GRID_WIDTH, device=device)
+            .repeat_interleave(GRID_WIDTH)
+            - GRID_RADIUS
+        )
         memory, memory_padding = self.encode_environment(
             states,
             entity_type_indices,
@@ -436,9 +445,21 @@ class UnifiedCombatPolicy(nn.Module):
         )
 
         for _ in range(min(max_steps, MAX_STEPS - 1)):
-            allowed_move_cells = valid_move_cells.clone()
-            if not generated:
-                allowed_move_cells[:, GRID_RADIUS * GRID_WIDTH + GRID_RADIUS] = False
+            previous_move = next(
+                (
+                    step for step in reversed(generated)
+                    if step["actionType"] == "MOVE_TO_CELL"
+                ),
+                None,
+            )
+            previous_x = 0 if previous_move is None else int(previous_move["gridX"])
+            previous_z = 0 if previous_move is None else int(previous_move["gridZ"])
+            adjacent_cells = (
+                (torch.abs(cell_grid_x - previous_x) <= 1)
+                & (torch.abs(cell_grid_z - previous_z) <= 1)
+                & ((cell_grid_x != previous_x) | (cell_grid_z != previous_z))
+            )
+            allowed_move_cells = valid_move_cells & adjacent_cells.unsqueeze(0)
             action_prefix = [BEGIN_SEQUENCE] + [
                 _action_name_to_id(step["actionType"]) for step in generated
             ]
