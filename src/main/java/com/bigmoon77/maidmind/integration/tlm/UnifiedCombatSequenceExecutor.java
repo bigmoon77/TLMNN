@@ -342,6 +342,7 @@ public final class UnifiedCombatSequenceExecutor {
     private void cancel(UUID maidUuid, String reason) {
         Execution execution = executions.remove(maidUuid);
         if (execution != null) {
+            execution.restoreOwnerFollowTeleport();
             double discardedReward = CombatRewardTracker.INSTANCE.drain(maidUuid).totalReward();
             MaidMind.LOGGER.warn(
                     "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={} discardedReward={}",
@@ -356,6 +357,9 @@ public final class UnifiedCombatSequenceExecutor {
     }
 
     public void clear() {
+        for (Execution execution : executions.values()) {
+            execution.restoreOwnerFollowTeleport();
+        }
         executions.clear();
     }
 
@@ -382,17 +386,13 @@ public final class UnifiedCombatSequenceExecutor {
             this.ownerFollowTeleportSuppressed = !maid.isHomeModeEnable();
         }
 
+        private final EntityMaid maid;
+
         private void suppressOwnerFollowTeleport() {
             if (ownerFollowTeleportSuppressed) {
-                observationMaid().restrictTo(originalRestrictCenter, 1024);
+                maid.restrictTo(originalRestrictCenter, 1024);
             }
         }
-
-        private EntityMaid observationMaid() {
-            return maid;
-        }
-
-        private final EntityMaid maid;
 
         private void restoreOwnerFollowTeleport() {
             if (ownerFollowTeleportSuppressed) {
