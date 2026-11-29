@@ -410,3 +410,8 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 ```
 
 The evaluator and inference worker select the model architecture from the checkpoint format and retain compatibility with format versions 2 and 3. Runtime retrieval remains diagnostic and must stay disabled until held-out retrieval improves over the random-bank baseline.
+
+
+### Reward-based reranking diagnostics for live episodic retrieval
+
+The live-observation evaluator additionally tests a two-stage retrieval experiment. It first forms candidate pools from state-encoder cosine similarity (20, 50, and 100 candidates), then optionally reranks within each pool using historical reward percentile. The combined score is per-query standardized state similarity plus a configurable reward-percentile weight. This is an offline diagnostic only: it reports retrieved reward, positive-reward rate, top-decile Precision@K, action-histogram cosine, and retained state similarity for each pool/weight pair. A zero reward weight is the state-only candidate-pool baseline. The sweep does not change the trained encoder, exported bank, or Minecraft runtime.
