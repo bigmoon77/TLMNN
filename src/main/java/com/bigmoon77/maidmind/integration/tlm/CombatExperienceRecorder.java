@@ -1,0 +1,128 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Joins an executed action with the reward and observation collected during
+ * its fixed-duration step. All world access is performed on the server thread.
+ */
+public final class CombatExperienceRecorder {
+    public static final CombatExperienceRecorder INSTANCE = new CombatExperienceRecorder();
+
+    public static final int DEFAULT_STEP_DURATION_TICKS = 20;
+
+    private final Map<UUID, PendingStep> pendingSteps = new LinkedHashMap<>();
+    private int stepDurationTicks = DEFAULT_STEP_DURATION_TICKS;
+
+    private CombatExperienceRecorder() {
+    }
+
+    /**
+     * Starts a transition after its action has been successfully applied.
+     */
+    public boolean begin(EntityMaid maid, CombatObservation observation, CombatAction action) {
+        UUID maidUuid = maid.getUUID();
+        if (pendingSteps.containsKey(maidUuid)) {
+            return false;
+        }
+
+        pendingSteps.put(maidUuid, new PendingStep(
+                observation,
+                action.id(),
+                maid.level().getGameTime()
+        ));
+        return true;
+    }
+
+    /**
+     * Completes steps whose fixed action window has elapsed.
+     */
+    public void tick() {
+        for (Map.Entry<UUID, PendingStep> entry : Map.copyOf(pendingSteps).entrySet()) {
+            UUID maidUuid = entry.getKey();
+            PendingStep pending = entry.getValue();
+            Optional<CombatObservation> nextObservation =
+                    MaidObservationManager.INSTANCE.captureCombatObservation(maidUuid);
+
+            if (nextObservation.isEmpty()) {
+                continue;
+            }
+
+            long elapsedTicks = nextObservation.get().gameTime() - pending.gameTime();
+            if (elapsedTicks < stepDurationTicks) {
+                continue;
+            }
+
+            finish(maidUuid, pending, nextObservation.get(), false);
+        }
+    }
+
+    /**
+     * Closes an active transition when its maid dies.
+     *
+     * Call after the death reward has been recorded.
+     */
+    public void onMaidDeath(UUID maidUuid) {
+        PendingStep pending = pendingSteps.get(maidUuid);
+        if (pending != null) {
+            finish(maidUuid, pending, null, true);
+        }
+    }
+
+    private void finish(
+            UUID maidUuid,
+            PendingStep pending,
+            CombatObservation nextObservation,
+            boolean terminal
+    ) {
+        if (pendingSteps.get(maidUuid) != pending) {
+            return;
+        }
+
+        CombatRewardTracker.CombatReward reward =
+                CombatRewardTracker.INSTANCE.drain(maidUuid);
+        CombatExperience experience = new CombatExperience(
+                maidUuid,
+                pending.observation().gameTime(),
+                pending.observation(),
+                pending.actionId(),
+                reward.totalReward(),
+                nextObservation,
+                terminal
+        );
+
+        CombatExperienceBuffer.INSTANCE.add(experience);
+        pendingSteps.remove(maidUuid);
+
+        MaidMind.LOGGER.info(
+                "[CombatExperience] Stored: maid={} action={} reward={} terminal={} durationTicks={} bufferSize={}",
+                maidUuid,
+                CombatAction.fromId(pending.actionId()),
+                reward.totalReward(),
+                terminal,
+                terminal ? "terminal" : nextObservation.gameTime() - pending.gameTime(),
+                CombatExperienceBuffer.INSTANCE.size(maidUuid)
+        );
+    }
+
+    public boolean hasPendingStep(UUID maidUuid) {
+        return pendingSteps.containsKey(maidUuid);
+    }
+
+    public int getPendingStepCount() {
+        return pendingSteps.size();
+    }
+
+    private record PendingStep(
+            CombatObservation observation,
+            int actionId,
+            long gameTime
+    ) {
+    }
+}
