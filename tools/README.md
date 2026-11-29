@@ -92,7 +92,7 @@ Train one shared encoder/Transformer decoder:
 python tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/unified_combat_policy.pt"
 ```
 
-The model encodes maid state, 32 entity slots, the 17×17 terrain grid and categorical block layers, enemy types, and inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, waypoint, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
+The model encodes maid state, 32 entity slots, the 17×17 terrain grid and categorical block layers, enemy types, and inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, terrain-cell, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
 
 Training currently uses sequence-level behavior cloning. The reward and terminal arrays remain in the dataset for the later reinforcement-learning stage. The checkpoint includes model dimensions, feature fingerprint, and both categorical vocabularies. Java runtime inference and exact waypoint execution are not connected yet.
 
