@@ -62,6 +62,7 @@ public final class CombatExperienceStorage {
         storagePath = server.getWorldPath(LevelResource.ROOT)
                 .resolve(DIRECTORY_NAME)
                 .resolve(FILE_NAME);
+        CombatSequenceExperienceStorage.initialize(server);
 
         CombatExperienceBuffer.INSTANCE.clear();
         writeFeatureSchema();
@@ -211,6 +212,7 @@ public final class CombatExperienceStorage {
 
     public static void close() {
         storagePath = null;
+        CombatSequenceExperienceStorage.close();
     }
 
     private record StoredExperience(
