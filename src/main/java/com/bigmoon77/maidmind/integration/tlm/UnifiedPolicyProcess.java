@@ -76,6 +76,13 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
     public CompletableFuture<InferenceResult> submit(
             CombatObservationEncoder.EncodedCombatObservation observation
     ) {
+        return submit(observation, false);
+    }
+
+    public CompletableFuture<InferenceResult> submit(
+            CombatObservationEncoder.EncodedCombatObservation observation,
+            boolean stochastic
+    ) {
         Objects.requireNonNull(observation, "observation");
         if (!started.get()) {
             throw new IllegalStateException("Inference process has not been started");
@@ -83,9 +90,11 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         if (closed.get()) {
             throw new IllegalStateException("Inference process is closed");
         }
+        JsonObject request = JsonParser.parseString(GSON.toJson(observation)).getAsJsonObject();
+        request.addProperty("stochastic", stochastic);
         CompletableFuture<InferenceResult> result = new CompletableFuture<>();
         requests.add(new Request(
-                GSON.toJson(observation),
+                GSON.toJson(request),
                 observation.schemaVersion(),
                 observation.schemaFingerprint(),
                 result
