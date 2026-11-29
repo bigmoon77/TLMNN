@@ -171,7 +171,10 @@ public final class CombatSequenceDemonstrationRecorder {
         Optional<LivingEntity> attackTarget = maid.getBrain().getMemory(
                 MemoryModuleType.ATTACK_TARGET
         );
-        if (pathComplete && attackTarget.isPresent()
+        boolean hasCompletePath = path != null && !path.isDone()
+                && pathComplete && !actions.isEmpty();
+        if (attackTarget.isPresent()
+                && (hasCompletePath || maid.isWithinMeleeAttackRange(attackTarget.get()))
                 && maid.getTask() instanceof IAttackTask attackTask
                 && attackTask.canAttack(maid, attackTarget.get())) {
             int targetIndex = findEntitySlot(observation, attackTarget.get().getUUID());
