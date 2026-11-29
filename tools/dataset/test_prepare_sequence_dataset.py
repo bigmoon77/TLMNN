@@ -35,6 +35,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                     {"actionType": "MOVE_TO_CELL", "gridX": 1, "gridZ": -1, "targetIndex": -1, "durationTicks": 0},
                     {"actionType": "ATTACK_TARGET", "gridX": 0, "gridZ": 0, "targetIndex": 0, "durationTicks": 0},
                     {"actionType": "WAIT", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 10},
+                    {"actionType": "END_SEQUENCE", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
                 ],
                 "reward": 1.25,
                 "terminal": terminal,
@@ -45,7 +46,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
     def test_ordered_movement_and_attack_sequence_is_parsed(self):
         parsed = parse_record(self.make_record(), self.schema)
-        self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 2])
+        self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 2, 3])
         self.assertEqual(parsed["actions"][0][1:3], (1, -1))
         self.assertEqual(parsed["actions"][1][3], 0)
         self.assertEqual(parsed["actions"][2][4], 10)
@@ -95,3 +96,16 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_end_token_must_be_last(self):
+        record = self.make_record()
+        end_token = record["experience"]["actions"].pop()
+        record["experience"]["actions"].insert(0, end_token)
+        with self.assertRaisesRegex(ValueError, "END_SEQUENCE must be the final token"):
+            parse_record(record, self.schema)
+
+    def test_end_token_is_required(self):
+        record = self.make_record()
+        record["experience"]["actions"].pop()
+        with self.assertRaisesRegex(ValueError, "must end with END_SEQUENCE"):
+            parse_record(record, self.schema)
