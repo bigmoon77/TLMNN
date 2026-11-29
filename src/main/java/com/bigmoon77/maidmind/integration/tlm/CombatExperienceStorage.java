@@ -167,7 +167,6 @@ public final class CombatExperienceStorage {
                 writer.write(GSON.toJson(stored));
                 writer.newLine();
             }
-            writeFeatureSchema();
         } catch (IOException | RuntimeException exception) {
             MaidMind.LOGGER.error(
                     "[CombatExperienceStorage] Failed to append experience for maid {}",
