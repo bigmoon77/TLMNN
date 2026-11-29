@@ -1,6 +1,8 @@
 """Unit tests for unified combat action-sequence record validation."""
 
+import base64
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -119,6 +121,25 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
         self.assertEqual(parsed["state"]["values"], [0.5, 1.0])
         self.assertEqual(parsed["next_state"]["values"], [0.5, 1.0])
+
+    def test_float32_base64_observation_is_supported(self):
+        record = self.make_record()
+        packed = struct.pack("<2f", 0.5, 1.0)
+        record["schemaVersion"] = 2
+        record["observation"]["values"] = base64.b64encode(packed).decode("ascii")
+        record["nextObservation"]["values"] = base64.b64encode(packed).decode("ascii")
+
+        parsed = parse_record(record, self.schema)
+
+        self.assertEqual(parsed["state"]["values"], [0.5, 1.0])
+        self.assertEqual(parsed["next_state"]["values"], [0.5, 1.0])
+
+    def test_invalid_float32_payload_size_is_rejected(self):
+        record = self.make_record()
+        record["schemaVersion"] = 2
+        record["observation"]["values"] = base64.b64encode(b"bad").decode("ascii")
+        with self.assertRaisesRegex(ValueError, "float32 payload"):
+            parse_record(record, self.schema)
 
     def test_categorical_fields_are_required(self):
         record = self.make_record()
