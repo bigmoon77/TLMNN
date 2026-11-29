@@ -203,8 +203,8 @@ The required policy output is a complete ordered sequence, not a single high-lev
 
 ### Input contract
 
-- The numeric observation vector remains schema-versioned and includes the maid, up to 32 nearby living entities, and the local 17×17 terrain grid.
-- Entity slots are nearest-first. An attack token refers to the entity slot in the observation that conditioned the sequence.
+- The numeric observation vector remains schema-versioned and includes the maid, up to 32 entity tokens, and the local 17×17 terrain grid.
+- When available, entity slot 0 is always the maid owner; the remaining slots prioritize nearby maids, hostile entities, and then other living entities. An attack token refers to the entity slot in the observation that conditioned the sequence.
 - Terrain waypoints are offsets in the observation's 17×17 grid (x/z offsets -8 through +8).
 - Terrain block IDs (ground, feet, and head layers for every grid cell), enemy entity types, and equipment item IDs are categorical inputs. Encoded observations preserve these registry identifiers alongside the numeric vector. The offline sequence converter builds dataset-wide vocabularies; identifiers must be treated as categorical tokens/embeddings, never as continuous scalar values.
 - The input is environmental/body state. The model must not depend on the current TLM task, the legacy heuristic's selected action, or hand-authored policy decisions as input features.
