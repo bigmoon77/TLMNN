@@ -391,3 +391,22 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 - The persistent Python unified-policy worker accepts optional `--episodic-query-checkpoint` and `--episodic-memory` arguments. It validates schema fingerprints, input/latent dimensions, and exact training split indices, then retrieves the five nearest experiences from the current observation.
 - Forge server config exposes matching optional paths: `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory`. Both must be configured together. Empty values preserve the existing inference behavior.
 - The Java process protocol carries retrieved experience metadata back to the server runtime. The first integration stage logs retrieved experience metadata for diagnosis; it does not feed or alter the unified policy's action sequence. Policy conditioning on retrieved memories requires a subsequent architecture/training change and separate evaluation.
+
+
+### Independent state-retrieval and reward-prediction heads
+
+The current-observation query encoder has a separate two-head experiment (checkpoint format version 4). The state encoder maps normalized observations into the 64-dimensional retrieval space and is trained only with current-state contrastive similarity. Its contrastive target uses state similarity exclusively. A second network reads the same normalized observation and predicts the transformed episode reward; it has independent parameters and receives no gradient from the retrieval objective. This prevents reward prediction loss from directly reshaping the retrieval embedding.
+
+Train into separate files so earlier experiments remain available:
+
+```powershell
+py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory-output "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --device auto
+```
+
+Evaluate with the standard held-out evaluator:
+
+```powershell
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto
+```
+
+The evaluator and inference worker select the model architecture from the checkpoint format and retain compatibility with format versions 2 and 3. Runtime retrieval remains diagnostic and must stay disabled until held-out retrieval improves over the random-bank baseline.
