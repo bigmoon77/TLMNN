@@ -224,8 +224,14 @@ def main() -> int:
         normalized_bank = torch.nn.functional.normalize(bank_tensor, p=2, dim=1, eps=1.0e-8)
         similarities = (query_vectors @ normalized_bank.transpose(0, 1)).cpu().numpy()
 
+    reward_transform_scale = (
+        float(query_checkpoint["reward_transform_scale"])
+        if int(query_checkpoint.get("format_version", 0)) >= 3 else None
+    )
     reward_metrics = compute_reward_prediction_metrics(
-        query_reward_predictions, rewards[validation_indices]
+        query_reward_predictions,
+        rewards[validation_indices],
+        reward_transform_scale=reward_transform_scale,
     )
     metrics, neighbors, similarities = compute_holdout_retrieval_metrics(
         similarities,
@@ -246,7 +252,8 @@ def main() -> int:
     print(
         f"[ObservationQueryEval] train_samples={training_indices.size} "
         f"validation_samples={validation_indices.size} "
-        f"query_source=current_observation_only device={device}"
+        f"query_source=current_observation_only device={device} "
+        f"reward_transform_scale={reward_transform_scale if reward_transform_scale is not None else 'legacy_tanh'}"
     )
     print(
         "[ObservationQueryEval] reward_distribution "
