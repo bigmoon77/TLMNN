@@ -11,8 +11,10 @@ from episodic_memory import (
     build_episode_descriptors,
     denormalize_descriptors,
     fit_descriptor_normalizer,
+    fit_reward_transform_scale,
     normalize_descriptors,
     semantic_contrastive_loss,
+    transform_reward_targets,
     vicreg_regularization_loss,
 )
 
@@ -50,6 +52,25 @@ class EpisodicMemoryTests(unittest.TestCase):
         np.testing.assert_allclose(restored, descriptors, atol=1.0e-6)
         self.assertTrue(np.isfinite(normalized).all())
         self.assertGreaterEqual(float(np.min(std)), 0.05)
+
+    def test_reward_transform_preserves_order_and_separates_large_rewards(self):
+        rewards = np.asarray([0.01, 1.0, 12.0, 14.0, 126.0], dtype=np.float32)
+        scale = fit_reward_transform_scale(rewards)
+        transformed = transform_reward_targets(rewards, scale)
+        self.assertTrue(np.all(np.diff(transformed) > 0.0))
+        self.assertGreater(float(transformed[2] - transformed[0]), 0.5)
+        self.assertLess(float(transformed[-1]), 1.0)
+        self.assertTrue(np.isfinite(transformed).all())
+
+    def test_reward_transform_scale_is_fit_from_reward_magnitudes(self):
+        scale = fit_reward_transform_scale(np.asarray([-20.0, 0.0, 1.0, 12.0]))
+        self.assertGreaterEqual(scale, 1.0)
+        transformed = transform_reward_targets(
+            np.asarray([-20.0, 0.0, 1.0, 12.0]), scale
+        )
+        self.assertLess(float(transformed[0]), 0.0)
+        self.assertAlmostEqual(float(transformed[1]), 0.0, places=7)
+        self.assertGreater(float(transformed[-1]), 0.0)
 
     def test_vicreg_regularization_penalizes_collapsed_latent_dimensions(self):
         latent = torch.zeros(8, 4, requires_grad=True)
