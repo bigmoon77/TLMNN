@@ -23,14 +23,23 @@ public record CombatActionSequence(List<ActionStep> steps) {
             throw new IllegalArgumentException("An action sequence must contain at least one step");
         }
         if (steps.size() > MAX_STEPS) {
-            throw new IllegalArgumentException("An action sequence cannot exceed " + MAX_STEPS + " steps");
+            throw new IllegalArgumentException("An action sequence cannot exceed " + MAX_STEPS + " tokens");
+        }
+        if (steps.get(steps.size() - 1).actionType() != ActionType.END_SEQUENCE) {
+            throw new IllegalArgumentException("An action sequence must end with END_SEQUENCE");
+        }
+        for (int index = 0; index < steps.size() - 1; index++) {
+            if (steps.get(index).actionType() == ActionType.END_SEQUENCE) {
+                throw new IllegalArgumentException("END_SEQUENCE must be the final token");
+            }
         }
     }
 
     public enum ActionType {
         MOVE_TO_CELL(0),
         ATTACK_TARGET(1),
-        WAIT(2);
+        WAIT(2),
+        END_SEQUENCE(3);
 
         private final int id;
 
@@ -92,6 +101,11 @@ public record CombatActionSequence(List<ActionStep> steps) {
                         throw new IllegalArgumentException("Invalid WAIT arguments");
                     }
                 }
+                case END_SEQUENCE -> {
+                    if (gridX != 0 || gridZ != 0 || targetIndex != -1 || durationTicks != 0) {
+                        throw new IllegalArgumentException("Invalid END_SEQUENCE arguments");
+                    }
+                }
             }
         }
 
@@ -105,6 +119,10 @@ public record CombatActionSequence(List<ActionStep> steps) {
 
         public static ActionStep waitTicks(int durationTicks) {
             return new ActionStep(ActionType.WAIT, 0, 0, -1, durationTicks);
+        }
+
+        public static ActionStep endSequence() {
+            return new ActionStep(ActionType.END_SEQUENCE, 0, 0, -1, 0);
         }
     }
 }
