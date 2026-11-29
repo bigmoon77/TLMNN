@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 RECORD_VERSION = 1
-ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2}
+ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3}
 MAX_STEPS = 32
 GRID_RADIUS = 8
 MAX_ENTITY_TARGETS = 32
@@ -162,10 +162,18 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         elif action_id == ACTION_TYPES["ATTACK_TARGET"]:
             if grid_x != 0 or grid_z != 0 or not (0 <= target_index < MAX_ENTITY_TARGETS) or duration != 0:
                 raise ValueError(f"actions[{index}] has invalid ATTACK_TARGET arguments")
-        else:
+        elif action_id == ACTION_TYPES["WAIT"]:
             if grid_x != 0 or grid_z != 0 or target_index != -1 or not (1 <= duration <= MAX_WAIT_TICKS):
                 raise ValueError(f"actions[{index}] has invalid WAIT arguments")
+        else:
+            if grid_x != 0 or grid_z != 0 or target_index != -1 or duration != 0:
+                raise ValueError(f"actions[{index}] has invalid END_SEQUENCE arguments")
+            if index != len(raw_actions) - 1:
+                raise ValueError("END_SEQUENCE must be the final token")
         actions.append((action_id, grid_x, grid_z, target_index, duration))
+
+    if actions[-1][0] != ACTION_TYPES["END_SEQUENCE"]:
+        raise ValueError("action sequence must end with END_SEQUENCE")
 
     state = validate_observation(record.get("observation"), schema, "observation")
     next_encoded = record.get("nextObservation")
