@@ -63,6 +63,7 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertTrue(response["ok"])
         self.assertEqual(response["schemaVersion"], 2)
         self.assertEqual(response["schemaFingerprint"], "test-schema")
+        self.assertGreaterEqual(response["inferenceTimeMs"], 0.0)
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
 
