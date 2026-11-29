@@ -24,7 +24,9 @@ from unified_combat_policy import (
     MAX_ENTITY_TARGETS,
     UnifiedCombatPolicy,
 )
-from episodic_memory import EpisodicMemoryIndex, ObservationQueryEncoder
+from episodic_memory import (
+    EpisodicMemoryIndex, ObservationQueryEncoder, ObservationQueryTwoHeadEncoder,
+)
 
 
 class InferenceError(ValueError):
@@ -63,7 +65,7 @@ class UnifiedPolicyInference:
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.model.to(self.device)
         self.model.eval()
-        self.episodic_query_encoder: ObservationQueryEncoder | None = None
+        self.episodic_query_encoder: ObservationQueryEncoder | ObservationQueryTwoHeadEncoder | None = None
         self.episodic_query_mean: np.ndarray | None = None
         self.episodic_query_std: np.ndarray | None = None
         self.episodic_memory: EpisodicMemoryIndex | None = None
@@ -110,7 +112,12 @@ class UnifiedPolicyInference:
             raise InferenceError("episodic memory bank does not match query encoder training split")
         if vectors.shape != (training_indices.size, int(query_checkpoint["latent_size"])):
             raise InferenceError("episodic memory bank dimensions do not match query encoder")
-        query_encoder = ObservationQueryEncoder(
+        query_encoder_class = (
+            ObservationQueryTwoHeadEncoder
+            if int(query_checkpoint.get("format_version", 0)) >= 4
+            else ObservationQueryEncoder
+        )
+        query_encoder = query_encoder_class(
             observation_size=observation_size,
             latent_size=int(query_checkpoint["latent_size"]),
         ).to(self.device)
