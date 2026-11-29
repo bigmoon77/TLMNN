@@ -439,6 +439,7 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
         max_steps: int = MAX_STEPS - 1,
+        stochastic: bool = False,
     ) -> list[dict[str, int | str]]:
         self.eval()
         if states.ndim != 2 or states.shape[0] != 1:
@@ -534,7 +535,10 @@ class UnifiedCombatPolicy(nn.Module):
                 action_logits[:, ATTACK_TARGET] = -torch.inf
             if not torch.any(allowed_move_cells):
                 action_logits[:, MOVE_TO_CELL] = -torch.inf
-            action_id = int(action_logits.argmax(dim=-1).item())
+            action_id = int(
+                torch.multinomial(torch.softmax(action_logits, dim=-1), 1).item()
+                if stochastic else action_logits.argmax(dim=-1).item()
+            )
             if action_id == END_SEQUENCE:
                 generated.append({
                     "actionType": "END_SEQUENCE",
@@ -549,7 +553,10 @@ class UnifiedCombatPolicy(nn.Module):
                     ~allowed_move_cells,
                     -torch.inf,
                 )
-                cell_index = int(move_logits.argmax(dim=-1).item())
+                cell_index = int(
+                    torch.multinomial(torch.softmax(move_logits, dim=-1), 1).item()
+                    if stochastic else move_logits.argmax(dim=-1).item()
+                )
                 grid_x = cell_index % GRID_WIDTH - GRID_RADIUS
                 grid_z = cell_index // GRID_WIDTH - GRID_RADIUS
                 generated.append({
@@ -564,7 +571,10 @@ class UnifiedCombatPolicy(nn.Module):
                     ~valid_targets,
                     -torch.inf,
                 )
-                target_index = int(target_logits.argmax(dim=-1).item())
+                target_index = int(
+                    torch.multinomial(torch.softmax(target_logits, dim=-1), 1).item()
+                    if stochastic else target_logits.argmax(dim=-1).item()
+                )
                 generated.append({
                     "actionType": "ATTACK_TARGET",
                     "gridX": 0,
@@ -573,7 +583,12 @@ class UnifiedCombatPolicy(nn.Module):
                     "durationTicks": 0,
                 })
             else:
-                duration = int(self.wait_head(last).argmax(dim=-1).item()) + 1
+                wait_logits = self.wait_head(last)
+                duration_index = int(
+                    torch.multinomial(torch.softmax(wait_logits, dim=-1), 1).item()
+                    if stochastic else wait_logits.argmax(dim=-1).item()
+                )
+                duration = duration_index + 1
                 generated.append({
                     "actionType": "WAIT",
                     "gridX": 0,
