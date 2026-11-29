@@ -249,6 +249,6 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The environment encoder creates tokens for maid state, 32 entity slots, 289 terrain cells, and inventory slots. Entity types and item identifiers use learned categorical embeddings.
 - One Transformer encoder fuses the environment tokens. One autoregressive Transformer decoder generates the mixed action sequence.
 - Action-type, x/z waypoint, attack-target, and wait-duration projections are heads over the same decoder representation. They are not separate networks or independent policies.
-- The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. END_SEQUENCE is supervised as the stop token.
+- The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. MOVE_TO_CELL uses one 289-class terrain-cell head, avoiding inconsistent independently predicted x/z coordinates. Inference masks non-standable cells, non-adjacent waypoints, missing/allied/dead attack targets, and END_SEQUENCE is supervised as the stop token.
 - Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
 - The checkpoint stores the numeric schema fingerprint and categorical vocabularies. Any Java inference bridge must validate these before accepting a model.
