@@ -118,9 +118,9 @@ The first explicit action space and recorder are now implemented:
 
 | ID | Action | Behavior |
 |---:|---|---|
-| 0 | `HOLD` | Stop the maid's current navigation path |
-| 1 | `APPROACH_TARGET` | Set TLM's `WALK_TARGET` brain memory toward the selected valid combat target |
-| 2 | `RETREAT_FROM_TARGET` | Choose a nearby standable terrain cell away from the target and set it as TLM's `WALK_TARGET` |
+| 0 | `HOLD` | Clear the current walk and attack targets, then stop navigation |
+| 1 | `APPROACH_TARGET` | Clear any previous attack target and set TLM's `WALK_TARGET` brain memory toward the selected valid combat target |
+| 2 | `RETREAT_FROM_TARGET` | Clear any previous attack target, choose a nearby standable terrain cell away from the target, and set it as TLM's `WALK_TARGET` |
 | 3 | `ATTACK_TARGET` | Set TLM's `ATTACK_TARGET` and `WALK_TARGET` brain memories; TLM's attack task performs the actual weapon behavior |
 
 - IDs are explicit and must remain stable once experience data is persisted.
