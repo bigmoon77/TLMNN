@@ -8,6 +8,7 @@ from evaluate_episodic_memory import (
     compute_latent_statistics,
     compute_random_neighbor_baseline,
     compute_reconstruction_metrics,
+    compute_reward_prediction_metrics,
     top_k_indices,
 )
 
@@ -52,6 +53,14 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         self.assertEqual(first["random_neighbor_reward_mean"], 0.0)
         self.assertEqual(first["random_neighbor_positive_reward_rate"], 0.5)
         self.assertEqual(first["random_neighbor_action_histogram_cosine_mean"], 0.0)
+
+    def test_reward_prediction_metrics_compute_correlation_without_blas(self):
+        rewards = np.asarray([-1.0, 0.0, 1.0], dtype=np.float32)
+        predictions = np.tanh(rewards)
+        metrics = compute_reward_prediction_metrics(predictions, rewards)
+        self.assertLess(metrics["reward_prediction_mae"], 1.0e-6)
+        self.assertAlmostEqual(metrics["reward_prediction_correlation"], 1.0, places=5)
+        self.assertGreater(metrics["reward_mean_baseline_mae"], 0.0)
 
     def test_action_histograms_are_l2_normalized(self):
         dataset = {
