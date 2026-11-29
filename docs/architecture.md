@@ -98,7 +98,6 @@ Damage and defeat verification still requires DEBUG logging:
 - `DamageDealt`: a maid was the direct entity source of positive damage.
 - `DamageReceived`: a maid received positive damage; the source may be another entity or the environment.
 - `Defeat`: a maid was the direct entity source of a living entity's death.
-- `Death`: a maid died; the source may be another entity or the environment.
 
 A death event is attributed to the direct entity source only. Indirect kills (for example, damage-over-time or projectiles whose owner is not the direct source) may require additional attribution logic later.
 
