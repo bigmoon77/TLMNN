@@ -17,7 +17,10 @@ import net.minecraft.world.level.storage.LevelResource;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -33,7 +36,7 @@ import java.util.stream.Stream;
 public final class CombatSequenceExperienceStorage {
     private static final String DIRECTORY_NAME = "maidmind";
     private static final String FILE_NAME = "combat_action_sequences.jsonl";
-    private static final int RECORD_VERSION = 1;
+    private static final int RECORD_VERSION = 2;
 
     private static final Gson GSON = new GsonBuilder()
             .registerTypeAdapter(ResourceLocation.class, new ResourceLocationAdapter())
@@ -158,7 +161,7 @@ public final class CombatSequenceExperienceStorage {
             int schemaVersion,
             int categoricalSchemaVersion,
             String schemaFingerprint,
-            double[] values,
+            String values,
             java.util.List<String> entityTypeIds,
             java.util.List<String> terrainGroundBlockIds,
             java.util.List<String> terrainFeetBlockIds,
@@ -172,7 +175,7 @@ public final class CombatSequenceExperienceStorage {
                     observation.schemaVersion(),
                     observation.categoricalSchemaVersion(),
                     observation.schemaFingerprint(),
-                    observation.values(),
+                    encodeFloat32(observation.values()),
                     observation.entityTypeIds(),
                     observation.terrainGroundBlockIds(),
                     observation.terrainFeetBlockIds(),
@@ -182,6 +185,15 @@ public final class CombatSequenceExperienceStorage {
                     observation.inventoryCounts()
             );
         }
+    }
+
+    private static String encodeFloat32(double[] values) {
+        ByteBuffer buffer = ByteBuffer.allocate(values.length * Float.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        for (double value : values) {
+            buffer.putFloat((float) value);
+        }
+        return Base64.getEncoder().encodeToString(buffer.array());
     }
 
     private static final class ResourceLocationAdapter
