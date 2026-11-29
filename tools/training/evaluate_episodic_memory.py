@@ -8,7 +8,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from episodic_memory import EpisodicMemoryAutoencoder, build_episode_descriptors
+from episodic_memory import (
+    EpisodicMemoryAutoencoder,
+    build_episode_descriptors,
+    denormalize_descriptors,
+    normalize_descriptors,
+)
 
 
 def scalar_string(value: np.ndarray) -> str:
@@ -179,17 +184,35 @@ def main() -> int:
         latent_size=int(checkpoint["latent_size"]),
     ).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
+    normalization_mean = checkpoint.get("normalization_mean")
+    normalization_std = checkpoint.get("normalization_std")
+    if normalization_mean is None or normalization_std is None:
+        normalized_descriptors = descriptors
+        print("[EpisodicMemoryEval] normalization=legacy_identity")
+    else:
+        normalized_descriptors = normalize_descriptors(
+            descriptors,
+            np.asarray(normalization_mean, dtype=np.float32),
+            np.asarray(normalization_std, dtype=np.float32),
+        )
+        print("[EpisodicMemoryEval] normalization=checkpoint_feature_standardization")
     model.eval()
     with torch.inference_mode():
         encoded_parts = []
         reconstruction_parts = []
         for start in range(0, sample_count, 256):
-            batch = torch.from_numpy(descriptors[start:start + 256]).to(device)
+            batch = torch.from_numpy(normalized_descriptors[start:start + 256]).to(device)
             reconstruction, latent = model(batch)
             encoded_parts.append(latent.cpu().numpy())
             reconstruction_parts.append(reconstruction.cpu().numpy())
     reencoded = np.concatenate(encoded_parts, axis=0).astype(np.float32)
     reconstructions = np.concatenate(reconstruction_parts, axis=0).astype(np.float32)
+    if normalization_mean is not None and normalization_std is not None:
+        reconstructions = denormalize_descriptors(
+            reconstructions,
+            np.asarray(normalization_mean, dtype=np.float32),
+            np.asarray(normalization_std, dtype=np.float32),
+        )
 
     stored_norms = np.linalg.norm(vectors, axis=1)
     encoded_norms = np.linalg.norm(reencoded, axis=1)
