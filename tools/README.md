@@ -227,7 +227,7 @@ Evaluate held-out queries against the training-only memory bank:
 py tools/training/evaluate_episodic_memory_holdout.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_semantic_holdout.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic_holdout.npz" --top-k 5 --query-index 0 --device auto
 ```
 
-The evaluator reports held-out reward prediction and reconstruction errors, nearest-training-neighbor reward/action similarity, and a deterministic random-bank baseline. The split is chronological per maid, not a random row split, reducing leakage from nearby episodes. The offline validation query still uses the full held-out episode descriptor (including next state, actions, and reward); live Minecraft integration requires a separate current-observation-only query encoder.
+The evaluator reports held-out reward prediction and reconstruction errors, nearest-training-neighbor reward/action similarity, and a deterministic random-bank baseline. The split is chronological per maid, not a random row split, reducing leakage from nearby episodes. The offline validation query still uses the full held-out episode descriptor (including next state, actions, and reward). The separate current-observation-only query encoder and optional Minecraft worker integration are documented below.
 
 
 ### Train a live-observation episodic query encoder
