@@ -227,6 +227,8 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 - The unified model generates the complete mixed action sequence from that observation.
 - The executor validates every waypoint and target against the current world before applying it. Validation may reject unsafe or stale commands, but it must not choose a replacement route or make a new combat decision.
 - The executor follows the model's ordered waypoints. Minecraft navigation/pathfinding must not be used to choose a route on behalf of the model. Native movement and collision handling may still physically execute each waypoint.
+- While a sequence is active, the executor temporarily raises the maid's TLM non-home follow radius so `MaidFollowOwnerTask` cannot trigger its automatic owner-follow teleport during model-directed movement. The original restriction center/radius is restored on completion, cancellation, unload, and runtime clear. Home-mode maids are left unchanged because the owner-follow task is inactive for them.
+- If a model waypoint exceeds the movement timeout, the executor attempts TLM's `teleportToOwner` as an emergency recovery, then cancels the sequence and discards its reward. This is an explicit safety fallback; it is not part of the model's learned action sequence.
 - When the environment changes enough to invalidate the remaining sequence, capture a new observation and ask the same unified model to regenerate the sequence.
 - Existing CombatAction / InitialCombatPolicy single-action code is legacy instrumentation and a temporary test baseline. It is not the target NN policy and must not be connected as a second movement or combat policy.
 
