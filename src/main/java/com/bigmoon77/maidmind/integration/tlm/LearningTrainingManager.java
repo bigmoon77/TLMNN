@@ -14,7 +14,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 
 /**
  * Runs dataset conversion and reward-driven training outside the server thread.
@@ -255,15 +254,7 @@ public final class LearningTrainingManager {
     }
 
     private long countExperiences() {
-        if (experiencePath == null || !Files.isRegularFile(experiencePath)) {
-            return 0L;
-        }
-        try (Stream<String> lines = Files.lines(experiencePath, StandardCharsets.UTF_8)) {
-            return lines.filter(line -> !line.isBlank()).count();
-        } catch (IOException exception) {
-            MaidMind.LOGGER.warn("[Learning] Could not count sequence experiences", exception);
-            return 0L;
-        }
+        return CombatSequenceExperienceStorage.getRecordCount();
     }
 
     public String getStatus() {
