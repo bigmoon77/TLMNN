@@ -99,6 +99,7 @@ public final class CombatExperienceRecorder {
         );
 
         CombatExperienceBuffer.INSTANCE.add(experience);
+        CombatExperienceStorage.append(experience);
         pendingSteps.remove(maidUuid);
 
         MaidMind.LOGGER.info(
