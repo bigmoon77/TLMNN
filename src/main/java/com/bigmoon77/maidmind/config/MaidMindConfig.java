@@ -31,6 +31,13 @@ public final class MaidMindConfig {
                     )
                     .define("enable_unified_combat_policy", false);
 
+    public static final ForgeConfigSpec.IntValue UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS =
+            BUILDER.comment(
+                            "Ticks between inference requests per eligible maid; 5 ticks equals 4 Hz.",
+                            "Lower values increase responsiveness and CPU/GPU load."
+                    )
+                    .defineInRange("unified_policy_inference_interval_ticks", 5, 1, 20);
+
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_PYTHON =
             BUILDER.comment("Python executable used by the unified policy worker.")
                     .define("unified_policy_python", "python");
