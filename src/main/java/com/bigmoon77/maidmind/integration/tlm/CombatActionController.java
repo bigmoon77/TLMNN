@@ -45,9 +45,11 @@ public final class CombatActionController {
             throw new IllegalArgumentException("action must not be null");
         }
 
-        CombatObservation observation = CombatObservation.capture(maid);
-        LivingEntity target = null;
+        if (action != CombatAction.HOLD && !maid.canBrainMoving()) {
+            return CombatActionResult.MAID_CANNOT_MOVE;
+        }
 
+        LivingEntity target = null;
         if (action != CombatAction.HOLD) {
             if (!(maid.getTask() instanceof IAttackTask attackTask)) {
                 return CombatActionResult.ACTION_NOT_SUPPORTED_BY_TASK;
@@ -65,10 +67,7 @@ public final class CombatActionController {
             }
         }
 
-        if (action != CombatAction.HOLD && !maid.canBrainMoving()) {
-            return CombatActionResult.MAID_CANNOT_MOVE;
-        }
-
+        CombatObservation observation = CombatObservation.capture(maid);
         CombatActionResult result = apply(maid, action, target, observation);
         if (result != CombatActionResult.ACCEPTED) {
             return result;
@@ -136,7 +135,7 @@ public final class CombatActionController {
                 .filter(TerrainObservation.Cell::standable)
                 .filter(cell -> cell.heightDelta() >= -1 && cell.heightDelta() <= 1)
                 .filter(cell -> cell.offsetX() * directionX + cell.offsetZ() * directionZ > 0.0)
-                .max(Comparator.comparingDouble(cell -> {
+                .max(Comparator.comparingDouble((TerrainObservation.Cell cell) -> {
                     double awayScore = cell.offsetX() * directionX + cell.offsetZ() * directionZ;
                     double lateralScore = Math.abs(
                             cell.offsetX() * directionZ - cell.offsetZ() * directionX
