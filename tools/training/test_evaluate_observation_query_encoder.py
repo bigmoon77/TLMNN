@@ -6,6 +6,7 @@ import numpy as np
 from evaluate_observation_query_encoder import (
     compute_high_reward_retrieval_metrics,
     compute_reward_distribution,
+    compute_reward_reranking_sweep,
     compute_state_reward_relationship,
 )
 
@@ -30,6 +31,28 @@ class ObservationQueryEvaluationTests(unittest.TestCase):
         self.assertEqual(metrics["high_reward_query_count"], 1)
         self.assertEqual(metrics["high_reward_query_precision_at_k"], 0.0)
         self.assertEqual(metrics["ordinary_query_precision_at_k"], 0.5)
+
+    def test_reward_reranking_sweep_reports_tradeoff(self):
+        similarities = np.asarray([
+            [0.99, 0.98, 0.97, 0.96, 0.95, 0.94],
+            [0.94, 0.95, 0.96, 0.97, 0.98, 0.99],
+        ], dtype=np.float32)
+        rewards = np.asarray([0.0, 1.0, 2.0, 3.0, 4.0, 20.0])
+        query_actions = np.asarray([[1.0, 0.0], [0.0, 1.0]])
+        bank_actions = np.asarray([
+            [1.0, 0.0], [1.0, 0.0], [0.0, 1.0],
+            [0.0, 1.0], [0.0, 1.0], [0.0, 1.0],
+        ])
+        results = compute_reward_reranking_sweep(
+            similarities, rewards, query_actions, bank_actions,
+            top_k=2, candidate_sizes=(3,), reward_weights=(0.0, 1.0),
+        )
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["candidate_size"], 3)
+        self.assertEqual(results[0]["reward_weight"], 0.0)
+        self.assertTrue(np.isfinite([
+            value for result in results for value in result.values()
+        ]).all())
 
     def test_state_reward_relationship_is_finite_and_deterministic(self):
         states = np.asarray([
