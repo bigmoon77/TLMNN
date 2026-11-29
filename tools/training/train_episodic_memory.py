@@ -65,7 +65,7 @@ def main() -> int:
         maid_uuids = dataset["maid_uuids"].astype(str)
         game_times = dataset["game_times"].astype(np.int64)
         rewards = dataset["rewards"].astype(np.float32)
-        fingerprint = str(dataset["schema_fingerprint"])
+        fingerprint = str(np.asarray(dataset["schema_fingerprint"]).item())
     if descriptors.shape[0] < 3:
         parser.error("at least three experiences are required for train/validation splitting")
 
@@ -100,7 +100,8 @@ def main() -> int:
     started = time.perf_counter()
     print(
         f"[EpisodicMemory] start samples={len(descriptors)} train={len(training_indices)} "
-        f"validation={len(validation_indices)} split=per_maid_chronological "
+        f"validation={len(validation_indices)} validation_fraction={args.validation_fraction:.3f} "
+        f"split=per_maid_chronological "
         f"descriptor_size={descriptors.shape[1]} latent_size={args.latent_size} "
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
