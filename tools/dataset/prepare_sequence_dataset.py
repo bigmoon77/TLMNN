@@ -58,7 +58,8 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         raise ValueError(f"{name} schemaFingerprint mismatch")
     if encoded.get("categoricalSchemaVersion") != CATEGORICAL_SCHEMA_VERSION:
         raise ValueError(f"{name} categoricalSchemaVersion mismatch")
-    if encoded.get("featureNames") != schema["featureNames"]:
+    feature_names = encoded.get("featureNames")
+    if feature_names is not None and feature_names != schema["featureNames"]:
         raise ValueError(f"{name} feature order does not match schema")
 
     values = encoded.get("values")
