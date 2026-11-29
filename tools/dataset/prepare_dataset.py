@@ -34,11 +34,19 @@ def load_schema(path: Path) -> dict[str, Any]:
     missing = [key for key in required if key not in schema]
     if missing:
         raise DatasetError(f"Feature schema is missing fields: {', '.join(missing)}")
-    if isinstance(schema["schemaVersion"], bool) or not isinstance(schema["schemaVersion"], int) or schema["schemaVersion"] < 1:
+    if (
+        isinstance(schema["schemaVersion"], bool)
+        or not isinstance(schema["schemaVersion"], int)
+        or schema["schemaVersion"] < 1
+    ):
         raise DatasetError("Feature schema version must be a positive integer")
     if not isinstance(schema["fingerprint"], str) or not schema["fingerprint"]:
         raise DatasetError("Feature schema fingerprint must be a non-empty string")
-    if isinstance(schema["inputSize"], bool) or not isinstance(schema["inputSize"], int) or schema["inputSize"] < 1:
+    if (
+        isinstance(schema["inputSize"], bool)
+        or not isinstance(schema["inputSize"], int)
+        or schema["inputSize"] < 1
+    ):
         raise DatasetError("Feature schema inputSize must be a positive integer")
     if not isinstance(schema["featureNames"], list):
         raise DatasetError("Feature schema featureNames must be an array")
@@ -49,7 +57,9 @@ def load_schema(path: Path) -> dict[str, Any]:
     return schema
 
 
-def validate_vector(encoded: Any, schema: dict[str, Any], field_name: str, required: bool) -> list[float] | None:
+def validate_vector(
+    encoded: Any, schema: dict[str, Any], field_name: str, required: bool
+) -> list[float] | None:
     if encoded is None:
         if required:
             raise ValueError(f"{field_name} is missing")
@@ -93,7 +103,11 @@ def parse_record(record: Any, schema: dict[str, Any]) -> tuple | str:
     if not isinstance(experience, dict):
         raise ValueError("experience object is missing")
     action_id = experience.get("actionId")
-    if isinstance(action_id, bool) or not isinstance(action_id, int) or action_id not in ACTION_NAMES:
+    if (
+        isinstance(action_id, bool)
+        or not isinstance(action_id, int)
+        or action_id not in ACTION_NAMES
+    ):
         raise ValueError(f"unknown actionId: {action_id}")
     reward = experience.get("reward")
     if isinstance(reward, bool) or not isinstance(reward, (int, float)):
@@ -112,7 +126,9 @@ def parse_record(record: Any, schema: dict[str, Any]) -> tuple | str:
         raise ValueError("gameTime must be an integer")
 
     state = validate_vector(record.get("observation"), schema, "observation", True)
-    next_state = validate_vector(record.get("nextObservation"), schema, "nextObservation", not terminal)
+    next_state = validate_vector(
+        record.get("nextObservation"), schema, "nextObservation", not terminal
+    )
     if terminal and next_state is not None:
         raise ValueError("terminal record must not contain nextObservation")
     if next_state is None:
