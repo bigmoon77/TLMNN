@@ -16,6 +16,11 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(17)
 }
 
+// Compile Java sources with a stable encoding regardless of the host OS locale.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 minecraft {
     mappings channel: mapping_channel, version: mapping_version
 
