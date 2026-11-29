@@ -165,7 +165,9 @@ def semantic_contrastive_loss(
     diagonal = torch.eye(latent.shape[0], dtype=torch.bool, device=latent.device)
     target_similarity = target_similarity.masked_fill(diagonal, -torch.inf)
     target_probabilities = F.softmax(target_similarity / target_temperature, dim=1)
-    latent_logits = latent_logits.masked_fill(diagonal, -torch.inf)
+    # Keep masked logits finite: zero target probability multiplied by -inf log-probability
+    # would produce NaN in the element-wise cross-entropy.
+    latent_logits = latent_logits.masked_fill(diagonal, -1.0e9)
     return -(target_probabilities * F.log_softmax(latent_logits, dim=1)).sum(dim=1).mean()
 
 
