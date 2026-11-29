@@ -35,6 +35,8 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
     private final String pythonExecutable;
     private final Path workerScript;
     private final Path checkpoint;
+    private final Path episodicQueryCheckpoint;
+    private final Path episodicMemory;
     private final String device;
     private final LinkedBlockingQueue<Request> requests = new LinkedBlockingQueue<>();
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -48,7 +50,9 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             String pythonExecutable,
             Path workerScript,
             Path checkpoint,
-            String device
+            String device,
+            Path episodicQueryCheckpoint,
+            Path episodicMemory
     ) {
         this.pythonExecutable = requireText(pythonExecutable, "pythonExecutable");
         this.workerScript = Objects.requireNonNull(workerScript, "workerScript")
@@ -56,6 +60,15 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         this.checkpoint = Objects.requireNonNull(checkpoint, "checkpoint")
                 .toAbsolutePath().normalize();
         this.device = requireText(device, "device");
+        if ((episodicQueryCheckpoint == null) != (episodicMemory == null)) {
+            throw new IllegalArgumentException(
+                    "episodic query checkpoint and memory bank must be configured together"
+            );
+        }
+        this.episodicQueryCheckpoint = episodicQueryCheckpoint == null
+                ? null : episodicQueryCheckpoint.toAbsolutePath().normalize();
+        this.episodicMemory = episodicMemory == null
+                ? null : episodicMemory.toAbsolutePath().normalize();
         if (!device.equals("auto") && !device.equals("cpu") && !device.equals("cuda")) {
             throw new IllegalArgumentException("device must be auto, cpu, or cuda");
         }
@@ -113,6 +126,12 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                     "--device",
                     device
             );
+            if (episodicQueryCheckpoint != null && episodicMemory != null) {
+                processBuilder.command().add("--episodic-query-checkpoint");
+                processBuilder.command().add(episodicQueryCheckpoint.toString());
+                processBuilder.command().add("--episodic-memory");
+                processBuilder.command().add(episodicMemory.toString());
+            }
             process = processBuilder.start();
             Process runningProcess = process;
             Thread errorThread = new Thread(
@@ -141,7 +160,11 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                 ready.complete(new WorkerStatus(
                         readyObject.get("schemaVersion").getAsInt(),
                         readyObject.get("schemaFingerprint").getAsString(),
-                        readyObject.get("device").getAsString()
+                        readyObject.get("device").getAsString(),
+                readyObject.has("episodicMemoryEnabled")
+                        && readyObject.get("episodicMemoryEnabled").getAsBoolean(),
+                readyObject.has("episodicMemoryEntries")
+                        ? readyObject.get("episodicMemoryEntries").getAsInt() : 0
                 ));
 
                 while (!closed.get()) {
@@ -266,7 +289,30 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         action.get("durationTicks").getAsInt()
                 ));
             }
-            return new InferenceResult(new CombatActionSequence(steps), inferenceTimeMs);
+            List<RetrievedMemory> memories = new ArrayList<>();
+            JsonElement memoriesElement = response.get("memories");
+            if (memoriesElement != null && memoriesElement.isJsonArray()) {
+                for (JsonElement memoryElement : memoriesElement.getAsJsonArray()) {
+                    JsonObject memory = memoryElement.getAsJsonObject();
+                    double similarity = memory.get("similarity").getAsDouble();
+                    double reward = memory.get("reward").getAsDouble();
+                    if (!Double.isFinite(similarity) || !Double.isFinite(reward)) {
+                        throw new IOException("Inference worker returned invalid episodic memory values");
+                    }
+                    memories.add(new RetrievedMemory(
+                            memory.get("index").getAsInt(),
+                            similarity,
+                            memory.get("maidUuid").getAsString(),
+                            memory.get("gameTime").getAsLong(),
+                            reward
+                    ));
+                }
+            }
+            return new InferenceResult(
+                    new CombatActionSequence(steps),
+                    inferenceTimeMs,
+                    List.copyOf(memories)
+            );
         } catch (RuntimeException exception) {
             throw new IOException("Inference worker returned an invalid action sequence", exception);
         }
@@ -311,10 +357,29 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         }
     }
 
-    public record WorkerStatus(int schemaVersion, String schemaFingerprint, String device) {
+    public record WorkerStatus(
+            int schemaVersion,
+            String schemaFingerprint,
+            String device,
+            boolean episodicMemoryEnabled,
+            int episodicMemoryEntries
+    ) {
     }
 
-    public record InferenceResult(CombatActionSequence sequence, double inferenceTimeMs) {
+    public record RetrievedMemory(
+            int index,
+            double similarity,
+            String maidUuid,
+            long gameTime,
+            double reward
+    ) {
+    }
+
+    public record InferenceResult(
+            CombatActionSequence sequence,
+            double inferenceTimeMs,
+            List<RetrievedMemory> memories
+    ) {
     }
 
     private record Request(
