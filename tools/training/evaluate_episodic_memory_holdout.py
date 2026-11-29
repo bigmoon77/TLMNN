@@ -165,7 +165,10 @@ def main() -> int:
         descriptor_size=int(checkpoint["descriptor_size"]),
         latent_size=int(checkpoint["latent_size"]),
     ).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+    checkpoint_state = checkpoint["model_state_dict"]
+    if not any(name.startswith("reward_predictor.") for name in checkpoint_state):
+        parser.error("holdout evaluation requires a reward-aware episodic-memory checkpoint")
+    model.load_state_dict(checkpoint_state, strict=True)
     model.eval()
 
     def encode_indices(indices: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
