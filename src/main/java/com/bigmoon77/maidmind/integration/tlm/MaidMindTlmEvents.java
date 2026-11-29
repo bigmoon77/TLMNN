@@ -35,6 +35,7 @@ public final class MaidMindTlmEvents {
                 maid.getRemovalReason()
         );
 
+        CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
     }
 
@@ -94,6 +95,7 @@ public final class MaidMindTlmEvents {
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
+            CombatExperienceRecorder.INSTANCE.onMaidDeath(maid.getUUID());
             MaidMind.LOGGER.info(
                     "[CombatReward] Death: maid={} source={} sourceType={}",
                     maid.getUUID(),
@@ -107,6 +109,7 @@ public final class MaidMindTlmEvents {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             MaidObservationManager.INSTANCE.tick();
+            CombatExperienceRecorder.INSTANCE.tick();
         }
     }
 }
