@@ -346,3 +346,11 @@ py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmi
 ```
 
 The default latent width is 64; use `--latent-size` to experiment. This is an experimental memory encoder, not a replacement for the unified combat policy. Compare reconstruction loss and retrieval usefulness before connecting retrieved memory to policy inputs.
+
+
+### Episodic-memory retrieval evaluation
+
+- `EpisodicMemoryIndex.query` supports excluding one or more bank indices, allowing leave-one-out retrieval without returning the query episode itself.
+- `tools/training/evaluate_episodic_memory.py` validates the dataset, autoencoder checkpoint, and latent-bank fingerprints and metadata ordering before evaluation. It re-encodes the dataset and checks that the saved latent bank matches the checkpoint.
+- Evaluation uses leave-one-out cosine retrieval and reports nearest-neighbor similarity, retrieved reward statistics versus the dataset baseline, and action-type histogram cosine similarity. An optional query index prints its retrieved episodes with maid UUID, game time, reward, and similarity.
+- This evaluation compares complete past episodes. Its descriptor includes next observation, selected actions, and reward, so it is an offline diagnostic and is not yet a valid live-state query interface. Live retrieval needs a separate query encoder that only consumes information available before the maid chooses an action.
