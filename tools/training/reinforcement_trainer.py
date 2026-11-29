@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Reward-driven REINFORCE updates for the unified combat sequence policy.
+
+The complete movement/attack sequence is treated as one policy decision. This
+trainer intentionally uses the reward attached to each completed sequence;
+it does not split movement and combat into independent policies.
+"""
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import Tensor
+from torch.nn import functional as F
+
+from unified_combat_policy import (
+    ATTACK_TARGET,
+    END_SEQUENCE,
+    MOVE_TO_CELL,
+    WAIT,
+    UnifiedCombatPolicy,
+)
+
+
+def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
+    with np.load(path, allow_pickle=False) as data:
+        schema_version = int(data["schema_version"])
+        categorical_schema_version = int(data["categorical_schema_version"])
+        fingerprint = str(data["schema_fingerprint"])
+        if schema_version != int(checkpoint["schema_version"]):
+            raise ValueError("dataset schema version does not match checkpoint")
+        if categorical_schema_version != int(checkpoint["categorical_schema_version"]):
+            raise ValueError("dataset categorical schema version does not match checkpoint")
+        if fingerprint != str(checkpoint["schema_fingerprint"]):
+            raise ValueError("dataset schema fingerprint does not match checkpoint")
+
+        for key in ("entity_type_vocabulary", "terrain_block_vocabulary", "equipment_vocabulary"):
+            if data[key].astype(str).tolist() != checkpoint[key]:
+                raise ValueError(f"dataset {key} does not match checkpoint")
+
+        arrays = {
+            "states": data["states"].astype(np.float32),
+            "entity_type_indices": data["entity_type_indices"].astype(np.int64),
+            "terrain_block_indices": data["terrain_block_indices"].astype(np.int64),
+            "equipment_item_indices": data["equipment_item_indices"].astype(np.int64),
+            "equipment_counts": data["equipment_counts"].astype(np.float32),
+            "action_types": data["action_types"].astype(np.int64),
+            "move_grid_x": data["move_grid_x"].astype(np.int64),
+            "move_grid_z": data["move_grid_z"].astype(np.int64),
+            "target_indices": data["target_indices"].astype(np.int64),
+            "wait_ticks": data["wait_ticks"].astype(np.int64),
+            "action_mask": data["action_mask"].astype(np.bool_),
+            "rewards": data["rewards"].astype(np.float32),
+        }
+
+    if arrays["states"].shape[0] < 2:
+        raise ValueError("REINFORCE requires at least two completed sequence experiences")
+    if not np.isfinite(arrays["states"]).all() or not np.isfinite(arrays["rewards"]).all():
+        raise ValueError("dataset contains non-finite values")
+    if not arrays["action_mask"].any(axis=1).all():
+        raise ValueError("dataset contains an empty action sequence")
+    return {key: torch.from_numpy(value) for key, value in arrays.items()}
+
+
+def _sequence_log_probability(
+    model: UnifiedCombatPolicy,
+    batch: dict[str, Tensor],
+) -> tuple[Tensor, Tensor]:
+    outputs = model(
+        states=batch["states"],
+        entity_type_indices=batch["entity_type_indices"],
+        terrain_block_indices=batch["terrain_block_indices"],
+        equipment_item_indices=batch["equipment_item_indices"],
+        equipment_counts=batch["equipment_counts"],
+        action_types=batch["action_types"],
+        move_grid_x=batch["move_grid_x"],
+        move_grid_z=batch["move_grid_z"],
+        target_indices=batch["target_indices"],
+        wait_ticks=batch["wait_ticks"],
+    )
+    action_types = batch["action_types"]
+    valid = batch["action_mask"]
+
+    action_log_probs = F.log_softmax(outputs["action_types"], dim=-1)
+    token_log_probs = action_log_probs.gather(
+        -1, action_types.unsqueeze(-1)
+    ).squeeze(-1)
+
+    move_cells = (
+        (batch["move_grid_z"] + 8) * 17
+        + (batch["move_grid_x"] + 8)
+    ).clamp(0, 288)
+    move_log_probs = F.log_softmax(outputs["move_cells"], dim=-1).gather(
+        -1, move_cells.unsqueeze(-1)
+    ).squeeze(-1)
+    target_indices = batch["target_indices"].clamp(0, 31)
+    target_log_probs = F.log_softmax(outputs["target_indices"], dim=-1).gather(
+        -1, target_indices.unsqueeze(-1)
+    ).squeeze(-1)
+    wait_indices = (batch["wait_ticks"] - 1).clamp(0, 199)
+    wait_log_probs = F.log_softmax(outputs["wait_ticks"], dim=-1).gather(
+        -1, wait_indices.unsqueeze(-1)
+    ).squeeze(-1)
+
+    token_log_probs = token_log_probs + (action_types == MOVE_TO_CELL) * move_log_probs
+    token_log_probs = token_log_probs + (action_types == ATTACK_TARGET) * target_log_probs
+    token_log_probs = token_log_probs + (action_types == WAIT) * wait_log_probs
+    sequence_log_probs = (token_log_probs * valid).sum(dim=1)
+
+    action_probabilities = action_log_probs.exp()
+    action_entropy = -(action_probabilities * action_log_probs).sum(dim=-1)
+    sequence_entropy = (action_entropy * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1)
+    return sequence_log_probs, sequence_entropy
+
+
+def train(args: argparse.Namespace) -> None:
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    data = _load_dataset(args.dataset, checkpoint)
+    device_name = args.device
+    if device_name == "auto":
+        device_name = "cuda" if torch.cuda.is_available() else "cpu"
+    device = torch.device(device_name)
+    data = {key: value.to(device) for key, value in data.items()}
+
+    model_config = checkpoint["model_config"]
+    model = UnifiedCombatPolicy(**model_config).to(device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=args.learning_rate,
+        weight_decay=args.weight_decay,
+    )
+
+    rewards = data["rewards"]
+    reward_std = rewards.std(unbiased=False)
+    if float(reward_std.item()) < 1.0e-6:
+        raise ValueError("sequence rewards have no variance; collect more varied outcomes")
+    advantages = (rewards - rewards.mean()) / reward_std.clamp_min(1.0e-6)
+    advantages = advantages.clamp(-args.advantage_clip, args.advantage_clip)
+
+    sample_count = rewards.shape[0]
+    generator = torch.Generator(device=device).manual_seed(args.seed)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    best_loss = math.inf
+
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        permutation = torch.randperm(sample_count, generator=generator, device=device)
+        epoch_loss = 0.0
+        batch_count = 0
+        for start in range(0, sample_count, args.batch_size):
+            indices = permutation[start:start + args.batch_size]
+            batch = {key: value[indices] for key, value in data.items() if key != "rewards"}
+            batch_advantages = advantages[indices]
+            log_probs, entropy = _sequence_log_probability(model, batch)
+            policy_loss = -(batch_advantages.detach() * log_probs).mean()
+            loss = policy_loss - args.entropy_coefficient * entropy.mean()
+
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
+            optimizer.step()
+            epoch_loss += float(loss.detach().item())
+            batch_count += 1
+
+        mean_loss = epoch_loss / max(1, batch_count)
+        print(
+            f"epoch={epoch} reinforce_loss={mean_loss:.6f} "
+            f"mean_reward={rewards.mean().item():.6f} "
+            f"reward_std={reward_std.item():.6f} device={device}",
+            flush=True,
+        )
+        if mean_loss < best_loss:
+            best_loss = mean_loss
+            updated = dict(checkpoint)
+            updated["model_state_dict"] = model.state_dict()
+            updated["reinforcement_learning"] = {
+                "algorithm": "REINFORCE",
+                "epochs": epoch,
+                "mean_reward": float(rewards.mean().item()),
+                "reward_std": float(reward_std.item()),
+                "loss": mean_loss,
+            }
+            torch.save(updated, args.output)
+
+    print(f"saved_candidate={args.output} best_reinforce_loss={best_loss:.6f}", flush=True)
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--epochs", type=int, default=4)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--learning-rate", type=float, default=1.0e-5)
+    parser.add_argument("--weight-decay", type=float, default=1.0e-4)
+    parser.add_argument("--entropy-coefficient", type=float, default=0.01)
+    parser.add_argument("--advantage-clip", type=float, default=2.0)
+    parser.add_argument("--max-grad-norm", type=float, default=1.0)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    return parser
+
+
+def main() -> None:
+    args = build_argument_parser().parse_args()
+    if args.epochs < 1 or args.batch_size < 1:
+        raise ValueError("epochs and batch-size must be positive")
+    if args.learning_rate <= 0.0 or args.max_grad_norm <= 0.0:
+        raise ValueError("learning-rate and max-grad-norm must be positive")
+    if args.entropy_coefficient < 0.0 or args.advantage_clip <= 0.0:
+        raise ValueError("entropy-coefficient and advantage-clip are invalid")
+    train(args)
+
+
+if __name__ == "__main__":
+    main()
