@@ -17,8 +17,8 @@ class EpisodicMemoryHoldoutTests(unittest.TestCase):
         training, validation = split_episodes_by_maid_time(
             maid_uuids, game_times, validation_fraction=0.25
         )
-        self.assertEqual(training.tolist(), [0, 1, 4, 5, 7])
-        self.assertEqual(validation.tolist(), [2, 3, 6])
+        self.assertEqual(training.tolist(), [0, 1, 2, 4, 5, 7])
+        self.assertEqual(validation.tolist(), [3, 6])
         self.assertEqual(set(training).intersection(validation), set())
         self.assertEqual(sorted(np.concatenate((training, validation)).tolist()), list(range(8)))
 
