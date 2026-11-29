@@ -28,7 +28,7 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         vectors = np.column_stack((rng.normal(size=128), np.zeros((128, 3)))).astype(np.float32)
         metrics = compute_latent_statistics(vectors, pair_sample_count=1000)
         self.assertEqual(metrics["latent_active_dimensions"], 1)
-        self.assertGreaterEqual(metrics["latent_effective_rank"], 1.0)
+        self.assertAlmostEqual(metrics["latent_effective_rank"], 1.0, places=5)
         self.assertLess(metrics["latent_effective_rank"], 1.01)
         self.assertTrue(np.isfinite(metrics["random_pair_cosine_mean"]))
 
