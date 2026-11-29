@@ -103,6 +103,19 @@ Damage and defeat verification still requires DEBUG logging:
 
 A death event is attributed to the direct entity source only. Indirect kills (for example, damage-over-time or projectiles whose owner is not the direct source) may require additional attribution logic later.
 
+
+## Combat experience and replay storage
+
+The first training-data boundary is represented by two value-oriented types:
+
+- `CombatExperience` stores one state/action/reward/next-state transition: maid UUID, server game time, immutable current `CombatObservation`, action-space ID, scalar reward, optional next observation, and terminal flag.
+- A non-terminal sample must include a next observation. Terminal samples may omit it, which supports death transitions where the maid can no longer be observed.
+- Construction validates that both observations belong to the same maid, timestamps do not move backward, the action ID is non-negative, and the reward is finite.
+- `CombatExperienceBuffer` is a synchronized, in-memory replay queue keyed by maid UUID. It holds up to 2,048 transitions per maid and discards that maid's oldest sample when full. `drain(UUID, int)` removes the oldest batch; `snapshot()` copies queued samples without consuming them.
+- The buffer is safe for server-thread producers and background-thread consumers. Samples contain immutable observations and copied values; they do not retain live Minecraft entities.
+
+This is currently the data contract and storage primitive only. No action controller or action-space mapping exists yet, so gameplay does not create `CombatExperience` samples and the replay buffer remains empty. The next integration step must define the action IDs alongside actual action execution, capture the pre-action observation, and close the transition with the post-action observation and reward. Reward draining must happen at that same transition boundary; draining rewards independently would lose their association with the action that caused them. The buffer is currently memory-only and is not persisted across world/server restarts.
+
 ## MVP
 
 The first learning baseline is combat with a single policy:
