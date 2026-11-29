@@ -76,6 +76,56 @@ def build_episode_descriptors(dataset: Any) -> np.ndarray:
     return descriptors
 
 
+def fit_descriptor_normalizer(descriptors: np.ndarray, minimum_std: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
+    """Fit per-feature standardization while bounding amplification of rare features."""
+    values = np.asarray(descriptors, dtype=np.float32)
+    if values.ndim != 2 or values.shape[0] == 0 or not np.isfinite(values).all():
+        raise ValueError("descriptors must be a non-empty finite 2D array")
+    if minimum_std <= 0.0:
+        raise ValueError("minimum_std must be positive")
+    mean = np.mean(values, axis=0, dtype=np.float64).astype(np.float32)
+    std = np.std(values, axis=0, dtype=np.float64).astype(np.float32)
+    return mean, np.maximum(std, minimum_std)
+
+
+def normalize_descriptors(descriptors: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
+    """Apply the stored feature-wise standardization parameters."""
+    values = np.asarray(descriptors, dtype=np.float32)
+    mean_values = np.asarray(mean, dtype=np.float32)
+    std_values = np.asarray(std, dtype=np.float32)
+    if values.ndim != 2 or mean_values.shape != (values.shape[1],) or std_values.shape != mean_values.shape:
+        raise ValueError("normalizer dimensions do not match descriptors")
+    if not np.isfinite(mean_values).all() or not np.isfinite(std_values).all() or np.any(std_values <= 0.0):
+        raise ValueError("normalizer parameters must be finite with positive standard deviations")
+    normalized = (values - mean_values[None, :]) / std_values[None, :]
+    if not np.isfinite(normalized).all():
+        raise ValueError("normalized descriptors contain non-finite values")
+    return normalized.astype(np.float32, copy=False)
+
+
+def denormalize_descriptors(descriptors: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
+    """Restore normalized descriptors to their original feature scales."""
+    values = np.asarray(descriptors, dtype=np.float32)
+    mean_values = np.asarray(mean, dtype=np.float32)
+    std_values = np.asarray(std, dtype=np.float32)
+    if values.ndim != 2 or mean_values.shape != (values.shape[1],) or std_values.shape != mean_values.shape:
+        raise ValueError("normalizer dimensions do not match descriptors")
+    return (values * std_values[None, :] + mean_values[None, :]).astype(np.float32, copy=False)
+
+
+def vicreg_regularization_loss(latent: Tensor, variance_epsilon: float = 1.0e-4) -> tuple[Tensor, Tensor]:
+    """Return VICReg-style variance and covariance penalties for a latent batch."""
+    if latent.ndim != 2 or latent.shape[0] < 2 or latent.shape[1] < 1:
+        raise ValueError("latent must have shape [batch>=2, latent_size>=1]")
+    centered = latent - latent.mean(dim=0)
+    std = torch.sqrt(centered.var(dim=0, unbiased=False) + variance_epsilon)
+    variance_loss = F.relu(1.0 - std).mean()
+    covariance = centered.transpose(0, 1).matmul(centered) / (latent.shape[0] - 1)
+    covariance = covariance - torch.diag(torch.diag(covariance))
+    covariance_loss = covariance.square().sum() / latent.shape[1]
+    return variance_loss, covariance_loss
+
+
 class EpisodicMemoryAutoencoder(nn.Module):
     """Compresses a complete state/action/reward transition into a latent vector."""
 
