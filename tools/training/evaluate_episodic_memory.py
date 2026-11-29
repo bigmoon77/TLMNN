@@ -113,8 +113,11 @@ def main() -> int:
     encoded_normalized = reencoded / np.maximum(encoded_norms[:, None], 1.0e-8)
     bank_consistency = np.sum(stored_normalized * encoded_normalized, axis=1)
 
-    normalized = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1.0e-8)
-    similarities = normalized @ normalized.T
+    # Keep the large similarity matrix multiplication inside PyTorch. On Windows,
+    # NumPy MKL and the PyTorch OpenMP runtime can load separate libiomp copies.
+    torch_vectors = torch.from_numpy(vectors).to(device)
+    normalized_vectors = torch.nn.functional.normalize(torch_vectors, p=2, dim=1, eps=1.0e-8)
+    similarities = (normalized_vectors @ normalized_vectors.transpose(0, 1)).cpu().numpy()
     np.fill_diagonal(similarities, -np.inf)
 
     reward_means = []
@@ -129,7 +132,7 @@ def main() -> int:
         query_actions = action_histograms[query_index]
         neighbor_actions = action_histograms[neighbors]
         action_similarities.extend(
-            (neighbor_actions @ query_actions).tolist()
+            np.sum(neighbor_actions * query_actions[None, :], axis=1).tolist()
         )
 
     global_reward_mean = float(np.mean(dataset_rewards))
