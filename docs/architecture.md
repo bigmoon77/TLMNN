@@ -136,7 +136,7 @@ The first explicit action space and recorder are now implemented:
 - Reward values accumulated before a new action begins are drained and discarded. This keeps each sample's reward associated with the action window that follows it.
 - INFO logs beginning with `[CombatExperience] Stored` report the action, reward, terminal state, duration, and per-maid buffer size.
 
-The replay dataset is persisted per world and reloaded into the bounded in-memory replay buffer on server startup. The controller currently exposes a deterministic action API; neural-network inference, exploration, policy scheduling, background optimization, and model-parameter persistence remain future work.
+The legacy single-action replay dataset is persisted per world and reloaded into the bounded in-memory replay buffer on server startup. Its deterministic controller and heuristic policy are retained only for compatibility/diagnostics; the target unified sequence model is implemented in Python and is not connected to live gameplay yet.
 
 ## MVP
 
@@ -189,7 +189,7 @@ The first learning baseline is one unified sequence policy:
 - Output arrays are `states`, `actions`, `rewards`, `next_states`, `terminals`, `maid_uuids`, and `game_times`; schema version, fingerprint, and feature names are embedded in the NPZ.
 - Invalid records are skipped and reported by default. The `--strict` option rejects the conversion if any invalid record is encountered. The converter never rewrites the source JSONL.
 - Install Python dependencies with `python -m pip install -r tools/requirements.txt`. The default output is `combat_dataset.npz` beside the input and is ignored by Git to keep generated training artifacts out of source control.
-- This stage prepares validated data only. Network architecture, loss, replay sampling, optimizer, and model checkpointing remain separate training milestones.
+- This legacy single-action stage prepares validated data only. The unified sequence model, shared Transformer decoder, behavior-cloning loss, optimizer, and checkpointing are implemented separately under `tools/training/`.
 
 
 ## Unified end-to-end combat policy (required architecture)
