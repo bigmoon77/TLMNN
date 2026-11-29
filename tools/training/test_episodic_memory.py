@@ -8,6 +8,7 @@ from episodic_memory import (
     EpisodicMemoryAutoencoder,
     EpisodicMemoryIndex,
     ObservationQueryEncoder,
+    ObservationQueryTwoHeadEncoder,
     build_episode_descriptors,
     denormalize_descriptors,
     fit_descriptor_normalizer,
@@ -158,6 +159,25 @@ class EpisodicMemoryTests(unittest.TestCase):
         reward_loss.backward()
         self.assertEqual(reward_prediction.shape, (5, 1))
         self.assertIsNotNone(model.reward_predictor[0].weight.grad)
+
+    def test_two_head_encoder_separates_reward_and_state_gradients(self):
+        observations = torch.randn(6, 12)
+        model = ObservationQueryTwoHeadEncoder(observation_size=12, latent_size=4)
+        latent = model(observations)
+        self.assertEqual(latent.shape, (6, 4))
+        torch.testing.assert_close(torch.linalg.vector_norm(latent, dim=1), torch.ones(6))
+        reward_prediction = model.predict_reward(observations)
+        self.assertEqual(reward_prediction.shape, (6, 1))
+        torch.nn.functional.mse_loss(reward_prediction, torch.zeros(6, 1)).backward()
+        self.assertIsNotNone(model.reward_network[0].weight.grad)
+        self.assertIsNone(model.state_network[0].weight.grad)
+        model.zero_grad(set_to_none=True)
+        state_loss = semantic_contrastive_loss(
+            model(observations), observations, torch.zeros(6), state_weight=1.0
+        )
+        state_loss.backward()
+        self.assertIsNotNone(model.state_network[0].weight.grad)
+        self.assertIsNone(model.reward_network[0].weight.grad)
 
     def test_index_returns_most_similar_episode(self):
         vectors = np.asarray([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]], dtype=np.float32)
