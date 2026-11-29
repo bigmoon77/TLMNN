@@ -29,7 +29,7 @@ The first combat experiment uses one neural network policy for all combat decisi
 
 MaidMind is an addon mod and uses the official extension mechanism:
 
-- `@LittleMaidExtension` / `ILittleMaid` registers the integration entry point.
+- `MaidMind` registers `MaidMindTlmEvents` directly on `MinecraftForge.EVENT_BUS` from the Forge `@Mod` constructor. Gameplay event registration does not depend on TLM's extension scanner.
 - `EntityJoinLevelEvent` detects maid entities on the logical server.
 - `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world.
 - `MaidObservationManager` tracks loaded maids by UUID and refreshes their observations every 20 server ticks.
@@ -40,7 +40,7 @@ MaidMind is an addon mod and uses the official extension mechanism:
 - `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - `LivingDeathEvent` records defeats and maid deaths.
-- The extension logs an INFO-level `[CombatReward] MaidMindTlmEvents registered...` message after registering the Forge event handler.
+- `MaidMind` logs an INFO-level `[CombatReward] MaidMindTlmEvents registered...` message immediately after direct event-bus registration.
 - Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
 - Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
 - The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
@@ -89,7 +89,7 @@ The tracker also retains the raw event totals so reward weights can be changed a
 
 For death-event verification, INFO logging is sufficient. Start the game and filter `latest.log` for `[CombatReward]`:
 
-- `MaidMindTlmEvents registered`: the extension constructor registered the handler on `MinecraftForge.EVENT_BUS`.
+- `MaidMindTlmEvents registered`: the main mod constructor registered the handler on `MinecraftForge.EVENT_BUS`.
 - `LivingDeathEvent received`: the server-side handler received a living-entity death event. The `maid` field indicates whether the victim was recognized as `EntityMaid`.
 - `Death`: the victim was recognized as a maid and its death reward was recorded.
 
