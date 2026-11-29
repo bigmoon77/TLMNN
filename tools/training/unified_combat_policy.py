@@ -658,6 +658,7 @@ def evaluate(
         outputs = model(
             batch["states"],
             batch["entity_type_indices"],
+            batch["terrain_block_indices"],
             batch["equipment_item_indices"],
             batch["equipment_counts"],
             batch["action_types"],
