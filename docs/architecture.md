@@ -348,6 +348,13 @@ py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmi
 The default latent width is 64; use `--latent-size` to experiment. This is an experimental memory encoder, not a replacement for the unified combat policy. Compare reconstruction loss and retrieval usefulness before connecting retrieved memory to policy inputs.
 
 
+### Episodic-memory representation regularization
+
+- The improved episodic-memory trainer standardizes each descriptor feature using dataset-wide mean and standard deviation. Standard deviations are clamped by `--minimum-feature-std` to avoid amplifying rare categorical/action features without bound. The normalization parameters are stored in the checkpoint and reused by the evaluator.
+- Training combines normalized reconstruction MSE with VICReg-style latent regularizers: a variance penalty encourages each latent dimension to retain spread, while a covariance penalty discourages redundant dimensions. Defaults are `--variance-weight 0.1` and `--covariance-weight 0.01`; both can be tuned independently.
+- The default batch size must be at least 2 because variance regularization requires multiple samples. The encoder still stores a 64-dimensional vector by default.
+- Keep the previous checkpoint and latent bank. Train the regularized model to separate output paths, then compare effective rank, random-pair cosine, reconstruction metrics, and retrieval performance before considering replacement. This remains an offline auxiliary memory and does not alter the deployed combat policy.
+
 ### Episodic-memory retrieval evaluation
 
 - `EpisodicMemoryIndex.query` supports excluding one or more bank indices, allowing leave-one-out retrieval without returning the query episode itself.
