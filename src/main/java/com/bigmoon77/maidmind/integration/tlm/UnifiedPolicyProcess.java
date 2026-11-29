@@ -149,7 +149,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                                 request.schemaFingerprint()
                         );
                         request.result().complete(sequence);
-                    } catch (IOException exception) {
+                    } catch (Exception exception) {
                         request.result().completeExceptionally(exception);
                     }
                     pending.remove(request);
