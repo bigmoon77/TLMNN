@@ -134,10 +134,23 @@ public final class CombatFeatureSchema {
 
     /** Default baseline schema. Keep its version/order stable after training starts. */
     public static CombatFeatureSchema defaultSchema() {
-        return builder(1)
+        return builder(2)
                 .maxEntities(32)
                 .terrainRadius(8)
-                .addMaid("health", observation -> observation.maid().health() / 20.0,
+                .addMaid("health_ratio", observation -> observation.maid().maxHealth() <= 0.0f
+                                ? 0.0 : observation.maid().health() / observation.maid().maxHealth(),
+                        1.0, 0.0, 0.0, 1.0, 0.0)
+                .addMaid("velocity_x", observation -> observation.maid().velocityX(),
+                        4.0, 0.0, -1.0, 1.0, 0.0)
+                .addMaid("velocity_y", observation -> observation.maid().velocityY(),
+                        4.0, 0.0, -1.0, 1.0, 0.0)
+                .addMaid("velocity_z", observation -> observation.maid().velocityZ(),
+                        4.0, 0.0, -1.0, 1.0, 0.0)
+                .addMaid("yaw", observation -> observation.maid().yaw(),
+                        1.0 / 180.0, 0.0, -1.0, 1.0, 0.0)
+                .addMaid("pitch", observation -> observation.maid().pitch(),
+                        1.0 / 90.0, 0.0, -1.0, 1.0, 0.0)
+                .addMaid("on_ground", observation -> observation.maid().onGround() ? 1.0 : 0.0,
                         1.0, 0.0, 0.0, 1.0, 0.0)
                 .addMaid("inventory_occupied_ratio", observation -> {
                     int occupied = (int) observation.maid().inventory().stream()
