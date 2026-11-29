@@ -264,3 +264,14 @@ Set both optional server config entries to non-empty paths to enable retrieval:
 - `unified_policy_episodic_memory`: the matching `episodic_memory_bank_query_reward.npz` file.
 
 Leave both empty to run the existing policy without episodic retrieval. The worker validates schema fingerprints, observation width, latent width, and exact training-bank indices before becoming ready.
+
+
+### Evaluate live-observation episodic-memory retrieval
+
+After training the current-observation query encoder, evaluate its held-out retrieval quality:
+
+```powershell
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_reward.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_reward.npz" --top-k 5 --device auto
+```
+
+In addition to reward prediction and random-neighbor comparisons, the evaluator reports train/validation reward quantiles, precision@k for retrieving the training bank's top-decile rewards, results split by top-decile versus ordinary validation-query rewards, and the relationship between sampled current-state cosine similarity and absolute reward gaps. The high-reward precision baseline is the fraction of training-bank entries in its top reward decile, which is the expected precision of uniform random retrieval. These are diagnostic metrics; they do not authorize enabling episodic memory in the live policy by themselves.
