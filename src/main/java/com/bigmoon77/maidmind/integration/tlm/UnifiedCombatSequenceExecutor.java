@@ -273,6 +273,7 @@ public final class UnifiedCombatSequenceExecutor {
         executions.remove(maid.getUUID());
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         CombatObservation nextObservation = CombatObservation.capture(maid);
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
         try {
