@@ -111,8 +111,11 @@ The first training-data boundary is represented by two value-oriented types:
 - `CombatExperience` stores one state/action/reward/next-state transition: maid UUID, server game time, immutable current `CombatObservation`, action-space ID, scalar reward, optional next observation, and terminal flag.
 - A non-terminal sample must include a next observation. Terminal samples may omit it, which supports death transitions where the maid can no longer be observed.
 - Construction validates that both observations belong to the same maid, timestamps do not move backward, the action ID is non-negative, and the reward is finite.
-- `CombatExperienceBuffer` is a synchronized, in-memory replay queue keyed by maid UUID. It holds up to 2,048 transitions per maid and discards that maid's oldest sample when full. `drain(UUID, int)` removes the oldest batch; `snapshot()` copies queued samples without consuming them.
-- The buffer is safe for server-thread producers and background-thread consumers. Samples contain immutable observations and copied values; they do not retain live Minecraft entities.
+- `CombatExperienceBuffer` is a synchronized replay queue keyed by maid UUID. It holds up to 2,048 transitions per maid and discards that maid's oldest sample when full. `drain(UUID, int)` removes the oldest batch; `snapshot()` copies queued samples without consuming them.
+- `CombatExperienceStorage` persists every completed transition as one JSON object per line in `<world-save>/maidmind/combat_experience.jsonl`. The file is append-only; each record includes both observations, action ID, reward, game time, and terminal state.
+- On `ServerStartedEvent`, the storage loader clears the in-memory buffer and reads the world dataset in order. Adding records through the bounded buffer retains only the latest 2,048 samples per maid in memory. Invalid individual lines are skipped and logged, while valid later lines continue loading.
+- On every completed step, the recorder adds the sample to the in-memory buffer and appends it to the world file. On `ServerStoppingEvent`, the active storage path is released. No live entity or world references are serialized.
+- The file is world-scoped, so separate saves keep separate replay datasets. The JSONL format is intended to be inspectable and exportable for later offline training. The current implementation does not compact old lines; disk usage grows with the total number of recorded transitions.
 
 The first explicit action space and recorder are now implemented:
 
@@ -132,7 +135,7 @@ The first explicit action space and recorder are now implemented:
 - Reward values accumulated before a new action begins are drained and discarded. This keeps each sample's reward associated with the action window that follows it.
 - INFO logs beginning with `[CombatExperience] Stored` report the action, reward, terminal state, duration, and per-maid buffer size.
 
-The replay buffer remains memory-only and is not persisted across world/server restarts. The controller currently exposes a deterministic action API; neural-network inference, exploration, policy scheduling, background optimization, and model persistence remain future work.
+The replay dataset is persisted per world and reloaded into the bounded in-memory replay buffer on server startup. The controller currently exposes a deterministic action API; neural-network inference, exploration, policy scheduling, background optimization, and model-parameter persistence remain future work.
 
 ## MVP
 
