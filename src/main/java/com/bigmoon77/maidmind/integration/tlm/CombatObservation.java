@@ -114,7 +114,8 @@ public record CombatObservation(
                 owner ? null : LineOfSightObservation.capture(maid, target),
                 owner,
                 alliedMaid,
-                target instanceof net.minecraft.world.entity.monster.Enemy
+                !owner && !alliedMaid
+                        && target instanceof net.minecraft.world.entity.monster.Enemy
         );
     }
 
