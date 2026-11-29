@@ -180,12 +180,12 @@ The first learning baseline is combat with a single policy:
 
 ## Offline dataset preparation
 
-- \`tools/dataset/prepare_dataset.py\` converts the world-scoped JSONL replay into a NumPy \`.npz\` dataset for offline training code.
+- `tools/dataset/prepare_dataset.py` converts the world-scoped JSONL replay into a NumPy `.npz` dataset for offline training code.
 - The converter streams the source file line by line and accepts only record version 2. Legacy v1 raw-only records are counted and skipped; raw observations remain available for a future migration/re-encoding utility.
 - Every accepted current/next vector must match the sidecar schema version, SHA-256 fingerprint, exact ordered feature-name list, and input dimension. Every numeric value and reward must be finite.
 - Action IDs are validated against the stable combat action space (0–3). Maid UUID, game time, and terminal semantics are checked before a sample enters the output.
-- Terminal samples have a zero-filled \`next_states\` row plus a true \`terminals\` mask. Consumers must use the mask to suppress bootstrapping from terminal transitions.
-- Output arrays are \`states\`, \`actions\`, \`rewards\`, \`next_states\`, \`terminals\`, \`maid_uuids\`, and \`game_times\`; schema version, fingerprint, and feature names are embedded in the NPZ.
-- Invalid records are skipped and reported by default. The \`--strict\` option rejects the conversion if any invalid record is encountered. The converter never rewrites the source JSONL.
-- Install Python dependencies with \`python -m pip install -r tools/requirements.txt\`. The default output is \`combat_dataset.npz\` beside the input and is ignored by Git to keep generated training artifacts out of source control.
+- Terminal samples have a zero-filled `next_states` row plus a true `terminals` mask. Consumers must use the mask to suppress bootstrapping from terminal transitions.
+- Output arrays are `states`, `actions`, `rewards`, `next_states`, `terminals`, `maid_uuids`, and `game_times`; schema version, fingerprint, and feature names are embedded in the NPZ.
+- Invalid records are skipped and reported by default. The `--strict` option rejects the conversion if any invalid record is encountered. The converter never rewrites the source JSONL.
+- Install Python dependencies with `python -m pip install -r tools/requirements.txt`. The default output is `combat_dataset.npz` beside the input and is ignored by Git to keep generated training artifacts out of source control.
 - This stage prepares validated data only. Network architecture, loss, replay sampling, optimizer, and model checkpointing remain separate training milestones.
