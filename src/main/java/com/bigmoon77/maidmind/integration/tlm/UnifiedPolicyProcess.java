@@ -1,0 +1,248 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Owns one persistent Python inference worker.
+ *
+ * All process I/O is performed on a dedicated daemon thread. Callers may
+ * submit immutable observations from the server thread and consume the
+ * returned future without blocking a Minecraft tick.
+ */
+public final class UnifiedPolicyProcess implements AutoCloseable {
+    private static final Gson GSON = new Gson();
+    private static final Request STOP_REQUEST = new Request(null, null);
+
+    private final String pythonExecutable;
+    private final Path workerScript;
+    private final Path checkpoint;
+    private final String device;
+    private final LinkedBlockingQueue<Request> requests = new LinkedBlockingQueue<>();
+    private final AtomicBoolean started = new AtomicBoolean(false);
+    private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final CompletableFuture<WorkerStatus> ready = new CompletableFuture<>();
+
+    private volatile Process process;
+    private Thread workerThread;
+
+    public UnifiedPolicyProcess(
+            String pythonExecutable,
+            Path workerScript,
+            Path checkpoint,
+            String device
+    ) {
+        this.pythonExecutable = requireText(pythonExecutable, "pythonExecutable");
+        this.workerScript = Objects.requireNonNull(workerScript, "workerScript")
+                .toAbsolutePath().normalize();
+        this.checkpoint = Objects.requireNonNull(checkpoint, "checkpoint")
+                .toAbsolutePath().normalize();
+        this.device = requireText(device, "device");
+        if (!device.equals("auto") && !device.equals("cpu") && !device.equals("cuda")) {
+            throw new IllegalArgumentException("device must be auto, cpu, or cuda");
+        }
+    }
+
+    public synchronized CompletableFuture<WorkerStatus> start() {
+        if (closed.get()) {
+            throw new IllegalStateException("Inference process is closed");
+        }
+        if (started.compareAndSet(false, true)) {
+            workerThread = new Thread(this::runWorker, "MaidMind-UnifiedPolicy");
+            workerThread.setDaemon(true);
+            workerThread.start();
+        }
+        return ready;
+    }
+
+    public CompletableFuture<CombatActionSequence> submit(
+            CombatObservationEncoder.EncodedCombatObservation observation
+    ) {
+        Objects.requireNonNull(observation, "observation");
+        if (!started.get()) {
+            throw new IllegalStateException("Inference process has not been started");
+        }
+        if (closed.get()) {
+            throw new IllegalStateException("Inference process is closed");
+        }
+        CompletableFuture<CombatActionSequence> result = new CompletableFuture<>();
+        requests.add(new Request(GSON.toJson(observation), result));
+        return result;
+    }
+
+    private void runWorker() {
+        List<Request> pending = new ArrayList<>();
+        try {
+            ProcessBuilder processBuilder = new ProcessBuilder(
+                    pythonExecutable,
+                    workerScript.toString(),
+                    "--checkpoint",
+                    checkpoint.toString(),
+                    "--device",
+                    device
+            );
+            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            process = processBuilder.start();
+
+            try (
+                    BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
+                            process.getOutputStream(), StandardCharsets.UTF_8
+                    ));
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(
+                            process.getInputStream(), StandardCharsets.UTF_8
+                    ))
+            ) {
+                String readyLine = reader.readLine();
+                if (readyLine == null) {
+                    throw new IOException("Inference worker exited before sending its ready response");
+                }
+                JsonObject readyObject = JsonParser.parseString(readyLine).getAsJsonObject();
+                if (!readyObject.has("ready") || !readyObject.get("ready").getAsBoolean()) {
+                    throw new IOException("Inference worker startup failed: " + readyLine);
+                }
+                ready.complete(new WorkerStatus(
+                        readyObject.get("schemaVersion").getAsInt(),
+                        readyObject.get("schemaFingerprint").getAsString(),
+                        readyObject.get("device").getAsString()
+                ));
+
+                while (!closed.get()) {
+                    Request request = requests.take();
+                    if (request == STOP_REQUEST) {
+                        break;
+                    }
+                    pending.add(request);
+                    writer.write(request.json());
+                    writer.newLine();
+                    writer.flush();
+
+                    String responseLine = reader.readLine();
+                    if (responseLine == null) {
+                        throw new IOException("Inference worker exited while processing a request");
+                    }
+                    CombatActionSequence sequence = parseSequence(responseLine);
+                    request.result().complete(sequence);
+                    pending.remove(request);
+                }
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            if (!closed.get()) {
+                failPending(pending, exception);
+                ready.completeExceptionally(exception);
+            }
+        } catch (Exception exception) {
+            failPending(pending, exception);
+            ready.completeExceptionally(exception);
+            Request queued;
+            while ((queued = requests.poll()) != null) {
+                if (queued != STOP_REQUEST && queued.result() != null) {
+                    queued.result().completeExceptionally(exception);
+                }
+            }
+        } finally {
+            Process runningProcess = process;
+            if (runningProcess != null && runningProcess.isAlive()) {
+                runningProcess.destroy();
+            }
+        }
+    }
+
+    private static CombatActionSequence parseSequence(String responseLine) throws IOException {
+        JsonObject response;
+        try {
+            response = JsonParser.parseString(responseLine).getAsJsonObject();
+        } catch (RuntimeException exception) {
+            throw new IOException("Inference worker returned malformed JSON", exception);
+        }
+        if (!response.has("ok") || !response.get("ok").getAsBoolean()) {
+            String message = response.has("error")
+                    ? response.get("error").getAsString()
+                    : "unknown inference worker error";
+            throw new IOException("Inference worker rejected observation: " + message);
+        }
+        JsonElement actionsElement = response.get("actions");
+        if (actionsElement == null || !actionsElement.isJsonArray()) {
+            throw new IOException("Inference response does not contain an actions array");
+        }
+
+        JsonArray actions = actionsElement.getAsJsonArray();
+        List<CombatActionSequence.ActionStep> steps = new ArrayList<>(actions.size());
+        try {
+            for (JsonElement actionElement : actions) {
+                JsonObject action = actionElement.getAsJsonObject();
+                CombatActionSequence.ActionType actionType =
+                        CombatActionSequence.ActionType.valueOf(
+                                action.get("actionType").getAsString()
+                        );
+                steps.add(new CombatActionSequence.ActionStep(
+                        actionType,
+                        action.get("gridX").getAsInt(),
+                        action.get("gridZ").getAsInt(),
+                        action.get("targetIndex").getAsInt(),
+                        action.get("durationTicks").getAsInt()
+                ));
+            }
+            return new CombatActionSequence(steps);
+        } catch (RuntimeException exception) {
+            throw new IOException("Inference worker returned an invalid action sequence", exception);
+        }
+    }
+
+    private static void failPending(List<Request> pending, Exception exception) {
+        for (Request request : pending) {
+            if (request.result() != null) {
+                request.result().completeExceptionally(exception);
+            }
+        }
+        pending.clear();
+    }
+
+    private static String requireText(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must not be blank");
+        }
+        return value;
+    }
+
+    @Override
+    public synchronized void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        requests.offer(STOP_REQUEST);
+        Process runningProcess = process;
+        if (runningProcess != null && runningProcess.isAlive()) {
+            runningProcess.destroy();
+        }
+        if (workerThread != null) {
+            workerThread.interrupt();
+        }
+    }
+
+    public record WorkerStatus(int schemaVersion, String schemaFingerprint, String device) {
+    }
+
+    private record Request(
+            String json,
+            CompletableFuture<CombatActionSequence> result
+    ) {
+    }
+}
