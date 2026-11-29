@@ -201,7 +201,7 @@ The required policy output is a complete ordered sequence, not a single high-lev
 - The numeric observation vector remains schema-versioned and includes the maid, up to 32 nearby living entities, and the local 17×17 terrain grid.
 - Entity slots are nearest-first. An attack token refers to the entity slot in the observation that conditioned the sequence.
 - Terrain waypoints are offsets in the observation's 17×17 grid (x/z offsets -8 through +8).
-- Equipment is categorical input. Encoded observations preserve inventory slot indices, registry item identifiers, and stack counts alongside the numeric vector. The offline sequence converter builds a dataset-wide item vocabulary; item identifiers must be treated as categorical tokens/embeddings, never as continuous scalar values.
+- Terrain block IDs (ground, feet, and head layers for every grid cell), enemy entity types, and equipment item IDs are categorical inputs. Encoded observations preserve these registry identifiers alongside the numeric vector. The offline sequence converter builds dataset-wide vocabularies; identifiers must be treated as categorical tokens/embeddings, never as continuous scalar values.
 - The input is environmental/body state. The model must not depend on the current TLM task, the legacy heuristic's selected action, or hand-authored policy decisions as input features.
 
 ### Output contract
@@ -234,9 +234,9 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 
 - CombatSequenceExperience stores one initial observation, the complete ordered action list, the reward accumulated for that sequence, the next observation, and terminal state.
 - CombatSequenceRecorder encodes and persists a completed sequence to the separate world file `maidmind/combat_action_sequences.jsonl`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
-- Encoded observations retain the fixed numeric vector plus categorical inventory slot/item/count arrays.
+- Encoded observations retain the fixed numeric vector plus categorical enemy types, per-cell ground/feet/head block IDs, and inventory slot/item/count arrays.
 - `tools/dataset/prepare_sequence_dataset.py` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
-- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 1 preserves entity types and inventory item identities. Java runtime inference and exact waypoint execution remain unimplemented and must consume this contract without splitting the policy.
+- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 2 preserves entity types and inventory item identities. Java runtime inference and exact waypoint execution remain unimplemented and must consume this contract without splitting the policy.
 
 ### Non-negotiable design check
 
