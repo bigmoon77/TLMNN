@@ -34,7 +34,8 @@ public final class CombatSequenceDemonstrationRecorder {
     }
 
     public void tick() {
-        if (!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()) {
+        if (!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()
+                || MaidMindConfig.ENABLE_INITIAL_COMBAT_POLICY.get()) {
             pendingSequences.clear();
             return;
         }
