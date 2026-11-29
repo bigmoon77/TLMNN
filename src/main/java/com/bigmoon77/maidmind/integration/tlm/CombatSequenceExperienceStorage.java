@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.StandardCopyOption;
+import java.util.stream.Stream;
 
 /**
  * Append-only persistence for complete unified-policy action sequences.
@@ -40,14 +41,26 @@ public final class CombatSequenceExperienceStorage {
             .create();
 
     private static Path storagePath;
+    private static long recordCount;
 
     private CombatSequenceExperienceStorage() {
     }
 
-    public static void initialize(MinecraftServer server) {
+    public static synchronized void initialize(MinecraftServer server) {
         storagePath = server.getWorldPath(LevelResource.ROOT)
                 .resolve(DIRECTORY_NAME)
                 .resolve(FILE_NAME);
+        recordCount = 0L;
+        if (Files.isRegularFile(storagePath)) {
+            try (Stream<String> lines = Files.lines(storagePath, StandardCharsets.UTF_8)) {
+                recordCount = lines.filter(line -> !line.isBlank()).count();
+            } catch (IOException exception) {
+                MaidMind.LOGGER.error(
+                        "[CombatSequenceStorage] Failed to count existing experiences",
+                        exception
+                );
+            }
+        }
         MaidMind.LOGGER.info(
                 "[CombatSequenceStorage] Sequence dataset path: {}",
                 storagePath
@@ -85,6 +98,7 @@ public final class CombatSequenceExperienceStorage {
                 writer.write(GSON.toJson(stored));
                 writer.newLine();
             }
+            recordCount++;
         } catch (IOException | RuntimeException exception) {
             MaidMind.LOGGER.error(
                     "[CombatSequenceStorage] Failed to append sequence for maid {}",
@@ -98,6 +112,10 @@ public final class CombatSequenceExperienceStorage {
         return storagePath;
     }
 
+    public static long getRecordCount() {
+        return recordCount;
+    }
+
     public static synchronized void createTrainingSnapshot(Path destination) throws IOException {
         if (storagePath == null || !Files.isRegularFile(storagePath)) {
             throw new IOException("Sequence experience storage is not available");
@@ -105,8 +123,9 @@ public final class CombatSequenceExperienceStorage {
         Files.copy(storagePath, destination, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    public static void close() {
+    public static synchronized void close() {
         storagePath = null;
+        recordCount = 0L;
     }
 
     private record StoredSequence(
