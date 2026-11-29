@@ -1,0 +1,120 @@
+package com.bigmoon77.maidmind.integration.tlm;
+
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Immutable combat input captured on the logical server thread.
+ *
+ * The observation contains only copied values and immutable observation
+ * records. It can be passed to a background policy without retaining live
+ * Minecraft entities or world objects.
+ */
+public record CombatObservation(
+        long gameTime,
+        MaidSnapshot maid,
+        List<EntityObservation> nearbyEntities,
+        TerrainObservation terrain
+) {
+    public static final int DEFAULT_ENTITY_RADIUS = 16;
+    public static final int MAX_ENTITY_RADIUS = 32;
+
+    public CombatObservation {
+        nearbyEntities = List.copyOf(nearbyEntities);
+    }
+
+    /**
+     * Captures the maid, nearby living entities, terrain, and block visibility.
+     *
+     * All world access performed by this method must remain on the logical
+     * server thread. The resulting value can be consumed asynchronously.
+     */
+    public static CombatObservation capture(EntityMaid maid) {
+        return capture(maid, DEFAULT_ENTITY_RADIUS);
+    }
+
+    /**
+     * Captures combat inputs using the requested horizontal entity radius.
+     */
+    public static CombatObservation capture(EntityMaid maid, int entityRadius) {
+        if (entityRadius < 1 || entityRadius > MAX_ENTITY_RADIUS) {
+            throw new IllegalArgumentException(
+                    "entityRadius must be between 1 and " + MAX_ENTITY_RADIUS
+            );
+        }
+
+        List<EntityObservation> entities = new ArrayList<>();
+        AABB searchBounds = maid.getBoundingBox().inflate(entityRadius);
+
+        for (LivingEntity target : maid.level().getEntitiesOfClass(
+                LivingEntity.class,
+                searchBounds,
+                candidate -> candidate != maid && candidate.isAlive()
+        )) {
+            double distanceSquared = maid.distanceToSqr(target);
+            LineOfSightObservation lineOfSight =
+                    LineOfSightObservation.capture(maid, target);
+
+            entities.add(new EntityObservation(
+                    target.getUUID(),
+                    BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
+                    target.getX() - maid.getX(),
+                    target.getY() - maid.getY(),
+                    target.getZ() - maid.getZ(),
+                    target.getDeltaMovement().x,
+                    target.getDeltaMovement().y,
+                    target.getDeltaMovement().z,
+                    target.getHealth(),
+                    target.getMaxHealth(),
+                    distanceSquared,
+                    maid.isAlliedTo(target),
+                    target.isOnGround(),
+                    lineOfSight
+            ));
+        }
+
+        entities.sort(Comparator
+                .comparingDouble(EntityObservation::distanceSquared)
+                .thenComparing(EntityObservation::uuid));
+
+        return new CombatObservation(
+                maid.level().getGameTime(),
+                MaidSnapshot.capture(maid),
+                entities,
+                TerrainObservation.capture(maid)
+        );
+    }
+
+    /**
+     * Value-only information about one living entity near the maid.
+     *
+     * Relative position and velocity are expressed in world-axis coordinates.
+     * The allied flag reflects Minecraft's entity alliance check; consumers
+     * must not assume every non-allied entity is hostile.
+     */
+    public record EntityObservation(
+            UUID uuid,
+            ResourceLocation entityType,
+            double relativeX,
+            double relativeY,
+            double relativeZ,
+            double velocityX,
+            double velocityY,
+            double velocityZ,
+            float health,
+            float maxHealth,
+            double distanceSquared,
+            boolean allied,
+            boolean onGround,
+            LineOfSightObservation lineOfSight
+    ) {
+    }
+}
