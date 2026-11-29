@@ -45,6 +45,19 @@ public final class UnifiedCombatSequenceExecutor {
     }
 
     /**
+     * Returns whether a maid is currently allowed to receive NN combat actions.
+     * Sitting and sleeping are explicit owner-controlled standby states.
+     */
+    public static boolean isMaidEligibleForPolicy(EntityMaid maid) {
+        return maid != null
+                && maid.isAlive()
+                && !maid.isRemoved()
+                && !maid.isMaidInSittingPose()
+                && !maid.isSleeping()
+                && maid.getTask() instanceof IAttackTask;
+    }
+
+    /**
      * Validates the complete sequence against the observation and current
      * world before accepting any part of it.
      */
@@ -53,8 +66,8 @@ public final class UnifiedCombatSequenceExecutor {
             CombatObservation observation,
             CombatActionSequence sequence
     ) {
-        if (maid == null || observation == null || sequence == null
-                || !maid.isAlive() || maid.isRemoved()
+        if (!isMaidEligibleForPolicy(maid)
+                || observation == null || sequence == null
                 || !maid.getUUID().equals(observation.maid().uuid())
                 || executions.containsKey(maid.getUUID())
                 || !(maid.getTask() instanceof IAttackTask attackTask)) {
@@ -116,9 +129,9 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
         execution.totalTicks++;
-        if (!maid.isAlive() || maid.isRemoved()
+        if (!isMaidEligibleForPolicy(maid)
                 || !(maid.getTask() instanceof IAttackTask attackTask)) {
-            cancel(maid, "maid unavailable or task changed");
+            cancel(maid, "maid unavailable, in standby, or task changed");
             return;
         }
 
