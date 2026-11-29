@@ -378,3 +378,13 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 - Descriptor normalization is fitted exclusively on training episodes. The autoencoder, reward predictor, contrastive objective, and latent bank are also built from training episodes only. The checkpoint stores exact split indices and the split strategy; the bank stores original dataset indices for validation.
 - Run `tools/training/evaluate_episodic_memory_holdout.py` after training. It encodes held-out episodes as queries and searches only the training latent bank. It reports held-out reward prediction, reconstruction, retrieved reward, action-histogram similarity, and a deterministic random-training-bank baseline.
 - The query descriptor still contains the complete held-out episode, including next observation, actions, and reward. This is a valid offline generalization test for the episode encoder, but it is not yet a live decision-time query. Runtime integration still needs an encoder that consumes only the current observation and any other information available before action selection.
+
+
+### Live-observation episodic memory query and runtime connection
+
+- The offline episode encoder consumes current state, next state, action tokens, reward, and terminal state. That descriptor cannot be constructed at decision time.
+- `ObservationQueryEncoder` is a separate projection trained from current observation vectors only. Its teacher targets are produced by the frozen episodic autoencoder on training episodes; state normalization and teacher targets use the chronological training split only.
+- `tools/training/train_observation_query_encoder.py` exports the live query encoder. `tools/training/evaluate_observation_query_encoder.py` evaluates it using held-out current observations and the training-only latent bank. This is the required gate before enabling runtime retrieval.
+- The persistent Python unified-policy worker accepts optional `--episodic-query-checkpoint` and `--episodic-memory` arguments. It validates schema fingerprints, input/latent dimensions, and exact training split indices, then retrieves the five nearest experiences from the current observation.
+- Forge server config exposes matching optional paths: `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory`. Both must be configured together. Empty values preserve the existing inference behavior.
+- The Java process protocol carries retrieved experience metadata back to the server runtime. The first integration stage logs retrieved experiences for diagnosis; it does not yet feed them into or alter the unified policy's action selection. Policy conditioning on retrieved memories requires a subsequent architecture/training change and separate evaluation.
