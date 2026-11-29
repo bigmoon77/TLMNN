@@ -139,3 +139,20 @@ Run worker protocol tests with:
 python -m unittest discover -s tools/training -p "test_*.py"
 ```
 
+
+
+## Experimental neural episodic memory
+
+The small auxiliary memory prototype learns a 64-dimensional latent representation for each complete experience sequence. It encodes both observations, the ordered action sequence, reward, and terminal flag. The latent bank is useful for similarity-based retrieval of related past episodes.
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank.npz" --device auto
+```
+
+This is an offline experiment. It does not replace the exact replay dataset and is not connected to live policy inference. The autoencoder is lossy, so keep the original experiences until retrieval quality and downstream learning effects have been evaluated.
+
+Run its tests with:
+
+```powershell
+py -m unittest discover -s tools/training -p "test_*.py"
+```
