@@ -7,6 +7,7 @@ import torch
 from episodic_memory import (
     EpisodicMemoryAutoencoder,
     EpisodicMemoryIndex,
+    ObservationQueryEncoder,
     build_episode_descriptors,
     denormalize_descriptors,
     fit_descriptor_normalizer,
@@ -95,6 +96,21 @@ class EpisodicMemoryTests(unittest.TestCase):
         reward_loss.backward()
         self.assertEqual(reward_prediction.shape, (4, 1))
         self.assertIsNotNone(model.reward_predictor[0].weight.grad)
+
+    def test_observation_query_encoder_outputs_normalized_latent(self):
+        observations = torch.randn(5, 12, requires_grad=True)
+        model = ObservationQueryEncoder(observation_size=12, latent_size=4)
+        latent = model(observations)
+        loss = latent.square().mean()
+        loss.backward()
+        self.assertEqual(latent.shape, (5, 4))
+        torch.testing.assert_close(
+            torch.linalg.vector_norm(latent, dim=1),
+            torch.ones(5),
+            atol=1.0e-5,
+            rtol=1.0e-5,
+        )
+        self.assertIsNotNone(model.network[0].weight.grad)
 
     def test_index_returns_most_similar_episode(self):
         vectors = np.asarray([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]], dtype=np.float32)
