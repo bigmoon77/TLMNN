@@ -60,6 +60,26 @@ public final class CombatObservationEncoder {
                 .limit(schema.maxEntities())
                 .map(entity -> entity.entityType().toString())
                 .toList();
+        List<String> terrainGroundBlockIds = new ArrayList<>(
+                schema.terrainRadius() * 2 + 1
+        );
+        List<String> terrainFeetBlockIds = new ArrayList<>(
+                schema.terrainRadius() * 2 + 1
+        );
+        List<String> terrainHeadBlockIds = new ArrayList<>(
+                schema.terrainRadius() * 2 + 1
+        );
+        for (int z = -schema.terrainRadius(); z <= schema.terrainRadius(); z++) {
+            for (int x = -schema.terrainRadius(); x <= schema.terrainRadius(); x++) {
+                TerrainObservation.Cell cell = observation.terrain().cellAt(x, z);
+                terrainGroundBlockIds.add(cell == null
+                        ? "minecraft:air" : cell.groundBlockId().toString());
+                terrainFeetBlockIds.add(cell == null
+                        ? "minecraft:air" : cell.feetBlockId().toString());
+                terrainHeadBlockIds.add(cell == null
+                        ? "minecraft:air" : cell.headBlockId().toString());
+            }
+        }
         List<Integer> inventorySlots = new ArrayList<>(observation.maid().inventory().size());
         List<String> inventoryItemIds = new ArrayList<>(observation.maid().inventory().size());
         List<Integer> inventoryCounts = new ArrayList<>(observation.maid().inventory().size());
@@ -71,11 +91,14 @@ public final class CombatObservationEncoder {
 
         return new EncodedCombatObservation(
                 schema.version(),
-                1,
+                2,
                 schema.fingerprint(),
                 schema.featureNames(),
                 vector,
                 entityTypeIds,
+                terrainGroundBlockIds,
+                terrainFeetBlockIds,
+                terrainHeadBlockIds,
                 inventorySlots,
                 inventoryItemIds,
                 inventoryCounts
@@ -89,6 +112,9 @@ public final class CombatObservationEncoder {
             List<String> featureNames,
             double[] values,
             List<String> entityTypeIds,
+            List<String> terrainGroundBlockIds,
+            List<String> terrainFeetBlockIds,
+            List<String> terrainHeadBlockIds,
             List<Integer> inventorySlots,
             List<String> inventoryItemIds,
             List<Integer> inventoryCounts
@@ -97,11 +123,21 @@ public final class CombatObservationEncoder {
             featureNames = List.copyOf(featureNames);
             values = values.clone();
             entityTypeIds = entityTypeIds == null ? List.of() : List.copyOf(entityTypeIds);
+            terrainGroundBlockIds = terrainGroundBlockIds == null
+                    ? List.of() : List.copyOf(terrainGroundBlockIds);
+            terrainFeetBlockIds = terrainFeetBlockIds == null
+                    ? List.of() : List.copyOf(terrainFeetBlockIds);
+            terrainHeadBlockIds = terrainHeadBlockIds == null
+                    ? List.of() : List.copyOf(terrainHeadBlockIds);
             inventorySlots = inventorySlots == null ? List.of() : List.copyOf(inventorySlots);
             inventoryItemIds = inventoryItemIds == null ? List.of() : List.copyOf(inventoryItemIds);
             inventoryCounts = inventoryCounts == null ? List.of() : List.copyOf(inventoryCounts);
             if (featureNames.size() != values.length) {
                 throw new IllegalArgumentException("Feature names and values must have the same size");
+            }
+            if (terrainGroundBlockIds.size() != terrainFeetBlockIds.size()
+                    || terrainGroundBlockIds.size() != terrainHeadBlockIds.size()) {
+                throw new IllegalArgumentException("Terrain categorical arrays must have equal lengths");
             }
             if (inventorySlots.size() != inventoryItemIds.size()
                     || inventorySlots.size() != inventoryCounts.size()) {
