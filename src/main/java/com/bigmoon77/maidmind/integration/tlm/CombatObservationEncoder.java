@@ -67,6 +67,7 @@ public final class CombatObservationEncoder {
 
         return new EncodedCombatObservation(
                 schema.version(),
+                1,
                 schema.fingerprint(),
                 schema.featureNames(),
                 vector,
@@ -78,6 +79,7 @@ public final class CombatObservationEncoder {
 
     public record EncodedCombatObservation(
             int schemaVersion,
+            int categoricalSchemaVersion,
             String schemaFingerprint,
             List<String> featureNames,
             double[] values,
