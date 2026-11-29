@@ -173,8 +173,9 @@ class UnifiedCombatPolicy(nn.Module):
         )
 
         self.action_embedding = nn.Embedding(5, model_width)
-        self.move_x_embedding = nn.Embedding(GRID_WIDTH + 1, model_width, padding_idx=0)
-        self.move_z_embedding = nn.Embedding(GRID_WIDTH + 1, model_width, padding_idx=0)
+        self.move_cell_embedding = nn.Embedding(
+            GRID_WIDTH * GRID_WIDTH + 1, model_width, padding_idx=0
+        )
         self.target_embedding = nn.Embedding(MAX_ENTITY_TARGETS + 1, model_width, padding_idx=0)
         self.wait_embedding = nn.Embedding(201, model_width, padding_idx=0)
 
@@ -193,8 +194,9 @@ class UnifiedCombatPolicy(nn.Module):
 
         # These heads share the same decoder representation and are not separate policies.
         self.action_type_head = nn.Linear(model_width, 4)
-        self.move_x_head = nn.Linear(model_width, GRID_WIDTH)
-        self.move_z_head = nn.Linear(model_width, GRID_WIDTH)
+        self.move_cell_head = nn.Linear(
+            model_width, GRID_WIDTH * GRID_WIDTH
+        )
         self.target_head = nn.Linear(model_width, MAX_ENTITY_TARGETS)
         self.wait_head = nn.Linear(model_width, 200)
 
@@ -280,11 +282,11 @@ class UnifiedCombatPolicy(nn.Module):
         wait_ticks: Tensor,
     ) -> Tensor:
         action_ids = action_types.clone()
-        move_x_ids = torch.where(
-            action_ids == MOVE_TO_CELL, move_grid_x + GRID_RADIUS + 1, 0
-        )
-        move_z_ids = torch.where(
-            action_ids == MOVE_TO_CELL, move_grid_z + GRID_RADIUS + 1, 0
+        move_cell_ids = torch.where(
+            action_ids == MOVE_TO_CELL,
+            (move_grid_z + GRID_RADIUS) * GRID_WIDTH
+            + (move_grid_x + GRID_RADIUS) + 1,
+            0,
         )
         target_ids = torch.where(
             action_ids == ATTACK_TARGET, target_indices + 1, 0
@@ -292,8 +294,7 @@ class UnifiedCombatPolicy(nn.Module):
         wait_ids = torch.where(action_ids == WAIT, wait_ticks, 0)
         return (
             self.action_embedding(action_ids)
-            + self.move_x_embedding(move_x_ids)
-            + self.move_z_embedding(move_z_ids)
+            + self.move_cell_embedding(move_cell_ids)
             + self.target_embedding(target_ids)
             + self.wait_embedding(wait_ids)
         )
@@ -359,8 +360,7 @@ class UnifiedCombatPolicy(nn.Module):
         )
         return {
             "action_types": self.action_type_head(decoded),
-            "move_grid_x": self.move_x_head(decoded),
-            "move_grid_z": self.move_z_head(decoded),
+            "move_cells": self.move_cell_head(decoded),
             "target_indices": self.target_head(decoded),
             "wait_ticks": self.wait_head(decoded),
         }
@@ -373,14 +373,13 @@ class UnifiedCombatPolicy(nn.Module):
             outputs["action_types"], action_types, valid
         )
         move_mask = valid & (action_types == MOVE_TO_CELL)
-        move_x_loss = _masked_cross_entropy(
-            outputs["move_grid_x"],
-            batch["move_grid_x"] + GRID_RADIUS,
-            move_mask,
+        move_cell_targets = (
+            (batch["move_grid_z"] + GRID_RADIUS) * GRID_WIDTH
+            + (batch["move_grid_x"] + GRID_RADIUS)
         )
-        move_z_loss = _masked_cross_entropy(
-            outputs["move_grid_z"],
-            batch["move_grid_z"] + GRID_RADIUS,
+        move_cell_loss = _masked_cross_entropy(
+            outputs["move_cells"],
+            move_cell_targets,
             move_mask,
         )
         attack_mask = valid & (action_types == ATTACK_TARGET)
@@ -395,7 +394,7 @@ class UnifiedCombatPolicy(nn.Module):
             batch["wait_ticks"] - 1,
             wait_mask,
         )
-        return action_loss + move_x_loss + move_z_loss + attack_loss + wait_loss
+        return action_loss + move_cell_loss + attack_loss + wait_loss
 
     @torch.no_grad()
     def generate(
@@ -407,8 +406,28 @@ class UnifiedCombatPolicy(nn.Module):
         max_steps: int = MAX_STEPS - 1,
     ) -> list[dict[str, int | str]]:
         self.eval()
+        if states.ndim != 2 or states.shape[0] != 1:
+            raise ValueError("generate expects exactly one observation with shape [1, input_size]")
         generated: list[dict[str, int | str]] = []
         device = states.device
+        entity_start = self.maid_feature_count
+        entity_end = entity_start + MAX_ENTITY_TARGETS * 12
+        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
+        entity_features = states[:, entity_start:entity_end].reshape(
+            1, MAX_ENTITY_TARGETS, 12
+        )
+        terrain_features = states[:, entity_end:terrain_end].reshape(
+            1, GRID_WIDTH * GRID_WIDTH, 9
+        )
+        valid_targets = (
+            (entity_features[:, :, 0] > 0.0)
+            & (entity_features[:, :, 7] > 0.0)
+            & (entity_features[:, :, 9] < 0.5)
+        )
+        valid_move_cells = (
+            (terrain_features[:, :, 0] > 0.0)
+            & (terrain_features[:, :, 3] > 0.5)
+        )
         memory, memory_padding = self.encode_environment(
             states,
             entity_type_indices,
@@ -450,7 +469,12 @@ class UnifiedCombatPolicy(nn.Module):
                 memory_key_padding_mask=memory_padding,
             )
             last = decoded[:, -1]
-            action_id = int(self.action_type_head(last).argmax(dim=-1).item())
+            action_logits = self.action_type_head(last)
+            if not torch.any(valid_targets):
+                action_logits[:, ATTACK_TARGET] = -torch.inf
+            if not torch.any(valid_move_cells):
+                action_logits[:, MOVE_TO_CELL] = -torch.inf
+            action_id = int(action_logits.argmax(dim=-1).item())
             if action_id == END_SEQUENCE:
                 generated.append({
                     "actionType": "END_SEQUENCE",
@@ -461,8 +485,15 @@ class UnifiedCombatPolicy(nn.Module):
                 })
                 break
             if action_id == MOVE_TO_CELL:
-                grid_x = int(self.move_x_head(last).argmax(dim=-1).item()) - GRID_RADIUS
-                grid_z = int(self.move_z_head(last).argmax(dim=-1).item()) - GRID_RADIUS
+                move_logits = self.move_cell_head(last).masked_fill(
+                    ~valid_move_cells,
+                    -torch.inf,
+                )
+                if not generated:
+                    move_logits[:, GRID_RADIUS * GRID_WIDTH + GRID_RADIUS] = -torch.inf
+                cell_index = int(move_logits.argmax(dim=-1).item())
+                grid_x = cell_index % GRID_WIDTH - GRID_RADIUS
+                grid_z = cell_index // GRID_WIDTH - GRID_RADIUS
                 generated.append({
                     "actionType": "MOVE_TO_CELL",
                     "gridX": grid_x,
@@ -471,7 +502,11 @@ class UnifiedCombatPolicy(nn.Module):
                     "durationTicks": 0,
                 })
             elif action_id == ATTACK_TARGET:
-                target_index = int(self.target_head(last).argmax(dim=-1).item())
+                target_logits = self.target_head(last).masked_fill(
+                    ~valid_targets,
+                    -torch.inf,
+                )
+                target_index = int(target_logits.argmax(dim=-1).item())
                 generated.append({
                     "actionType": "ATTACK_TARGET",
                     "gridX": 0,
