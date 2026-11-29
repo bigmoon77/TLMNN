@@ -5,7 +5,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -32,7 +31,9 @@ public final class CombatExperienceRecorder {
             return false;
         }
 
+        CombatRewardTracker.INSTANCE.drain(maidUuid);
         pendingSteps.put(maidUuid, new PendingStep(
+                maid,
                 observation,
                 action.id(),
                 maid.level().getGameTime()
@@ -47,19 +48,19 @@ public final class CombatExperienceRecorder {
         for (Map.Entry<UUID, PendingStep> entry : Map.copyOf(pendingSteps).entrySet()) {
             UUID maidUuid = entry.getKey();
             PendingStep pending = entry.getValue();
-            Optional<CombatObservation> nextObservation =
-                    MaidObservationManager.INSTANCE.captureCombatObservation(maidUuid);
-
-            if (nextObservation.isEmpty()) {
+            EntityMaid maid = pending.maid();
+            if (maid.isRemoved() || !maid.isAlive()) {
+                finish(maidUuid, pending, null, true);
                 continue;
             }
 
-            long elapsedTicks = nextObservation.get().gameTime() - pending.gameTime();
-            if (elapsedTicks < stepDurationTicks) {
+            long currentGameTime = maid.level().getGameTime();
+            if (currentGameTime - pending.gameTime() < stepDurationTicks) {
                 continue;
             }
 
-            finish(maidUuid, pending, nextObservation.get(), false);
+            CombatObservation nextObservation = CombatObservation.capture(maid);
+            finish(maidUuid, pending, nextObservation, false);
         }
     }
 
@@ -111,6 +112,13 @@ public final class CombatExperienceRecorder {
         );
     }
 
+    /**
+     * Cancels an unfinished transition when a maid unloads without dying.
+     */
+    public void cancel(UUID maidUuid) {
+        pendingSteps.remove(maidUuid);
+    }
+
     public boolean hasPendingStep(UUID maidUuid) {
         return pendingSteps.containsKey(maidUuid);
     }
@@ -120,6 +128,7 @@ public final class CombatExperienceRecorder {
     }
 
     private record PendingStep(
+            EntityMaid maid,
             CombatObservation observation,
             int actionId,
             long gameTime
