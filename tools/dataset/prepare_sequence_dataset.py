@@ -15,6 +15,8 @@ ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE"
 MAX_STEPS = 32
 GRID_RADIUS = 8
 MAX_ENTITY_TARGETS = 32
+TERRAIN_CELL_COUNT = 17 * 17
+CATEGORICAL_SCHEMA_VERSION = 2
 MAX_WAIT_TICKS = 200
 
 
@@ -34,7 +36,7 @@ def load_schema(path: Path) -> dict[str, Any]:
         raise DatasetError(f"Feature schema is missing fields: {', '.join(missing)}")
     if not isinstance(schema["schemaVersion"], int) or isinstance(schema["schemaVersion"], bool):
         raise DatasetError("Feature schema version must be an integer")
-    if schema.get("categoricalSchemaVersion") != 1:
+    if schema.get("categoricalSchemaVersion") != CATEGORICAL_SCHEMA_VERSION:
         raise DatasetError("Unsupported categorical schema version")
     if not isinstance(schema["fingerprint"], str) or not schema["fingerprint"]:
         raise DatasetError("Feature schema fingerprint must be a non-empty string")
@@ -54,7 +56,7 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         raise ValueError(f"{name} schemaVersion mismatch")
     if encoded.get("schemaFingerprint") != schema["fingerprint"]:
         raise ValueError(f"{name} schemaFingerprint mismatch")
-    if encoded.get("categoricalSchemaVersion") != 1:
+    if encoded.get("categoricalSchemaVersion") != CATEGORICAL_SCHEMA_VERSION:
         raise ValueError(f"{name} categoricalSchemaVersion mismatch")
     if encoded.get("featureNames") != schema["featureNames"]:
         raise ValueError(f"{name} feature order does not match schema")
@@ -76,6 +78,9 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         "inventorySlots",
         "inventoryItemIds",
         "inventoryCounts",
+        "terrainGroundBlockIds",
+        "terrainFeetBlockIds",
+        "terrainHeadBlockIds",
     )
     missing_categorical_fields = [
         field for field in categorical_fields if field not in encoded
@@ -90,6 +95,21 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         raise ValueError(f"{name} entityTypeIds must be an array of at most {MAX_ENTITY_TARGETS} entries")
     if not all(isinstance(entity_type, str) and entity_type for entity_type in entity_types):
         raise ValueError(f"{name} entityTypeIds must contain non-empty strings")
+
+    terrain_blocks = (
+        encoded["terrainGroundBlockIds"],
+        encoded["terrainFeetBlockIds"],
+        encoded["terrainHeadBlockIds"],
+    )
+    if any(
+        not isinstance(block_ids, list)
+        or len(block_ids) != TERRAIN_CELL_COUNT
+        or not all(isinstance(block_id, str) and block_id for block_id in block_ids)
+        for block_ids in terrain_blocks
+    ):
+        raise ValueError(
+            f"{name} terrain block arrays must each contain {TERRAIN_CELL_COUNT} identifiers"
+        )
 
     slots = encoded["inventorySlots"]
     item_ids = encoded["inventoryItemIds"]
@@ -116,6 +136,7 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
     return {
         "values": numeric_values,
         "entity_types": entity_types,
+        "terrain_blocks": list(zip(*terrain_blocks)),
         "inventory": inventory,
     }
 
@@ -268,9 +289,21 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         if observation is not None
         for entity_type in observation["entity_types"]
     })
+    terrain_block_vocabulary = sorted({
+        block_id
+        for record in records
+        for observation in (record["state"], record["next_state"])
+        if observation is not None
+        for block_triplet in observation["terrain_blocks"]
+        for block_id in block_triplet
+    })
     vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
     entity_vocabulary_index = {
         entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
+    }
+    terrain_block_vocabulary_index = {
+        block_id: index + 1
+        for index, block_id in enumerate(terrain_block_vocabulary)
     }
     max_inventory_slots = max(
         (
@@ -296,6 +329,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     action_mask = np.zeros((sample_count, MAX_STEPS), dtype=np.bool_)
     entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
     next_entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
+    terrain_block_indices = np.zeros((sample_count, TERRAIN_CELL_COUNT, 3), dtype=np.int32)
+    next_terrain_block_indices = np.zeros((sample_count, TERRAIN_CELL_COUNT, 3), dtype=np.int32)
     equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
     equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
     next_equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
@@ -318,12 +353,22 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             action_mask[row, step_index] = True
         for entity_index, entity_type in enumerate(record["state"]["entity_types"]):
             entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+        for cell_index, block_triplet in enumerate(record["state"]["terrain_blocks"]):
+            for block_index, block_id in enumerate(block_triplet):
+                terrain_block_indices[row, cell_index, block_index] = (
+                    terrain_block_vocabulary_index[block_id]
+                )
         for slot, item_id, count in record["state"]["inventory"]:
             equipment_item_indices[row, slot] = vocabulary_index[item_id]
             equipment_counts[row, slot] = min(count, 32767)
         if record["next_state"] is not None:
             for entity_index, entity_type in enumerate(record["next_state"]["entity_types"]):
                 next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+            for cell_index, block_triplet in enumerate(record["next_state"]["terrain_blocks"]):
+                for block_index, block_id in enumerate(block_triplet):
+                    next_terrain_block_indices[row, cell_index, block_index] = (
+                        terrain_block_vocabulary_index[block_id]
+                    )
             for slot, item_id, count in record["next_state"]["inventory"]:
                 next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
                 next_equipment_counts[row, slot] = min(count, 32767)
@@ -345,6 +390,11 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         action_mask=action_mask,
         entity_type_indices=entity_type_indices,
         next_entity_type_indices=next_entity_type_indices,
+        terrain_block_indices=terrain_block_indices,
+        next_terrain_block_indices=next_terrain_block_indices,
+        terrain_block_vocabulary=np.asarray(
+            ["<padding>"] + terrain_block_vocabulary, dtype=np.str_
+        ),
         entity_type_vocabulary=np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
         equipment_item_indices=equipment_item_indices,
         equipment_counts=equipment_counts,
@@ -356,7 +406,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         maid_uuids=np.asarray(maid_uuids, dtype=np.str_),
         game_times=game_times,
         schema_version=np.asarray(schema["schemaVersion"], dtype=np.int32),
-        categorical_schema_version=np.asarray(1, dtype=np.int32),
+        categorical_schema_version=np.asarray(CATEGORICAL_SCHEMA_VERSION, dtype=np.int32),
         schema_fingerprint=np.asarray(schema["fingerprint"]),
         feature_names=np.asarray(schema["featureNames"], dtype=np.str_),
     )
@@ -369,6 +419,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "input_size": input_size,
         "max_sequence_steps": MAX_STEPS,
         "entity_type_vocabulary_size": len(entity_vocabulary) + 1,
+        "terrain_block_vocabulary_size": len(terrain_block_vocabulary) + 1,
         "equipment_vocabulary_size": len(vocabulary) + 1,
         "counts": counts,
         "errors": errors,
@@ -378,6 +429,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "action_mask": list(action_mask.shape),
             "entity_type_indices": list(entity_type_indices.shape),
             "next_entity_type_indices": list(next_entity_type_indices.shape),
+            "terrain_block_indices": list(terrain_block_indices.shape),
+            "next_terrain_block_indices": list(next_terrain_block_indices.shape),
             "equipment_item_indices": list(equipment_item_indices.shape),
             "next_equipment_item_indices": list(next_equipment_item_indices.shape),
             "next_states": list(next_states.shape),
