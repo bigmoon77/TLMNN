@@ -69,6 +69,12 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
             raise ValueError(f"{name}[{index}] is not finite")
         numeric_values.append(number)
 
+    entity_types = encoded.get("entityTypeIds", [])
+    if not isinstance(entity_types, list) or len(entity_types) > MAX_ENTITY_TARGETS:
+        raise ValueError(f"{name} entityTypeIds must be an array of at most {MAX_ENTITY_TARGETS} entries")
+    if not all(isinstance(entity_type, str) and entity_type for entity_type in entity_types):
+        raise ValueError(f"{name} entityTypeIds must contain non-empty strings")
+
     slots = encoded.get("inventorySlots", [])
     item_ids = encoded.get("inventoryItemIds", [])
     counts = encoded.get("inventoryCounts", [])
@@ -93,6 +99,7 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
 
     return {
         "values": numeric_values,
+        "entity_types": entity_types,
         "inventory": inventory,
     }
 
@@ -225,7 +232,15 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         for record in records
         for _, item_id, _ in record["state"]["inventory"]
     })
+    entity_vocabulary = sorted({
+        entity_type
+        for record in records
+        for entity_type in record["state"]["entity_types"]
+    })
     vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
+    entity_vocabulary_index = {
+        entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
+    }
     max_inventory_slots = max(
         (slot for record in records for slot, _, _ in record["state"]["inventory"]),
         default=-1,
@@ -242,6 +257,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     target_indices = np.full((sample_count, MAX_STEPS), -1, dtype=np.int16)
     wait_ticks = np.zeros((sample_count, MAX_STEPS), dtype=np.int16)
     action_mask = np.zeros((sample_count, MAX_STEPS), dtype=np.bool_)
+    entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
     equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
     equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
     rewards = np.zeros(sample_count, dtype=np.float32)
@@ -260,6 +276,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             target_indices[row, step_index] = target_index
             wait_ticks[row, step_index] = duration
             action_mask[row, step_index] = True
+        for entity_index, entity_type in enumerate(record["state"]["entity_types"]):
+            entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
         for slot, item_id, count in record["state"]["inventory"]:
             equipment_item_indices[row, slot] = vocabulary_index[item_id]
             equipment_counts[row, slot] = min(count, 32767)
@@ -279,6 +297,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         target_indices=target_indices,
         wait_ticks=wait_ticks,
         action_mask=action_mask,
+        entity_type_indices=entity_type_indices,
+        entity_type_vocabulary=np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
         equipment_item_indices=equipment_item_indices,
         equipment_counts=equipment_counts,
         equipment_vocabulary=np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
@@ -298,6 +318,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "schema_fingerprint": schema["fingerprint"],
         "input_size": input_size,
         "max_sequence_steps": MAX_STEPS,
+        "entity_type_vocabulary_size": len(entity_vocabulary) + 1,
         "equipment_vocabulary_size": len(vocabulary) + 1,
         "counts": counts,
         "errors": errors,
@@ -305,6 +326,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "states": list(states.shape),
             "action_types": list(action_types.shape),
             "action_mask": list(action_mask.shape),
+            "entity_type_indices": list(entity_type_indices.shape),
             "equipment_item_indices": list(equipment_item_indices.shape),
             "next_states": list(next_states.shape),
         },
