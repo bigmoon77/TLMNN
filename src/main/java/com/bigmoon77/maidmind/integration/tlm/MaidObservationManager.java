@@ -175,6 +175,21 @@ public final class MaidObservationManager {
         return Optional.of(TerrainObservation.capture(maid));
     }
 
+    /**
+     * Captures a complete, current combat observation for a loaded maid.
+     *
+     * This is intentionally on-demand. It combines a fresh maid snapshot,
+     * nearby living-entity observations, terrain, and line-of-sight results
+     * into one immutable value for the combat policy.
+     */
+    public Optional<CombatObservation> captureCombatObservation(UUID uuid) {
+        EntityMaid maid = trackedMaids.get(uuid);
+        if (maid == null || maid.isRemoved()) {
+            return Optional.empty();
+        }
+        return Optional.of(CombatObservation.capture(maid));
+    }
+
     public int getTrackedMaidCount() {
         return trackedMaids.size();
     }
