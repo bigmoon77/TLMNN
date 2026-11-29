@@ -278,6 +278,5 @@ public final class LearningTrainingManager {
         if (process != null && process.isAlive()) {
             process.destroyForcibly();
         }
-        training.set(false);
     }
 }
