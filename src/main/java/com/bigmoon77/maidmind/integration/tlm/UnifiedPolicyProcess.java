@@ -162,6 +162,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                 ready.completeExceptionally(exception);
             }
         } catch (Exception exception) {
+            closed.set(true);
             failPending(pending, exception);
             ready.completeExceptionally(exception);
             Request queued;
@@ -251,6 +252,14 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             return;
         }
         requests.offer(STOP_REQUEST);
+        Request queued;
+        while ((queued = requests.poll()) != null) {
+            if (queued != STOP_REQUEST && queued.result() != null) {
+                queued.result().completeExceptionally(
+                        new IllegalStateException("Inference process was closed")
+                );
+            }
+        }
         Process runningProcess = process;
         if (runningProcess != null && runningProcess.isAlive()) {
             runningProcess.destroy();
