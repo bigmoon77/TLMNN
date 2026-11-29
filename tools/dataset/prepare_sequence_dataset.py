@@ -243,19 +243,29 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     vocabulary = sorted({
         item_id
         for record in records
-        for _, item_id, _ in record["state"]["inventory"]
+        for observation in (record["state"], record["next_state"])
+        if observation is not None
+        for _, item_id, _ in observation["inventory"]
     })
     entity_vocabulary = sorted({
         entity_type
         for record in records
-        for entity_type in record["state"]["entity_types"]
+        for observation in (record["state"], record["next_state"])
+        if observation is not None
+        for entity_type in observation["entity_types"]
     })
     vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
     entity_vocabulary_index = {
         entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
     }
     max_inventory_slots = max(
-        (slot for record in records for slot, _, _ in record["state"]["inventory"]),
+        (
+            slot
+            for record in records
+            for observation in (record["state"], record["next_state"])
+            if observation is not None
+            for slot, _, _ in observation["inventory"]
+        ),
         default=-1,
     ) + 1
     max_inventory_slots = max(1, max_inventory_slots)
@@ -271,8 +281,11 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     wait_ticks = np.zeros((sample_count, MAX_STEPS), dtype=np.int16)
     action_mask = np.zeros((sample_count, MAX_STEPS), dtype=np.bool_)
     entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
+    next_entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
     equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
     equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
+    next_equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
+    next_equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
     rewards = np.zeros(sample_count, dtype=np.float32)
     terminals = np.zeros(sample_count, dtype=np.bool_)
     maid_uuids: list[str] = []
@@ -294,6 +307,12 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         for slot, item_id, count in record["state"]["inventory"]:
             equipment_item_indices[row, slot] = vocabulary_index[item_id]
             equipment_counts[row, slot] = min(count, 32767)
+        if record["next_state"] is not None:
+            for entity_index, entity_type in enumerate(record["next_state"]["entity_types"]):
+                next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+            for slot, item_id, count in record["next_state"]["inventory"]:
+                next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
+                next_equipment_counts[row, slot] = min(count, 32767)
         rewards[row] = record["reward"]
         terminals[row] = record["terminal"]
         maid_uuids.append(record["maid_uuid"])
@@ -311,9 +330,12 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         wait_ticks=wait_ticks,
         action_mask=action_mask,
         entity_type_indices=entity_type_indices,
+        next_entity_type_indices=next_entity_type_indices,
         entity_type_vocabulary=np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
         equipment_item_indices=equipment_item_indices,
         equipment_counts=equipment_counts,
+        next_equipment_item_indices=next_equipment_item_indices,
+        next_equipment_counts=next_equipment_counts,
         equipment_vocabulary=np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
         rewards=rewards,
         terminals=terminals,
@@ -340,7 +362,9 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "action_types": list(action_types.shape),
             "action_mask": list(action_mask.shape),
             "entity_type_indices": list(entity_type_indices.shape),
+            "next_entity_type_indices": list(next_entity_type_indices.shape),
             "equipment_item_indices": list(equipment_item_indices.shape),
+            "next_equipment_item_indices": list(next_equipment_item_indices.shape),
             "next_states": list(next_states.shape),
         },
     }
