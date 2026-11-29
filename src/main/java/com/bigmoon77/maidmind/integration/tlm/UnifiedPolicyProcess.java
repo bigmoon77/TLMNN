@@ -161,10 +161,10 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         readyObject.get("schemaVersion").getAsInt(),
                         readyObject.get("schemaFingerprint").getAsString(),
                         readyObject.get("device").getAsString(),
-                readyObject.has("episodicMemoryEnabled")
-                        && readyObject.get("episodicMemoryEnabled").getAsBoolean(),
-                readyObject.has("episodicMemoryEntries")
-                        ? readyObject.get("episodicMemoryEntries").getAsInt() : 0
+                        readyObject.has("episodicMemoryEnabled")
+                                && readyObject.get("episodicMemoryEnabled").getAsBoolean(),
+                        readyObject.has("episodicMemoryEntries")
+                                ? readyObject.get("episodicMemoryEntries").getAsInt() : 0
                 ));
 
                 while (!closed.get()) {
