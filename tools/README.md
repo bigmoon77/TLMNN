@@ -292,3 +292,8 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 ```
 
 Compare held-out reward prediction, retrieved reward, top-decile Precision@5, positive-reward rate, and action-histogram cosine against the random-bank baseline. Keep runtime retrieval disabled until retrieval quality is consistently better than random.
+
+
+### Evaluate reward-based reranking
+
+The live-observation evaluator automatically prints a `reward_reranking` sweep. It considers the top 20/50/100 state-similar training memories and reranks them using historical reward percentile weights 0, 0.25, 0.5, 1, and 2. Weight 0 provides the candidate-pool state-only baseline. Compare retrieved reward and top-decile Precision@K against action-histogram cosine and neighbor similarity; increasing reward alone is insufficient if behavioral relevance collapses. This is evaluation-only and does not alter the model or runtime behavior.
