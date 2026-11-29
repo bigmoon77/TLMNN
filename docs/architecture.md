@@ -34,7 +34,7 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `EntityJoinLevelEvent` detects maid entities on the logical server.
 - `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world and logs the maid's health/alive/removal-reason state for death-path diagnosis.
 - `MaidObservationManager` tracks loaded maids by UUID and refreshes their observations every 20 server ticks.
-- `MaidSnapshot` copies coordinates, health, task id, and inventory values into an immutable snapshot.
+- `MaidSnapshot` copies coordinates, health, velocity, yaw/pitch, grounded state, task metadata, and inventory values into an immutable snapshot. Task metadata is retained for diagnostics and excluded from the NN input.
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
@@ -236,8 +236,19 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 - CombatSequenceRecorder encodes and persists a completed sequence to the separate world file `maidmind/combat_action_sequences.jsonl`. The old single-action replay file is retained for compatibility and is not mixed into sequence supervision.
 - Encoded observations retain the fixed numeric vector plus categorical inventory slot/item/count arrays.
 - `tools/dataset/prepare_sequence_dataset.py` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
-- The current change establishes the sequence contract, persistence boundary, and offline dataset format. Numeric observation schema version 2 additionally captures maid velocity/orientation and health ratio; categorical schema version 1 preserves entity types and inventory item identities. It does not yet connect a neural model to live maid control or implement the sequence executor/training loop; those must consume this contract without splitting the policy.
+- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 1 preserves entity types and inventory item identities. Java runtime inference and exact waypoint execution remain unimplemented and must consume this contract without splitting the policy.
 
 ### Non-negotiable design check
 
 Any proposed implementation, optimization, or refactor must preserve one shared neural network that jointly learns route generation and attack decisions. Separate movement/attack networks, a movement planner that silently chooses a route, or a combat heuristic that overrides generated tokens violate this requirement.
+
+
+### Unified model implementation
+
+- `tools/training/unified_combat_policy.py` implements one shared neural network.
+- The environment encoder creates tokens for maid state, 32 entity slots, 289 terrain cells, and inventory slots. Entity types and item identifiers use learned categorical embeddings.
+- One Transformer encoder fuses the environment tokens. One autoregressive Transformer decoder generates the mixed action sequence.
+- Action-type, x/z waypoint, attack-target, and wait-duration projections are heads over the same decoder representation. They are not separate networks or independent policies.
+- The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. END_SEQUENCE is supervised as the stop token.
+- Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
+- The checkpoint stores the numeric schema fingerprint and categorical vocabularies. Any Java inference bridge must validate these before accepting a model.
