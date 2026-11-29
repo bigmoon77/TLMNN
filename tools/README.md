@@ -178,6 +178,28 @@ py tools/training/evaluate_episodic_memory.py --dataset "run/saves/New World/mai
 
 Compare the new effective rank and retrieval metrics with the original model. A higher effective rank alone is not sufficient; retrieval should also outperform the random-neighbor baseline while reconstruction remains useful.
 
+### Train reward-aware episodic memory
+
+The reward-aware experiment retains feature normalization and VICReg regularization, and adds:
+- A latent reward-prediction head trained against tanh-scaled sequence rewards.
+- A soft contrastive target combining current-observation similarity and reward similarity.
+- Evaluation of reward prediction MAE, RMSE, correlation, and a mean-reward baseline.
+
+Keep the existing original and VICReg checkpoints/banks. Train the new experiment into separate files:
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_semantic.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic.npz" --device auto
+```
+
+The default weights are `--reward-weight 0.2` and `--contrastive-weight 0.05`. The contrastive target balances current-state similarity and reward similarity with `--state-similarity-weight 0.5`. The similarity scale and temperatures can be tuned independently.
+
+Evaluate using the normal evaluator. Compare reward prediction against its mean baseline, and compare leave-one-out retrieval against the random-neighbor baseline. Do not select a model from Effective Rank alone.
+
+```powershell
+py tools/training/evaluate_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory_semantic.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_semantic.npz" --top-k 5 --query-index 0 --device auto
+```
+
+
 ### Evaluate episodic-memory retrieval
 
 After training the episodic-memory encoder, run leave-one-out retrieval evaluation:
