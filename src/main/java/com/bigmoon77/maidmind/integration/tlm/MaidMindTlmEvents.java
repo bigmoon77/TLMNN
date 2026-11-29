@@ -1,5 +1,6 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
+import com.bigmoon77.maidmind.MaidMind;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.TickEvent;
@@ -31,16 +32,30 @@ public final class MaidMindTlmEvents {
     @SubscribeEvent
     public void onLivingHurt(LivingHurtEvent event) {
         LivingEntity victim = event.getEntity();
-        if (victim.level().isClientSide()) {
+        if (victim.level().isClientSide() || event.getAmount() <= 0.0F) {
             return;
         }
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDamageDealt(attacker.getUUID(), event.getAmount());
+            MaidMind.LOGGER.debug(
+                    "[CombatReward] DamageDealt: maid={} target={} targetType={} amount={}",
+                    attacker.getUUID(),
+                    victim.getUUID(),
+                    victim.getType(),
+                    event.getAmount()
+            );
         }
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDamageReceived(maid.getUUID(), event.getAmount());
+            MaidMind.LOGGER.debug(
+                    "[CombatReward] DamageReceived: maid={} attacker={} attackerType={} amount={}",
+                    maid.getUUID(),
+                    event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getUUID(),
+                    event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getType(),
+                    event.getAmount()
+            );
         }
     }
 
@@ -53,10 +68,22 @@ public final class MaidMindTlmEvents {
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDefeat(attacker.getUUID());
+            MaidMind.LOGGER.debug(
+                    "[CombatReward] Defeat: maid={} target={} targetType={}",
+                    attacker.getUUID(),
+                    victim.getUUID(),
+                    victim.getType()
+            );
         }
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
+            MaidMind.LOGGER.debug(
+                    "[CombatReward] Death: maid={} source={} sourceType={}",
+                    maid.getUUID(),
+                    event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getUUID(),
+                    event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getType()
+            );
         }
     }
 
