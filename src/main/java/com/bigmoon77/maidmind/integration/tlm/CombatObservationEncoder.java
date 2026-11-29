@@ -135,9 +135,13 @@ public final class CombatObservationEncoder {
             if (featureNames.size() != values.length) {
                 throw new IllegalArgumentException("Feature names and values must have the same size");
             }
-            if (terrainGroundBlockIds.size() != terrainFeetBlockIds.size()
+            if (entityTypeIds.size() > CombatActionSequence.MAX_ENTITY_TARGETS) {
+                throw new IllegalArgumentException("Entity type array exceeds the configured target slots");
+            }
+            if (terrainGroundBlockIds.size() != CombatActionSequence.GRID_WIDTH * CombatActionSequence.GRID_WIDTH
+                    || terrainGroundBlockIds.size() != terrainFeetBlockIds.size()
                     || terrainGroundBlockIds.size() != terrainHeadBlockIds.size()) {
-                throw new IllegalArgumentException("Terrain categorical arrays must have equal lengths");
+                throw new IllegalArgumentException("Terrain categorical arrays must contain the fixed 17x17 grid");
             }
             if (inventorySlots.size() != inventoryItemIds.size()
                     || inventorySlots.size() != inventoryCounts.size()) {
