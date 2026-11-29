@@ -66,6 +66,13 @@ public final class MaidMindTlmEvents {
             return;
         }
 
+        MaidMind.LOGGER.info(
+                "[CombatReward] LivingDeathEvent received: entity={} entityType={} maid={}",
+                victim.getUUID(),
+                victim.getType(),
+                victim instanceof EntityMaid
+        );
+
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDefeat(attacker.getUUID());
             MaidMind.LOGGER.debug(
@@ -78,7 +85,7 @@ public final class MaidMindTlmEvents {
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
-            MaidMind.LOGGER.debug(
+            MaidMind.LOGGER.info(
                     "[CombatReward] Death: maid={} source={} sourceType={}",
                     maid.getUUID(),
                     event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getUUID(),
