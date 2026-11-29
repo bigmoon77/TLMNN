@@ -8,7 +8,6 @@ import net.minecraft.server.MinecraftServer;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.CompletableFuture;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -31,7 +30,7 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile Path pendingCheckpointPath;
     private volatile Runnable pendingCheckpointPromotion;
     private volatile boolean checkpointSwapStarting;
-    private MinecraftServer server;
+    private volatile MinecraftServer server;
     private volatile boolean workerReady;
     private volatile UnifiedPolicyProcess.WorkerStatus workerStatus;
     private int tickCounter;
