@@ -18,7 +18,7 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
 
     def test_action_histograms_are_l2_normalized(self):
         dataset = {
-            "action_types": np.asarray([[0, 0, 1, 3], [2, 2, 2, 3]], dtype=np.int64),
+            "action_types": np.asarray([[0, 0, 1, 3], [0, 2, 2, 3]], dtype=np.int64),
             "action_mask": np.asarray(
                 [[True, True, True, True], [True, True, True, False]],
                 dtype=np.bool_,
