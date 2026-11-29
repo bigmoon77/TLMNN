@@ -40,6 +40,10 @@ public final class CombatExperienceStorage {
     private static final Gson GSON = new GsonBuilder()
             .registerTypeAdapter(ResourceLocation.class, new ResourceLocationAdapter())
             .disableHtmlEscaping()
+            .create();
+
+    private static final Gson PRETTY_GSON = new GsonBuilder()
+            .disableHtmlEscaping()
             .setPrettyPrinting()
             .create();
 
@@ -183,7 +187,7 @@ public final class CombatExperienceStorage {
             Files.createDirectories(schemaPath.getParent());
             Files.writeString(
                     schemaPath,
-                    GSON.toJson(metadata),
+                    PRETTY_GSON.toJson(metadata),
                     StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING,
