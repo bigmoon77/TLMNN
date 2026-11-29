@@ -144,3 +144,15 @@ The first learning baseline is combat with a single policy:
 4. Record damage dealt/received, defeats, survival, and time to defeat.
 5. Update shared model parameters and per-maid memory.
 6. Persist learned state per world.
+
+## Initial combat policy baseline
+
+- `InitialCombatPolicy` is a deterministic heuristic policy used to validate the complete action-to-experience path before neural-network inference is connected.
+- The policy runs every 20 server ticks and considers only loaded, living maids whose current TLM task implements `IAttackTask`.
+- It selects the nearest living, non-allied entity accepted by the maid's `IAttackTask.canAttack(maid, target)` rule.
+- The baseline selects `APPROACH_TARGET` when the target is farther than 3.5 blocks or not visible, `RETREAT_FROM_TARGET` when maid health is at or below 35% and the target is within 5 blocks, and `ATTACK_TARGET` otherwise.
+- No target means no action is submitted. The policy does not issue `HOLD`, so it does not clear TLM's existing movement when there is no eligible target.
+- At most one action can be active per maid because the experience recorder rejects a second action while a step is pending.
+- The policy is opt-in through the server config key `enable_initial_combat_policy` in `maidmind-server.toml`. Its default is `false`; existing TLM combat behavior remains in control until the server owner enables it.
+- Accepted actions are logged with the `[InitialCombatPolicy]` prefix. The corresponding `[CombatExperience] Stored` line confirms that the action window produced a replay sample.
+- This heuristic is a test baseline, not neural-network inference or learning. It provides a reproducible way to exercise action validation, TLM Brain handoff, reward collection, and replay-buffer insertion before replacing the decision function with an NN policy.
