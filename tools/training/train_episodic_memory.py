@@ -96,6 +96,11 @@ def main() -> int:
         model.train()
         epoch_started = time.perf_counter()
         total_loss = 0.0
+        reconstruction_total = 0.0
+        variance_total = 0.0
+        covariance_total = 0.0
+        contrastive_total = 0.0
+        reward_total = 0.0
         sample_total = 0
         for batch, reward_target in loader:
             batch = batch.to(device)
@@ -132,11 +137,22 @@ def main() -> int:
             )
             loss.backward()
             optimizer.step()
-            total_loss += float(loss.detach()) * batch.shape[0]
-            sample_total += batch.shape[0]
+            batch_count = batch.shape[0]
+            total_loss += float(loss.detach()) * batch_count
+            reconstruction_total += float(reconstruction_loss.detach()) * batch_count
+            variance_total += float(variance_loss.detach()) * batch_count
+            covariance_total += float(covariance_loss.detach()) * batch_count
+            contrastive_total += float(contrastive_loss.detach()) * batch_count
+            reward_total += float(reward_prediction_loss.detach()) * batch_count
+            sample_total += batch_count
         print(
             f"[EpisodicMemory] epoch={epoch}/{args.epochs} "
             f"loss={total_loss / max(1, sample_total):.8f} "
+            f"reconstruction={reconstruction_total / max(1, sample_total):.6f} "
+            f"variance={variance_total / max(1, sample_total):.6f} "
+            f"covariance={covariance_total / max(1, sample_total):.6f} "
+            f"contrastive={contrastive_total / max(1, sample_total):.6f} "
+            f"reward={reward_total / max(1, sample_total):.6f} "
             f"seconds={time.perf_counter() - epoch_started:.2f}",
             flush=True,
         )
