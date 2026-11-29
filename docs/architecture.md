@@ -291,3 +291,12 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The Python worker runs model generation inside `torch.inference_mode()`, reports its measured inference duration in the JSON response, and synchronizes CUDA around the timed region when CUDA is selected.
 - Completion is marshalled back to the logical server thread. Failed requests are logged and can be retried on a later scheduling interval.
 - This integration is inference-only. Generated tokens are not yet executed, and are not sent to TLM navigation, `CombatActionController`, or any heuristic. Exact live validation and direct waypoint actuation remain the next runtime milestone.
+
+
+### In-game learning mode commands
+
+- The server operator can inspect the selected mode with `/maidmind learning status`.
+- The mode is selected with `/maidmind learning mode <inference_only|continuous|batch>`. The command requires permission level 2 and is registered through Forge's `RegisterCommandsEvent`.
+- `inference_only` is the safe default on every server start. It uses the loaded model without changing its weights.
+- `continuous` and `batch` are selectable mode states for the planned background-learning pipeline. Their trainer, replay-buffer scheduling, and model activation behavior are not connected yet; selecting either mode currently leaves inference active and reports this limitation in chat. This prevents the command from implying that training is already running.
+- The selected mode is held for the current server session. Persistent mode preferences and actual training-mode behavior will be added with the learning worker and model lifecycle.
