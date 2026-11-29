@@ -113,6 +113,28 @@ def denormalize_descriptors(descriptors: np.ndarray, mean: np.ndarray, std: np.n
     return (values * std_values[None, :] + mean_values[None, :]).astype(np.float32, copy=False)
 
 
+def fit_reward_transform_scale(rewards: np.ndarray, percentile: float = 90.0) -> float:
+    """Fit a robust log-reward scale using training rewards only."""
+    values = np.asarray(rewards, dtype=np.float32).reshape(-1)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise ValueError("rewards must be a non-empty finite array")
+    if not 0.0 < percentile <= 100.0:
+        raise ValueError("percentile must be in (0, 100]")
+    log_magnitudes = np.log1p(np.abs(values))
+    return max(float(np.percentile(log_magnitudes, percentile)), 1.0)
+
+
+def transform_reward_targets(rewards: np.ndarray, scale: float) -> np.ndarray:
+    """Preserve reward ordering while compressing heavy-tailed magnitudes."""
+    values = np.asarray(rewards, dtype=np.float32)
+    if not np.isfinite(values).all():
+        raise ValueError("rewards must be finite")
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("reward transform scale must be finite and positive")
+    transformed = np.sign(values) * np.log1p(np.abs(values)) / float(scale)
+    return np.tanh(transformed).astype(np.float32, copy=False)
+
+
 def vicreg_regularization_loss(latent: Tensor, variance_epsilon: float = 1.0e-4) -> tuple[Tensor, Tensor]:
     """Return VICReg-style variance and covariance penalties for a latent batch."""
     if latent.ndim != 2 or latent.shape[0] < 2 or latent.shape[1] < 1:
