@@ -3,7 +3,10 @@ package com.bigmoon77.maidmind.integration.tlm;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Comparator;
 import java.util.UUID;
@@ -19,8 +22,7 @@ public final class CombatActionController {
     public static final CombatActionController INSTANCE = new CombatActionController();
 
     private static final double MOVEMENT_SPEED = 1.0;
-    private static final double RETREAT_DISTANCE = 4.0;
-    private static final double TARGET_SEARCH_RADIUS = 32.0;
+    private static final double TARGET_SEARCH_RADIUS = CombatObservation.DEFAULT_ENTITY_RADIUS;
 
     private CombatActionController() {
     }
@@ -87,11 +89,15 @@ public final class CombatActionController {
     ) {
         switch (action) {
             case HOLD -> {
+                maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
                 maid.getNavigation().stop();
                 return CombatActionResult.ACCEPTED;
             }
             case APPROACH_TARGET -> {
-                maid.getNavigation().moveTo(target, MOVEMENT_SPEED);
+                maid.getBrain().setMemory(
+                        MemoryModuleType.WALK_TARGET,
+                        new WalkTarget(target, (float) MOVEMENT_SPEED, 1)
+                );
                 return CombatActionResult.ACCEPTED;
             }
             case RETREAT_FROM_TARGET -> {
@@ -100,8 +106,11 @@ public final class CombatActionController {
                         : CombatActionResult.NO_SAFE_RETREAT_POSITION;
             }
             case ATTACK_TARGET -> {
-                maid.setTarget(target);
-                maid.getNavigation().moveTo(target, MOVEMENT_SPEED);
+                maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+                maid.getBrain().setMemory(
+                        MemoryModuleType.WALK_TARGET,
+                        new WalkTarget(target, (float) MOVEMENT_SPEED, 1)
+                );
                 return CombatActionResult.ACCEPTED;
             }
             default -> throw new IllegalStateException("Unhandled combat action: " + action);
@@ -148,12 +157,15 @@ public final class CombatActionController {
             return false;
         }
 
-        return maid.getNavigation().moveTo(
-                destinationX,
-                destinationY,
-                destinationZ,
-                MOVEMENT_SPEED
+        maid.getBrain().setMemory(
+                MemoryModuleType.WALK_TARGET,
+                new WalkTarget(
+                        new Vec3(destinationX, destinationY, destinationZ),
+                        (float) MOVEMENT_SPEED,
+                        0
+                )
         );
+        return true;
     }
 
     private LivingEntity findTarget(EntityMaid maid, UUID targetUuid) {
