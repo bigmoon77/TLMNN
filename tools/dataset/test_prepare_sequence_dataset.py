@@ -126,7 +126,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             output_path = root / "combat_sequence_dataset.npz"
             schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
             input_path.write_text(
-                json.dumps(self.make_record(), ensure_ascii=False) + "\\n",
+                json.dumps(self.make_record(), ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
 
