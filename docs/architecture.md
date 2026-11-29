@@ -271,7 +271,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Entity, terrain-block, and equipment identifiers are mapped through the exact vocabularies stored in the checkpoint. Unknown categorical identifiers use vocabulary index 0 (padding/unknown). Inventory slots outside the checkpoint's trained slot shape are rejected to avoid silently dropping equipment context.
 - Each response contains the model-generated ordered `actions` array and an explicit final `END_SEQUENCE` token. The worker does not inspect the Minecraft world, issue game commands, select alternate routes, or override the model.
 - Standard output is reserved for protocol JSON. Startup and request failures are represented as JSON objects; Python diagnostics remain on standard error.
-- This establishes a process boundary for Java integration and allows model execution to stay off the Minecraft server tick. Java-side process lifecycle, request scheduling, response validation against live entities/terrain, and exact waypoint execution remain to be implemented.
+- Java owns the worker lifecycle, schedules requests asynchronously, validates returned sequences against the live world, and hands them to the exact waypoint executor. Continuous mode may set the request's `stochastic` flag to enable masked categorical exploration.
 
 ### Java inference process bridge
 
@@ -311,5 +311,5 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The server operator can inspect the selected mode with `/maidmind learning status`.
 - The mode is selected with `/maidmind learning mode <inference_only|continuous|batch>`. The command requires permission level 2 and is registered through Forge's `RegisterCommandsEvent`.
 - `inference_only` is the safe default on every server start. It uses the loaded model without changing its weights.
-- `continuous` and `batch` are selectable mode states for the planned background-learning pipeline. Their trainer, replay-buffer scheduling, and model activation behavior are not connected yet; selecting either mode currently leaves inference active and reports this limitation in chat. This prevents the command from implying that training is already running.
+- `continuous` and `batch` are connected to the background training manager and candidate-model activation lifecycle described below.
 - The selected mode is held for the current server session. Persistent mode preferences and actual training-mode behavior will be added with the learning worker and model lifecycle.
