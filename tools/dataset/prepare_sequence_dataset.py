@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
 import sys
+import struct
 from pathlib import Path
 from typing import Any
 
-RECORD_VERSION = 1
+SUPPORTED_RECORD_VERSIONS = {1, 2}
 ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3}
 MAX_STEPS = 32
 GRID_RADIUS = 8
@@ -63,16 +65,28 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         raise ValueError(f"{name} feature order does not match schema")
 
     values = encoded.get("values")
-    if not isinstance(values, list) or len(values) != schema["inputSize"]:
-        raise ValueError(f"{name} values must contain exactly {schema['inputSize']} numbers")
-    numeric_values: list[float] = []
-    for index, value in enumerate(values):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{name}[{index}] is not numeric")
-        number = float(value)
+    if isinstance(values, str):
+        try:
+            packed = base64.b64decode(values, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise ValueError(f"{name} values are not valid base64") from exc
+        expected_bytes = schema["inputSize"] * 4
+        if len(packed) != expected_bytes:
+            raise ValueError(f"{name} float32 payload must contain exactly {expected_bytes} bytes")
+        numeric_values = list(struct.unpack(f"<{schema['inputSize']}f", packed))
+    elif isinstance(values, list):
+        if len(values) != schema["inputSize"]:
+            raise ValueError(f"{name} values must contain exactly {schema['inputSize']} numbers")
+        numeric_values = []
+        for index, value in enumerate(values):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name}[{index}] is not numeric")
+            numeric_values.append(float(value))
+    else:
+        raise ValueError(f"{name} values must be a numeric array or base64 float32 payload")
+    for index, number in enumerate(numeric_values):
         if not math.isfinite(number):
             raise ValueError(f"{name}[{index}] is not finite")
-        numeric_values.append(number)
 
     categorical_fields = (
         "entityTypeIds",
@@ -145,8 +159,9 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
 def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(record, dict):
         raise ValueError("record must be a JSON object")
-    if record.get("schemaVersion") != RECORD_VERSION:
-        raise ValueError(f"unsupported sequence record schemaVersion: {record.get('schemaVersion')}")
+    record_version = record.get("schemaVersion")
+    if record_version not in SUPPORTED_RECORD_VERSIONS:
+        raise ValueError(f"unsupported sequence record schemaVersion: {record_version}")
 
     experience = record.get("experience")
     if not isinstance(experience, dict):
