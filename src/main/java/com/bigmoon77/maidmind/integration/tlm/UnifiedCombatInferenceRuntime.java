@@ -123,6 +123,10 @@ public final class UnifiedCombatInferenceRuntime {
 
         for (EntityMaid maid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
             UUID maidUuid = maid.getUUID();
+            if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maidUuid)) {
+                UnifiedCombatSequenceExecutor.INSTANCE.tick(maid);
+                continue;
+            }
             if (!maid.isAlive() || maid.isRemoved()
                     || !(maid.getTask() instanceof IAttackTask)
                     || inFlightMaids.contains(maidUuid)) {
@@ -140,6 +144,8 @@ public final class UnifiedCombatInferenceRuntime {
                 policyProcess.submit(encoded).whenComplete((inferenceResult, exception) -> {
                     try {
                         minecraftServer.execute(() -> completeInference(
+                                maid,
+                                observation,
                                 maidUuid,
                                 observation.gameTime(),
                                 inferenceResult,
@@ -163,6 +169,8 @@ public final class UnifiedCombatInferenceRuntime {
     }
 
     private void completeInference(
+            EntityMaid maid,
+            CombatObservation observation,
             UUID maidUuid,
             long observationGameTime,
             UnifiedPolicyProcess.InferenceResult inferenceResult,
@@ -185,6 +193,13 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         CombatActionSequence sequence = inferenceResult.sequence();
+        if (!maid.isRemoved() && maid.isAlive()
+                && !UnifiedCombatSequenceExecutor.INSTANCE.start(maid, observation, sequence)) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] Generated sequence rejected by live executor: maid={} gameTime={}",
+                    maidUuid, observationGameTime
+            );
+        }
         inferenceCount++;
         captureEncodeNanos += captureEncodeElapsedNanos;
         roundTripNanos += roundTripElapsedNanos;
@@ -202,6 +217,7 @@ public final class UnifiedCombatInferenceRuntime {
 
     public void onMaidUnloaded(UUID maidUuid) {
         inFlightMaids.remove(maidUuid);
+        UnifiedCombatSequenceExecutor.INSTANCE.onMaidUnloaded(maidUuid);
     }
 
     public void stop() {
@@ -212,6 +228,7 @@ public final class UnifiedCombatInferenceRuntime {
         tickCounter = 0;
         resetMetrics();
         inFlightMaids.clear();
+        UnifiedCombatSequenceExecutor.INSTANCE.clear();
         if (currentProcess != null) {
             currentProcess.close();
         }
