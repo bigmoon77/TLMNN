@@ -37,3 +37,7 @@ replay_pid*
 # OS
 .DS_Store
 Thumbs.db
+
+# Offline training artifacts
+tools/output/
+*.npz
