@@ -167,7 +167,13 @@ class UnifiedCombatPolicy(nn.Module):
         )
         self.entity_position_embedding = nn.Embedding(MAX_ENTITY_TARGETS, model_width)
         self.terrain_projection = nn.Linear(9, model_width)
-        self.terrain_block_embedding = nn.Embedding(
+        self.terrain_ground_embedding = nn.Embedding(
+            terrain_block_vocabulary_size, model_width, padding_idx=0
+        )
+        self.terrain_feet_embedding = nn.Embedding(
+            terrain_block_vocabulary_size, model_width, padding_idx=0
+        )
+        self.terrain_head_embedding = nn.Embedding(
             terrain_block_vocabulary_size, model_width, padding_idx=0
         )
         self.terrain_position_embedding = nn.Embedding(
@@ -260,7 +266,9 @@ class UnifiedCombatPolicy(nn.Module):
         ).unsqueeze(0)
         terrain_tokens = (
             self.terrain_projection(terrain_features)
-            + self.terrain_block_embedding(terrain_block_indices).sum(dim=2)
+            + self.terrain_ground_embedding(terrain_block_indices[:, :, 0])
+            + self.terrain_feet_embedding(terrain_block_indices[:, :, 1])
+            + self.terrain_head_embedding(terrain_block_indices[:, :, 2])
             + self.terrain_position_embedding(terrain_positions)
         )
         terrain_padding = terrain_features[:, :, 0] <= 0.0
