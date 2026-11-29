@@ -18,7 +18,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             "schemaVersion": 2,
             "categoricalSchemaVersion": 1,
             "schemaFingerprint": "sequence-test-fingerprint",
-            "categoricalSchemaVersion": 1,
             "featureNames": ["maid.health", "maid.inventory"],
             "values": [0.5, 1.0],
             "entityTypeIds": ["minecraft:zombie"],
