@@ -37,6 +37,87 @@ def top_k_indices(similarities: np.ndarray, query_index: int, top_k: int) -> np.
     return candidates[np.argsort(-row[candidates])]
 
 
+
+def compute_latent_statistics(vectors: np.ndarray, pair_sample_count: int = 100_000, seed: int = 7) -> dict[str, float | int]:
+    """Measure latent spread, effective dimensionality, and random-pair similarity."""
+    values = np.asarray(vectors, dtype=np.float32)
+    if values.ndim != 2 or values.shape[0] < 2 or values.shape[1] == 0:
+        raise ValueError("latent vectors must be a 2D array with at least two rows")
+    if not np.isfinite(values).all() or pair_sample_count <= 0:
+        raise ValueError("latent vectors must be finite and pair_sample_count positive")
+    norms = np.linalg.norm(values, axis=1)
+    normalized = values / np.maximum(norms[:, None], 1.0e-8)
+    dimension_std = np.std(values, axis=0)
+    centered = values - np.mean(values, axis=0, keepdims=True)
+    covariance = (centered.T @ centered) / max(1, values.shape[0] - 1)
+    eigenvalues = np.maximum(np.linalg.eigvalsh(covariance), 0.0)
+    eigenvalue_sum = float(np.sum(eigenvalues))
+    effective_rank = eigenvalue_sum ** 2 / max(float(np.sum(eigenvalues ** 2)), 1.0e-20)
+    rng = np.random.default_rng(seed)
+    first = rng.integers(0, values.shape[0], size=pair_sample_count)
+    second = rng.integers(0, values.shape[0] - 1, size=pair_sample_count)
+    second += second >= first
+    pair_cosines = np.sum(normalized[first] * normalized[second], axis=1)
+    return {
+        "latent_norm_mean": float(np.mean(norms)),
+        "latent_norm_std": float(np.std(norms)),
+        "latent_dimension_std_mean": float(np.mean(dimension_std)),
+        "latent_dimension_std_min": float(np.min(dimension_std)),
+        "latent_dimension_std_max": float(np.max(dimension_std)),
+        "latent_active_dimensions": int(np.count_nonzero(dimension_std > max(float(np.max(dimension_std)) * 1.0e-3, 1.0e-8))),
+        "latent_effective_rank": float(effective_rank),
+        "random_pair_cosine_mean": float(np.mean(pair_cosines)),
+        "random_pair_cosine_std": float(np.std(pair_cosines)),
+        "random_pair_cosine_p95": float(np.percentile(pair_cosines, 95)),
+        "random_pair_cosine_p99": float(np.percentile(pair_cosines, 99)),
+    }
+
+
+def compute_reconstruction_metrics(descriptors: np.ndarray, reconstruction: np.ndarray, observation_size: int) -> dict[str, float]:
+    """Report reconstruction error for each semantic section of an episode descriptor."""
+    target = np.asarray(descriptors, dtype=np.float32)
+    predicted = np.asarray(reconstruction, dtype=np.float32)
+    action_end = 2 * observation_size + 32 * 9
+    if target.ndim != 2 or target.shape != predicted.shape or observation_size <= 0 or action_end + 2 != target.shape[1]:
+        raise ValueError("descriptor shapes do not match the expected episode layout")
+    sections = {
+        "state": (0, observation_size),
+        "next_state": (observation_size, 2 * observation_size),
+        "actions": (2 * observation_size, action_end),
+        "reward": (action_end, action_end + 1),
+        "terminal": (action_end + 1, action_end + 2),
+    }
+    return {
+        name: float(np.mean((predicted[:, start:end] - target[:, start:end]) ** 2))
+        for name, (start, end) in sections.items()
+    }
+
+
+def compute_random_neighbor_baseline(rewards: np.ndarray, action_histograms: np.ndarray, top_k: int, seed: int = 11) -> dict[str, float]:
+    """Estimate reward/action metrics for uniformly random leave-one-out neighbors."""
+    reward_values = np.asarray(rewards, dtype=np.float32)
+    histograms = np.asarray(action_histograms, dtype=np.float32)
+    if reward_values.ndim != 1 or histograms.ndim != 2 or histograms.shape[0] != reward_values.shape[0]:
+        raise ValueError("reward and action histogram sample counts must match")
+    if reward_values.shape[0] < 2 or top_k <= 0:
+        raise ValueError("random baseline requires at least two samples and positive top_k")
+    count = min(top_k, reward_values.shape[0] - 1)
+    rng = np.random.default_rng(seed)
+    selected_rewards = np.empty((reward_values.shape[0], count), dtype=np.float32)
+    selected_action_similarities = np.empty_like(selected_rewards)
+    all_indices = np.arange(reward_values.shape[0])
+    for query_index in range(reward_values.shape[0]):
+        candidates = np.concatenate((all_indices[:query_index], all_indices[query_index + 1:]))
+        selected = rng.choice(candidates, size=count, replace=False)
+        selected_rewards[query_index] = reward_values[selected]
+        selected_action_similarities[query_index] = histograms[selected] @ histograms[query_index]
+    return {
+        "random_neighbor_reward_mean": float(np.mean(selected_rewards)),
+        "random_neighbor_positive_reward_rate": float(np.mean(selected_rewards > 0.0)),
+        "random_neighbor_action_histogram_cosine_mean": float(np.mean(selected_action_similarities)),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True)
@@ -99,10 +180,14 @@ def main() -> int:
     model.eval()
     with torch.inference_mode():
         encoded_parts = []
+        reconstruction_parts = []
         for start in range(0, sample_count, 256):
             batch = torch.from_numpy(descriptors[start:start + 256]).to(device)
-            encoded_parts.append(model.encode(batch).cpu().numpy())
+            reconstruction, latent = model(batch)
+            encoded_parts.append(latent.cpu().numpy())
+            reconstruction_parts.append(reconstruction.cpu().numpy())
     reencoded = np.concatenate(encoded_parts, axis=0).astype(np.float32)
+    reconstructions = np.concatenate(reconstruction_parts, axis=0).astype(np.float32)
 
     stored_norms = np.linalg.norm(vectors, axis=1)
     encoded_norms = np.linalg.norm(reencoded, axis=1)
@@ -137,6 +222,11 @@ def main() -> int:
 
     global_reward_mean = float(np.mean(dataset_rewards))
     global_positive_rate = float(np.mean(dataset_rewards > 0.0))
+    latent_statistics = compute_latent_statistics(vectors)
+    reconstruction_metrics = compute_reconstruction_metrics(
+        descriptors, reconstructions, observation_size=(descriptors.shape[1] - 290) // 2
+    )
+    random_baseline = compute_random_neighbor_baseline(dataset_rewards, action_histograms, args.top_k)
     print(
         f"[EpisodicMemoryEval] samples={sample_count} latent_size={vectors.shape[1]} "
         f"top_k={min(args.top_k, sample_count - 1)} device={device}"
@@ -144,6 +234,25 @@ def main() -> int:
     print(
         f"[EpisodicMemoryEval] bank_consistency_cosine_mean={float(np.mean(bank_consistency)):.6f} "
         f"min={float(np.min(bank_consistency)):.6f}"
+    )
+    print(
+        f"[EpisodicMemoryEval] latent_norm_mean={latent_statistics['latent_norm_mean']:.6f} "
+        f"std={latent_statistics['latent_norm_std']:.6f} "
+        f"dimension_std_mean={latent_statistics['latent_dimension_std_mean']:.6f} "
+        f"dimension_std_min={latent_statistics['latent_dimension_std_min']:.6f} "
+        f"dimension_std_max={latent_statistics['latent_dimension_std_max']:.6f}"
+    )
+    print(
+        f"[EpisodicMemoryEval] latent_active_dimensions={latent_statistics['latent_active_dimensions']}/{vectors.shape[1]} "
+        f"effective_rank={latent_statistics['latent_effective_rank']:.3f} "
+        f"random_pair_cosine_mean={latent_statistics['random_pair_cosine_mean']:.6f} "
+        f"std={latent_statistics['random_pair_cosine_std']:.6f} "
+        f"p95={latent_statistics['random_pair_cosine_p95']:.6f} "
+        f"p99={latent_statistics['random_pair_cosine_p99']:.6f}"
+    )
+    print(
+        "[EpisodicMemoryEval] reconstruction_mse "
+        + " ".join(f"{name}={value:.8f}" for name, value in reconstruction_metrics.items())
     )
     print(
         f"[EpisodicMemoryEval] neighbor_similarity_mean={float(np.mean(neighbor_similarities)):.6f} "
@@ -154,6 +263,11 @@ def main() -> int:
         f"[EpisodicMemoryEval] retrieved_positive_reward_rate={float(np.mean(positive_rates)):.4f} "
         f"global_positive_reward_rate={global_positive_rate:.4f} "
         f"action_histogram_cosine_mean={float(np.mean(action_similarities)):.6f}"
+    )
+    print(
+        f"[EpisodicMemoryEval] random_baseline_reward_mean={random_baseline['random_neighbor_reward_mean']:.6f} "
+        f"positive_rate={random_baseline['random_neighbor_positive_reward_rate']:.4f} "
+        f"action_histogram_cosine_mean={random_baseline['random_neighbor_action_histogram_cosine_mean']:.6f}"
     )
 
     if args.query_index is not None:
