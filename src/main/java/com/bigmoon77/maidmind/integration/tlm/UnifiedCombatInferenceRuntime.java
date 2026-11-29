@@ -2,7 +2,6 @@ package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.config.MaidMindConfig;
-import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.MinecraftServer;
 
@@ -146,8 +145,7 @@ public final class UnifiedCombatInferenceRuntime {
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maidUuid)) {
                 continue;
             }
-            if (!maid.isAlive() || maid.isRemoved()
-                    || !(maid.getTask() instanceof IAttackTask)
+            if (!UnifiedCombatSequenceExecutor.isMaidEligibleForPolicy(maid)
                     || inFlightMaids.contains(maidUuid)) {
                 continue;
             }
@@ -213,7 +211,7 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         CombatActionSequence sequence = inferenceResult.sequence();
-        if (!maid.isRemoved() && maid.isAlive()
+        if (UnifiedCombatSequenceExecutor.isMaidEligibleForPolicy(maid)
                 && !UnifiedCombatSequenceExecutor.INSTANCE.start(maid, observation, sequence)) {
             MaidMind.LOGGER.warn(
                     "[UnifiedPolicy] Generated sequence rejected by live executor: maid={} gameTime={}",
