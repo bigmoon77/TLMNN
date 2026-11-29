@@ -33,6 +33,7 @@ public final class LearningTrainingManager {
 
     private MinecraftServer server;
     private Path experiencePath;
+    private Path trainingSnapshotPath;
     private Path schemaPath;
     private Path datasetPath;
     private Path converterScript;
@@ -64,6 +65,7 @@ public final class LearningTrainingManager {
         }
 
         experiencePath = CombatSequenceExperienceStorage.getStoragePath();
+        trainingSnapshotPath = experiencePath.resolveSibling("combat_action_sequences.training.jsonl");
         schemaPath = experiencePath.resolveSibling("combat_feature_schema.json");
         datasetPath = experiencePath.resolveSibling("combat_sequence_dataset.npz");
         converterScript = toolsDirectory.resolve("dataset").resolve("prepare_sequence_dataset.py");
@@ -139,10 +141,11 @@ public final class LearningTrainingManager {
                 activeCheckpointPath.getFileName() + ".candidate.pt"
         );
         try {
+            CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
             runCommand(
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     converterScript.toString(),
-                    "--input", experiencePath.toString(),
+                    "--input", trainingSnapshotPath.toString(),
                     "--schema", schemaPath.toString(),
                     "--output", datasetPath.toString(),
                     "--strict"
@@ -179,6 +182,13 @@ public final class LearningTrainingManager {
             lastResult = "失敗: " + exception.getMessage();
             MaidMind.LOGGER.error("[Learning] Reinforcement training failed", exception);
         } finally {
+            try {
+                if (trainingSnapshotPath != null) {
+                    Files.deleteIfExists(trainingSnapshotPath);
+                }
+            } catch (IOException exception) {
+                MaidMind.LOGGER.warn("[Learning] Could not remove training snapshot", exception);
+            }
             training.set(false);
         }
     }
@@ -228,7 +238,8 @@ public final class LearningTrainingManager {
     }
 
     private boolean validatePaths() {
-        if (experiencePath == null || !Files.isRegularFile(experiencePath)
+        if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
+                || experiencePath == null || !Files.isRegularFile(experiencePath)
                 || !Files.isRegularFile(schemaPath)
                 || !Files.isRegularFile(converterScript)
                 || !Files.isRegularFile(trainerScript)
