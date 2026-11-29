@@ -120,3 +120,22 @@ python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/ma
 ```
 
 This is an optional teacher-data source. The eventual runtime policy remains one unified neural network for both route generation and attacks.
+
+## Run the unified policy inference worker
+
+The persistent JSON-lines worker loads one trained checkpoint and keeps it in memory. It accepts one encoded observation per line on standard input and emits one response per line on standard output:
+
+```powershell
+python tools/training/inference_worker.py --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --device auto
+```
+
+The first output line is a readiness object. Each subsequent request uses the same encoded observation fields written by Java storage: schema versions and fingerprint, numeric `values`, `entityTypeIds`, the three 289-entry terrain block arrays, and inventory slot/item/count arrays. Responses contain the complete ordered `actions` list with an explicit final `END_SEQUENCE` token. The worker rejects incompatible numeric schemas, categorical schemas, fingerprints, malformed arrays, and inventory slots outside the checkpoint's trained slot shape.
+
+Unknown categorical identifiers map to the padding/unknown vocabulary index 0. The worker does not access Minecraft or choose replacement actions; it only runs the checkpoint and returns the model's sequence. Java runtime process management and in-world sequence execution are still separate integration steps.
+
+Run worker protocol tests with:
+
+```powershell
+python -m unittest discover -s tools/training -p "test_*.py"
+```
+
