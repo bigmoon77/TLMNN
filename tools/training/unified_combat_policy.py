@@ -1,0 +1,711 @@
+#!/usr/bin/env python3
+"""Train and run one autoregressive neural policy for complete combat sequences."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import Tensor, nn
+from torch.nn import functional as F
+from torch.utils.data import DataLoader, Dataset, Subset
+
+MOVE_TO_CELL = 0
+ATTACK_TARGET = 1
+WAIT = 2
+END_SEQUENCE = 3
+BEGIN_SEQUENCE = 4
+MAX_STEPS = 32
+GRID_RADIUS = 8
+GRID_WIDTH = GRID_RADIUS * 2 + 1
+MAX_ENTITY_TARGETS = 32
+
+
+class SequenceDataset(Dataset):
+    def __init__(self, dataset_path: Path) -> None:
+        with np.load(dataset_path, allow_pickle=False) as data:
+            self.states = data["states"].astype(np.float32)
+            self.entity_type_indices = data["entity_type_indices"].astype(np.int64)
+            self.equipment_item_indices = data["equipment_item_indices"].astype(np.int64)
+            self.equipment_counts = data["equipment_counts"].astype(np.float32)
+            self.action_types = data["action_types"].astype(np.int64)
+            self.move_grid_x = data["move_grid_x"].astype(np.int64)
+            self.move_grid_z = data["move_grid_z"].astype(np.int64)
+            self.target_indices = data["target_indices"].astype(np.int64)
+            self.wait_ticks = data["wait_ticks"].astype(np.int64)
+            self.action_mask = data["action_mask"].astype(np.bool_)
+            self.rewards = data["rewards"].astype(np.float32)
+            self.terminals = data["terminals"].astype(np.bool_)
+            self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
+            self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
+            self.schema_version = int(data["schema_version"])
+            self.schema_fingerprint = str(data["schema_fingerprint"])
+
+        self._validate()
+
+    def _validate(self) -> None:
+        sample_count = self.states.shape[0]
+        if self.states.ndim != 2 or sample_count == 0:
+            raise ValueError("states must be a non-empty [N, input_size] array")
+        expected_shapes = {
+            "entity_type_indices": (sample_count, MAX_ENTITY_TARGETS),
+            "action_types": (sample_count, MAX_STEPS),
+            "move_grid_x": (sample_count, MAX_STEPS),
+            "move_grid_z": (sample_count, MAX_STEPS),
+            "target_indices": (sample_count, MAX_STEPS),
+            "wait_ticks": (sample_count, MAX_STEPS),
+            "action_mask": (sample_count, MAX_STEPS),
+            "rewards": (sample_count,),
+            "terminals": (sample_count,),
+        }
+        for name, expected in expected_shapes.items():
+            actual = getattr(self, name).shape
+            if actual != expected:
+                raise ValueError(f"{name} has shape {actual}; expected {expected}")
+        if self.equipment_item_indices.ndim != 2 or self.equipment_item_indices.shape[0] != sample_count:
+            raise ValueError("equipment_item_indices must have shape [N, inventory_slots]")
+        if self.equipment_counts.shape != self.equipment_item_indices.shape:
+            raise ValueError("equipment_counts must match equipment_item_indices shape")
+        if not np.isfinite(self.states).all() or not np.isfinite(self.rewards).all():
+            raise ValueError("dataset contains non-finite numeric values")
+        if self.action_mask.dtype != np.bool_:
+            raise ValueError("action_mask must be boolean")
+        for row in range(sample_count):
+            valid = self.action_types[row, self.action_mask[row]]
+            if valid.size == 0 or valid[-1] != END_SEQUENCE:
+                raise ValueError(f"sample {row} does not end with END_SEQUENCE")
+            if np.any(valid[:-1] == END_SEQUENCE):
+                raise ValueError(f"sample {row} contains an early END_SEQUENCE token")
+
+    def __len__(self) -> int:
+        return self.states.shape[0]
+
+    def __getitem__(self, index: int) -> dict[str, Tensor]:
+        return {
+            "states": torch.from_numpy(self.states[index]),
+            "entity_type_indices": torch.from_numpy(self.entity_type_indices[index]),
+            "equipment_item_indices": torch.from_numpy(self.equipment_item_indices[index]),
+            "equipment_counts": torch.from_numpy(self.equipment_counts[index]),
+            "action_types": torch.from_numpy(self.action_types[index]),
+            "move_grid_x": torch.from_numpy(self.move_grid_x[index]),
+            "move_grid_z": torch.from_numpy(self.move_grid_z[index]),
+            "target_indices": torch.from_numpy(self.target_indices[index]),
+            "wait_ticks": torch.from_numpy(self.wait_ticks[index]),
+            "action_mask": torch.from_numpy(self.action_mask[index]),
+        }
+
+
+class UnifiedCombatPolicy(nn.Module):
+    """One shared encoder/decoder that jointly generates movement and attacks."""
+
+    def __init__(
+        self,
+        input_size: int,
+        maid_feature_count: int,
+        entity_vocabulary_size: int,
+        equipment_vocabulary_size: int,
+        inventory_slot_count: int,
+        model_width: int = 192,
+        attention_heads: int = 4,
+        encoder_layers: int = 3,
+        decoder_layers: int = 3,
+    ) -> None:
+        super().__init__()
+        if model_width % attention_heads != 0:
+            raise ValueError("model_width must be divisible by attention_heads")
+        if input_size <= maid_feature_count + MAX_ENTITY_TARGETS * 12 + GRID_WIDTH * GRID_WIDTH * 9:
+            raise ValueError("input_size is too small for the declared observation layout")
+
+        self.input_size = input_size
+        self.maid_feature_count = maid_feature_count
+        self.inventory_slot_count = inventory_slot_count
+        self.model_width = model_width
+
+        self.maid_projection = nn.Linear(maid_feature_count, model_width)
+        self.entity_projection = nn.Linear(12, model_width)
+        self.entity_type_embedding = nn.Embedding(
+            entity_vocabulary_size, model_width, padding_idx=0
+        )
+        self.entity_position_embedding = nn.Embedding(MAX_ENTITY_TARGETS, model_width)
+        self.terrain_projection = nn.Linear(9, model_width)
+        self.terrain_position_embedding = nn.Embedding(
+            GRID_WIDTH * GRID_WIDTH, model_width
+        )
+        self.equipment_embedding = nn.Embedding(
+            equipment_vocabulary_size, model_width, padding_idx=0
+        )
+        self.equipment_count_projection = nn.Linear(1, model_width)
+        self.equipment_position_embedding = nn.Embedding(
+            max(1, inventory_slot_count), model_width
+        )
+
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=model_width,
+            nhead=attention_heads,
+            dim_feedforward=model_width * 4,
+            batch_first=True,
+            norm_first=True,
+            activation="gelu",
+        )
+        self.environment_encoder = nn.TransformerEncoder(
+            encoder_layer,
+            num_layers=encoder_layers,
+        )
+
+        self.action_embedding = nn.Embedding(5, model_width)
+        self.move_x_embedding = nn.Embedding(GRID_WIDTH + 1, model_width, padding_idx=0)
+        self.move_z_embedding = nn.Embedding(GRID_WIDTH + 1, model_width, padding_idx=0)
+        self.target_embedding = nn.Embedding(MAX_ENTITY_TARGETS + 1, model_width, padding_idx=0)
+        self.wait_embedding = nn.Embedding(201, model_width, padding_idx=0)
+
+        decoder_layer = nn.TransformerDecoderLayer(
+            d_model=model_width,
+            nhead=attention_heads,
+            dim_feedforward=model_width * 4,
+            batch_first=True,
+            norm_first=True,
+            activation="gelu",
+        )
+        self.sequence_decoder = nn.TransformerDecoder(
+            decoder_layer,
+            num_layers=decoder_layers,
+        )
+
+        # These heads share the same decoder representation and are not separate policies.
+        self.action_type_head = nn.Linear(model_width, 4)
+        self.move_x_head = nn.Linear(model_width, GRID_WIDTH)
+        self.move_z_head = nn.Linear(model_width, GRID_WIDTH)
+        self.target_head = nn.Linear(model_width, MAX_ENTITY_TARGETS)
+        self.wait_head = nn.Linear(model_width, 200)
+
+    def encode_environment(
+        self,
+        states: Tensor,
+        entity_type_indices: Tensor,
+        equipment_item_indices: Tensor,
+        equipment_counts: Tensor,
+    ) -> tuple[Tensor, Tensor]:
+        batch_size = states.shape[0]
+        maid_end = self.maid_feature_count
+        entity_end = maid_end + MAX_ENTITY_TARGETS * 12
+        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
+
+        maid_features = states[:, :maid_end]
+        entity_features = states[:, maid_end:entity_end].reshape(
+            batch_size, MAX_ENTITY_TARGETS, 12
+        )
+        terrain_features = states[:, entity_end:terrain_end].reshape(
+            batch_size, GRID_WIDTH * GRID_WIDTH, 9
+        )
+
+        maid_token = self.maid_projection(maid_features).unsqueeze(1)
+
+        entity_positions = torch.arange(
+            MAX_ENTITY_TARGETS, device=states.device
+        ).unsqueeze(0)
+        entity_tokens = (
+            self.entity_projection(entity_features)
+            + self.entity_type_embedding(entity_type_indices)
+            + self.entity_position_embedding(entity_positions)
+        )
+        entity_padding = entity_features[:, :, 0] <= 0.0
+
+        terrain_positions = torch.arange(
+            GRID_WIDTH * GRID_WIDTH, device=states.device
+        ).unsqueeze(0)
+        terrain_tokens = (
+            self.terrain_projection(terrain_features)
+            + self.terrain_position_embedding(terrain_positions)
+        )
+        terrain_padding = terrain_features[:, :, 0] <= 0.0
+
+        inventory_slots = equipment_item_indices.shape[1]
+        inventory_positions = torch.arange(
+            inventory_slots, device=states.device
+        ).unsqueeze(0)
+        inventory_tokens = (
+            self.equipment_embedding(equipment_item_indices)
+            + self.equipment_count_projection(
+                torch.log1p(equipment_counts).unsqueeze(-1)
+            )
+            + self.equipment_position_embedding(inventory_positions)
+        )
+        inventory_padding = (equipment_item_indices == 0) | (equipment_counts <= 0.0)
+
+        memory = torch.cat(
+            (maid_token, entity_tokens, terrain_tokens, inventory_tokens),
+            dim=1,
+        )
+        memory_padding = torch.cat(
+            (
+                torch.zeros(batch_size, 1, dtype=torch.bool, device=states.device),
+                entity_padding,
+                terrain_padding,
+                inventory_padding,
+            ),
+            dim=1,
+        )
+        encoded_memory = self.environment_encoder(
+            memory,
+            src_key_padding_mask=memory_padding,
+        )
+        return encoded_memory, memory_padding
+
+    def _embed_previous_tokens(
+        self,
+        action_types: Tensor,
+        move_grid_x: Tensor,
+        move_grid_z: Tensor,
+        target_indices: Tensor,
+        wait_ticks: Tensor,
+    ) -> Tensor:
+        action_ids = action_types.clone()
+        move_x_ids = torch.where(
+            action_ids == MOVE_TO_CELL, move_grid_x + GRID_RADIUS + 1, 0
+        )
+        move_z_ids = torch.where(
+            action_ids == MOVE_TO_CELL, move_grid_z + GRID_RADIUS + 1, 0
+        )
+        target_ids = torch.where(
+            action_ids == ATTACK_TARGET, target_indices + 1, 0
+        )
+        wait_ids = torch.where(action_ids == WAIT, wait_ticks, 0)
+        return (
+            self.action_embedding(action_ids)
+            + self.move_x_embedding(move_x_ids)
+            + self.move_z_embedding(move_z_ids)
+            + self.target_embedding(target_ids)
+            + self.wait_embedding(wait_ids)
+        )
+
+    def forward(
+        self,
+        states: Tensor,
+        entity_type_indices: Tensor,
+        equipment_item_indices: Tensor,
+        equipment_counts: Tensor,
+        action_types: Tensor,
+        move_grid_x: Tensor,
+        move_grid_z: Tensor,
+        target_indices: Tensor,
+        wait_ticks: Tensor,
+    ) -> dict[str, Tensor]:
+        memory, memory_padding = self.encode_environment(
+            states,
+            entity_type_indices,
+            equipment_item_indices,
+            equipment_counts,
+        )
+
+        batch_size, sequence_length = action_types.shape
+        decoder_actions = torch.full(
+            (batch_size, sequence_length),
+            BEGIN_SEQUENCE,
+            dtype=torch.long,
+            device=states.device,
+        )
+        decoder_actions[:, 1:] = action_types[:, :-1]
+
+        decoder_x = torch.zeros_like(move_grid_x)
+        decoder_z = torch.zeros_like(move_grid_z)
+        decoder_targets = torch.full_like(target_indices, -1)
+        decoder_waits = torch.zeros_like(wait_ticks)
+        decoder_x[:, 1:] = move_grid_x[:, :-1]
+        decoder_z[:, 1:] = move_grid_z[:, :-1]
+        decoder_targets[:, 1:] = target_indices[:, :-1]
+        decoder_waits[:, 1:] = wait_ticks[:, :-1]
+
+        decoder_inputs = self._embed_previous_tokens(
+            decoder_actions,
+            decoder_x,
+            decoder_z,
+            decoder_targets,
+            decoder_waits,
+        )
+        causal_mask = torch.triu(
+            torch.ones(
+                sequence_length,
+                sequence_length,
+                dtype=torch.bool,
+                device=states.device,
+            ),
+            diagonal=1,
+        )
+        decoded = self.sequence_decoder(
+            decoder_inputs,
+            memory,
+            tgt_mask=causal_mask,
+            memory_key_padding_mask=memory_padding,
+        )
+        return {
+            "action_types": self.action_type_head(decoded),
+            "move_grid_x": self.move_x_head(decoded),
+            "move_grid_z": self.move_z_head(decoded),
+            "target_indices": self.target_head(decoded),
+            "wait_ticks": self.wait_head(decoded),
+        }
+
+    @staticmethod
+    def sequence_loss(outputs: dict[str, Tensor], batch: dict[str, Tensor]) -> Tensor:
+        valid = batch["action_mask"]
+        action_types = batch["action_types"]
+        action_loss = _masked_cross_entropy(
+            outputs["action_types"], action_types, valid
+        )
+        move_mask = valid & (action_types == MOVE_TO_CELL)
+        move_x_loss = _masked_cross_entropy(
+            outputs["move_grid_x"],
+            batch["move_grid_x"] + GRID_RADIUS,
+            move_mask,
+        )
+        move_z_loss = _masked_cross_entropy(
+            outputs["move_grid_z"],
+            batch["move_grid_z"] + GRID_RADIUS,
+            move_mask,
+        )
+        attack_mask = valid & (action_types == ATTACK_TARGET)
+        attack_loss = _masked_cross_entropy(
+            outputs["target_indices"],
+            batch["target_indices"],
+            attack_mask,
+        )
+        wait_mask = valid & (action_types == WAIT)
+        wait_loss = _masked_cross_entropy(
+            outputs["wait_ticks"],
+            batch["wait_ticks"] - 1,
+            wait_mask,
+        )
+        return action_loss + move_x_loss + move_z_loss + attack_loss + wait_loss
+
+    @torch.no_grad()
+    def generate(
+        self,
+        states: Tensor,
+        entity_type_indices: Tensor,
+        equipment_item_indices: Tensor,
+        equipment_counts: Tensor,
+        max_steps: int = MAX_STEPS,
+    ) -> list[dict[str, int | str]]:
+        self.eval()
+        generated: list[dict[str, int | str]] = []
+        device = states.device
+
+        for _ in range(max_steps):
+            action_prefix = [BEGIN_SEQUENCE] + [
+                _action_name_to_id(step["actionType"]) for step in generated
+            ]
+            x_prefix = [0] + [int(step.get("gridX", 0)) for step in generated]
+            z_prefix = [0] + [int(step.get("gridZ", 0)) for step in generated]
+            target_prefix = [-1] + [int(step.get("targetIndex", -1)) for step in generated]
+            wait_prefix = [0] + [int(step.get("durationTicks", 0)) for step in generated]
+
+            action_tensor = torch.tensor([action_prefix], dtype=torch.long, device=device)
+            x_tensor = torch.tensor([x_prefix], dtype=torch.long, device=device)
+            z_tensor = torch.tensor([z_prefix], dtype=torch.long, device=device)
+            target_tensor = torch.tensor([target_prefix], dtype=torch.long, device=device)
+            wait_tensor = torch.tensor([wait_prefix], dtype=torch.long, device=device)
+
+            memory, memory_padding = self.encode_environment(
+                states,
+                entity_type_indices,
+                equipment_item_indices,
+                equipment_counts,
+            )
+            decoder_inputs = self._embed_previous_tokens(
+                action_tensor,
+                x_tensor,
+                z_tensor,
+                target_tensor,
+                wait_tensor,
+            )
+            length = decoder_inputs.shape[1]
+            causal_mask = torch.triu(
+                torch.ones(length, length, dtype=torch.bool, device=device),
+                diagonal=1,
+            )
+            decoded = self.sequence_decoder(
+                decoder_inputs,
+                memory,
+                tgt_mask=causal_mask,
+                memory_key_padding_mask=memory_padding,
+            )
+            last = decoded[:, -1]
+            action_id = int(self.action_type_head(last).argmax(dim=-1).item())
+            if action_id == END_SEQUENCE:
+                generated.append({
+                    "actionType": "END_SEQUENCE",
+                    "gridX": 0,
+                    "gridZ": 0,
+                    "targetIndex": -1,
+                    "durationTicks": 0,
+                })
+                break
+            if action_id == MOVE_TO_CELL:
+                grid_x = int(self.move_x_head(last).argmax(dim=-1).item()) - GRID_RADIUS
+                grid_z = int(self.move_z_head(last).argmax(dim=-1).item()) - GRID_RADIUS
+                generated.append({
+                    "actionType": "MOVE_TO_CELL",
+                    "gridX": grid_x,
+                    "gridZ": grid_z,
+                    "targetIndex": -1,
+                    "durationTicks": 0,
+                })
+            elif action_id == ATTACK_TARGET:
+                target_index = int(self.target_head(last).argmax(dim=-1).item())
+                generated.append({
+                    "actionType": "ATTACK_TARGET",
+                    "gridX": 0,
+                    "gridZ": 0,
+                    "targetIndex": target_index,
+                    "durationTicks": 0,
+                })
+            else:
+                duration = int(self.wait_head(last).argmax(dim=-1).item()) + 1
+                generated.append({
+                    "actionType": "WAIT",
+                    "gridX": 0,
+                    "gridZ": 0,
+                    "targetIndex": -1,
+                    "durationTicks": duration,
+                })
+
+        if not generated or generated[-1]["actionType"] != "END_SEQUENCE":
+            generated.append({
+                "actionType": "END_SEQUENCE",
+                "gridX": 0,
+                "gridZ": 0,
+                "targetIndex": -1,
+                "durationTicks": 0,
+            })
+        return generated
+
+
+def _action_name_to_id(name: str | int) -> int:
+    if isinstance(name, int):
+        return name
+    return {
+        "MOVE_TO_CELL": MOVE_TO_CELL,
+        "ATTACK_TARGET": ATTACK_TARGET,
+        "WAIT": WAIT,
+        "END_SEQUENCE": END_SEQUENCE,
+    }[name]
+
+
+def _masked_cross_entropy(logits: Tensor, targets: Tensor, mask: Tensor) -> Tensor:
+    if not torch.any(mask):
+        return logits.sum() * 0.0
+    losses = F.cross_entropy(
+        logits.reshape(-1, logits.shape[-1]),
+        targets.reshape(-1),
+        reduction="none",
+    ).reshape_as(mask)
+    return losses[mask].mean()
+
+
+def _move_batch(batch: dict[str, Tensor], device: torch.device) -> dict[str, Tensor]:
+    return {name: value.to(device) for name, value in batch.items()}
+
+
+def train_epoch(
+    model: UnifiedCombatPolicy,
+    loader: DataLoader,
+    optimizer: torch.optim.Optimizer,
+    device: torch.device,
+) -> float:
+    model.train()
+    total_loss = 0.0
+    sample_count = 0
+    for raw_batch in loader:
+        batch = _move_batch(raw_batch, device)
+        optimizer.zero_grad(set_to_none=True)
+        outputs = model(
+            batch["states"],
+            batch["entity_type_indices"],
+            batch["equipment_item_indices"],
+            batch["equipment_counts"],
+            batch["action_types"],
+            batch["move_grid_x"],
+            batch["move_grid_z"],
+            batch["target_indices"],
+            batch["wait_ticks"],
+        )
+        loss = model.sequence_loss(outputs, batch)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+        total_loss += float(loss.item()) * batch["states"].shape[0]
+        sample_count += batch["states"].shape[0]
+    return total_loss / max(1, sample_count)
+
+
+@torch.no_grad()
+def evaluate(
+    model: UnifiedCombatPolicy,
+    loader: DataLoader,
+    device: torch.device,
+) -> float:
+    model.eval()
+    total_loss = 0.0
+    sample_count = 0
+    for raw_batch in loader:
+        batch = _move_batch(raw_batch, device)
+        outputs = model(
+            batch["states"],
+            batch["entity_type_indices"],
+            batch["equipment_item_indices"],
+            batch["equipment_counts"],
+            batch["action_types"],
+            batch["move_grid_x"],
+            batch["move_grid_z"],
+            batch["target_indices"],
+            batch["wait_ticks"],
+        )
+        loss = model.sequence_loss(outputs, batch)
+        total_loss += float(loss.item()) * batch["states"].shape[0]
+        sample_count += batch["states"].shape[0]
+    return total_loss / max(1, sample_count)
+
+
+def train(args: argparse.Namespace) -> None:
+    dataset = SequenceDataset(args.dataset)
+    if dataset.states.shape[1] <= 0:
+        raise ValueError("Dataset has no numeric input features")
+
+    maid_feature_count = sum(
+        1 for name in _load_feature_names(args.dataset)
+        if name.startswith("maid.")
+    )
+    if maid_feature_count <= 0:
+        raise ValueError("Feature schema has no maid feature group")
+
+    device_name = args.device
+    if device_name == "auto":
+        device_name = "cuda" if torch.cuda.is_available() else "cpu"
+    device = torch.device(device_name)
+
+    model = UnifiedCombatPolicy(
+        input_size=dataset.states.shape[1],
+        maid_feature_count=maid_feature_count,
+        entity_vocabulary_size=len(dataset.entity_type_vocabulary),
+        equipment_vocabulary_size=len(dataset.equipment_vocabulary),
+        inventory_slot_count=dataset.equipment_item_indices.shape[1],
+        model_width=args.model_width,
+        attention_heads=args.attention_heads,
+        encoder_layers=args.encoder_layers,
+        decoder_layers=args.decoder_layers,
+    ).to(device)
+
+    generator = torch.Generator().manual_seed(args.seed)
+    indices = torch.randperm(len(dataset), generator=generator).tolist()
+    validation_count = int(len(indices) * args.validation_ratio)
+    if len(indices) > 1:
+        validation_count = min(max(1, validation_count), len(indices) - 1)
+    else:
+        validation_count = 0
+    validation_indices = indices[:validation_count]
+    training_indices = indices[validation_count:]
+
+    training_loader = DataLoader(
+        Subset(dataset, training_indices),
+        batch_size=args.batch_size,
+        shuffle=True,
+    )
+    validation_loader = DataLoader(
+        Subset(dataset, validation_indices),
+        batch_size=args.batch_size,
+        shuffle=False,
+    ) if validation_indices else None
+
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=args.learning_rate,
+        weight_decay=args.weight_decay,
+    )
+    best_validation_loss = math.inf
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+
+    for epoch in range(1, args.epochs + 1):
+        training_loss = train_epoch(model, training_loader, optimizer, device)
+        validation_loss = (
+            evaluate(model, validation_loader, device)
+            if validation_loader is not None
+            else training_loss
+        )
+        print(
+            f"epoch={epoch} train_loss={training_loss:.6f} "
+            f"validation_loss={validation_loss:.6f} device={device}"
+        )
+
+        if validation_loss < best_validation_loss:
+            best_validation_loss = validation_loss
+            torch.save(
+                {
+                    "model_state_dict": model.state_dict(),
+                    "model_config": {
+                        "input_size": dataset.states.shape[1],
+                        "maid_feature_count": maid_feature_count,
+                        "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
+                        "equipment_vocabulary_size": len(dataset.equipment_vocabulary),
+                        "inventory_slot_count": dataset.equipment_item_indices.shape[1],
+                        "model_width": args.model_width,
+                        "attention_heads": args.attention_heads,
+                        "encoder_layers": args.encoder_layers,
+                        "decoder_layers": args.decoder_layers,
+                    },
+                    "schema_version": dataset.schema_version,
+                    "schema_fingerprint": dataset.schema_fingerprint,
+                    "entity_type_vocabulary": dataset.entity_type_vocabulary,
+                    "equipment_vocabulary": dataset.equipment_vocabulary,
+                    "action_types": [
+                        "MOVE_TO_CELL",
+                        "ATTACK_TARGET",
+                        "WAIT",
+                        "END_SEQUENCE",
+                    ],
+                    "best_validation_loss": best_validation_loss,
+                },
+                args.output,
+            )
+
+    print(f"saved={args.output} best_validation_loss={best_validation_loss:.6f}")
+
+
+def _load_feature_names(dataset_path: Path) -> list[str]:
+    with np.load(dataset_path, allow_pickle=False) as data:
+        return data["feature_names"].astype(str).tolist()
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, required=True, help="combat_sequence_dataset.npz")
+    parser.add_argument("--output", type=Path, default=Path("unified_combat_policy.pt"))
+    parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--learning-rate", type=float, default=0.0003)
+    parser.add_argument("--weight-decay", type=float, default=0.0001)
+    parser.add_argument("--validation-ratio", type=float, default=0.1)
+    parser.add_argument("--model-width", type=int, default=192)
+    parser.add_argument("--attention-heads", type=int, default=4)
+    parser.add_argument("--encoder-layers", type=int, default=3)
+    parser.add_argument("--decoder-layers", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    return parser
+
+
+def main() -> None:
+    args = build_argument_parser().parse_args()
+    if args.epochs < 1 or args.batch_size < 1:
+        raise ValueError("epochs and batch-size must be positive")
+    if not 0.0 <= args.validation_ratio < 1.0:
+        raise ValueError("validation-ratio must be in [0, 1)")
+    train(args)
+
+
+if __name__ == "__main__":
+    main()
