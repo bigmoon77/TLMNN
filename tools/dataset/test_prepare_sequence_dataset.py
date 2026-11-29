@@ -8,13 +8,15 @@ from prepare_sequence_dataset import parse_record
 class SequenceDatasetRecordTests(unittest.TestCase):
     def setUp(self):
         self.schema = {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
+            "categoricalSchemaVersion": 1,
             "fingerprint": "sequence-test-fingerprint",
             "inputSize": 2,
             "featureNames": ["maid.health", "maid.inventory"],
         }
         self.vector = {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
+            "categoricalSchemaVersion": 1,
             "schemaFingerprint": "sequence-test-fingerprint",
             "categoricalSchemaVersion": 1,
             "featureNames": ["maid.health", "maid.inventory"],
