@@ -87,7 +87,13 @@ def compute_reward_prediction_metrics(predictions: np.ndarray, rewards: np.ndarr
     errors = predicted - targets
     correlation = 0.0
     if float(np.std(predicted)) > 1.0e-8 and float(np.std(targets)) > 1.0e-8:
-        correlation = float(np.corrcoef(predicted, targets)[0, 1])
+        predicted_centered = predicted - float(np.mean(predicted))
+        targets_centered = targets - float(np.mean(targets))
+        covariance = float(np.mean(predicted_centered * targets_centered))
+        denominator = float(np.sqrt(
+            np.mean(predicted_centered ** 2) * np.mean(targets_centered ** 2)
+        ))
+        correlation = covariance / max(denominator, 1.0e-12)
     baseline = np.full_like(targets, float(np.mean(targets)))
     return {
         "reward_prediction_mae": float(np.mean(np.abs(errors))),
