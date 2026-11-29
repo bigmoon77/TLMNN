@@ -87,8 +87,9 @@ public record CombatObservation(
      * Value-only information about one living entity near the maid.
      *
      * Relative position and velocity are expressed in world-axis coordinates.
-     * The allied flag reflects Minecraft's entity alliance check; consumers
-     * must not assume every non-allied entity is hostile.
+     * Every maid and the owner are treated as allied, including maids owned
+     * by other players. Hostility is tracked separately through the Enemy
+     * marker interface.
      */
     private static EntityObservation captureEntity(
             EntityMaid maid,
@@ -110,7 +111,7 @@ public record CombatObservation(
                 maid.distanceToSqr(target),
                 owner || alliedMaid || maid.isAlliedTo(target),
                 target.onGround(),
-                LineOfSightObservation.capture(maid, target),
+                owner ? null : LineOfSightObservation.capture(maid, target),
                 owner,
                 alliedMaid,
                 target instanceof net.minecraft.world.entity.monster.Enemy
