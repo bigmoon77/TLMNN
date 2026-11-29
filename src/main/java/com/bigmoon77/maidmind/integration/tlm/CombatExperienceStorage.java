@@ -130,6 +130,17 @@ public final class CombatExperienceStorage {
      * Appends one transition with both raw observations and NN-ready vectors.
      */
     public static void append(CombatExperience experience) {
+        EncodedCombatObservation observation = ENCODER.encode(experience.observation());
+        EncodedCombatObservation nextObservation = experience.nextObservation() == null
+                ? null : ENCODER.encode(experience.nextObservation());
+        append(experience, observation, nextObservation);
+    }
+
+    public static void append(
+            CombatExperience experience,
+            EncodedCombatObservation observation,
+            EncodedCombatObservation nextObservation
+    ) {
         if (storagePath == null) {
             MaidMind.LOGGER.warn(
                     "[CombatExperienceStorage] Storage is not initialized; experience was not persisted"
@@ -139,9 +150,6 @@ public final class CombatExperienceStorage {
 
         try {
             Files.createDirectories(storagePath.getParent());
-            EncodedCombatObservation observation = ENCODER.encode(experience.observation());
-            EncodedCombatObservation nextObservation = experience.nextObservation() == null
-                    ? null : ENCODER.encode(experience.nextObservation());
             StoredExperience stored = new StoredExperience(
                     RECORD_VERSION,
                     experience,
