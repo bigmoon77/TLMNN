@@ -111,6 +111,16 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the observed entity slots"):
             parse_record(record, self.schema)
 
+    def test_observation_can_omit_redundant_feature_names(self):
+        record = self.make_record()
+        del record["observation"]["featureNames"]
+        del record["nextObservation"]["featureNames"]
+
+        parsed = parse_record(record, self.schema)
+
+        self.assertEqual(parsed["state"]["values"], [0.5, 1.0])
+        self.assertEqual(parsed["next_state"]["values"], [0.5, 1.0])
+
     def test_categorical_fields_are_required(self):
         record = self.make_record()
         del record["observation"]["entityTypeIds"]
