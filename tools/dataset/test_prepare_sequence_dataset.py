@@ -1,0 +1,95 @@
+"""Unit tests for unified combat action-sequence record validation."""
+
+import unittest
+
+from prepare_sequence_dataset import parse_record
+
+
+class SequenceDatasetRecordTests(unittest.TestCase):
+    def setUp(self):
+        self.schema = {
+            "schemaVersion": 1,
+            "fingerprint": "sequence-test-fingerprint",
+            "inputSize": 2,
+            "featureNames": ["maid.health", "maid.inventory"],
+        }
+        self.vector = {
+            "schemaVersion": 1,
+            "schemaFingerprint": "sequence-test-fingerprint",
+            "featureNames": ["maid.health", "maid.inventory"],
+            "values": [0.5, 1.0],
+            "inventorySlots": [0, 1],
+            "inventoryItemIds": ["minecraft:iron_sword", "minecraft:shield"],
+            "inventoryCounts": [1, 1],
+        }
+
+    def make_record(self, terminal=False):
+        return {
+            "schemaVersion": 1,
+            "experience": {
+                "maidUuid": "00000000-0000-0000-0000-000000000001",
+                "gameTime": 120,
+                "actions": [
+                    {"actionType": "MOVE_TO_CELL", "gridX": 1, "gridZ": -2, "targetIndex": -1, "durationTicks": 0},
+                    {"actionType": "ATTACK_TARGET", "gridX": 0, "gridZ": 0, "targetIndex": 0, "durationTicks": 0},
+                    {"actionType": "WAIT", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 10},
+                ],
+                "reward": 1.25,
+                "terminal": terminal,
+            },
+            "observation": self.vector,
+            "nextObservation": None if terminal else self.vector,
+        }
+
+    def test_ordered_movement_and_attack_sequence_is_parsed(self):
+        parsed = parse_record(self.make_record(), self.schema)
+        self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 2])
+        self.assertEqual(parsed["actions"][0][1:3], (1, -2))
+        self.assertEqual(parsed["actions"][1][3], 0)
+        self.assertEqual(parsed["actions"][2][4], 10)
+        self.assertEqual(parsed["state"]["inventory"][0], (0, "minecraft:iron_sword", 1))
+
+    def test_terminal_record_does_not_require_next_observation(self):
+        parsed = parse_record(self.make_record(terminal=True), self.schema)
+        self.assertTrue(parsed["terminal"])
+        self.assertIsNone(parsed["next_state"])
+
+    def test_unknown_action_type_is_rejected(self):
+        record = self.make_record()
+        record["experience"]["actions"][0]["actionType"] = "RETREAT"
+        with self.assertRaisesRegex(ValueError, "unknown actionType"):
+            parse_record(record, self.schema)
+
+    def test_out_of_grid_waypoint_is_rejected(self):
+        record = self.make_record()
+        record["experience"]["actions"][0]["gridX"] = 9
+        with self.assertRaisesRegex(ValueError, "outside the 17x17 grid"):
+            parse_record(record, self.schema)
+
+    def test_attack_target_slot_is_bounded(self):
+        record = self.make_record()
+        record["experience"]["actions"][1]["targetIndex"] = 32
+        with self.assertRaisesRegex(ValueError, "invalid ATTACK_TARGET"):
+            parse_record(record, self.schema)
+
+    def test_wait_duration_is_bounded(self):
+        record = self.make_record()
+        record["experience"]["actions"][2]["durationTicks"] = 201
+        with self.assertRaisesRegex(ValueError, "invalid WAIT"):
+            parse_record(record, self.schema)
+
+    def test_equipment_arrays_must_have_equal_lengths(self):
+        record = self.make_record()
+        record["observation"]["inventoryCounts"] = []
+        with self.assertRaisesRegex(ValueError, "must have equal lengths"):
+            parse_record(record, self.schema)
+
+    def test_next_observation_required_for_non_terminal(self):
+        record = self.make_record()
+        record["nextObservation"] = None
+        with self.assertRaisesRegex(ValueError, "nextObservation must be an object"):
+            parse_record(record, self.schema)
+
+
+if __name__ == "__main__":
+    unittest.main()
