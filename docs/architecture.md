@@ -126,7 +126,7 @@ The first explicit action space and recorder are now implemented:
 - IDs are explicit and must remain stable once experience data is persisted.
 - Target-based actions require the maid to have an `IAttackTask`. The selected target is revalidated through that task's `canAttack(maid, target)` rule, so TLM's configured attack exclusions and target groups remain authoritative.
 - `CombatActionController.execute(maid, action, targetUuid)` is the server-thread entry point. It validates the maid, target, task, and pending-step state before applying the action.
-- The controller is an explicit API only. No policy calls it automatically, and the existing TLM behavior remains in control until a policy integration is deliberately enabled.
+- The controller remains an explicit API. `InitialCombatPolicy` calls it every 20 server ticks only when `enable_initial_combat_policy` is enabled; with the default `false`, existing TLM behavior remains in control.
 - After a successful action, `CombatExperienceRecorder` captures the pre-action observation and starts a 20-game-tick step. At the boundary it captures the next observation, drains that maid's accumulated reward, creates a `CombatExperience`, and appends it to the replay buffer.
 - A maid death closes its pending step as terminal after the death penalty is recorded. An unload without death cancels the unfinished step, avoiding a false terminal transition.
 - Reward values accumulated before a new action begins are drained and discarded. This keeps each sample's reward associated with the action window that follows it.
