@@ -40,6 +40,10 @@ public final class UnifiedCombatSequenceExecutor {
         return executions.containsKey(maidUuid);
     }
 
+    public int getActiveExecutionCount() {
+        return executions.size();
+    }
+
     /**
      * Validates the complete sequence against the observation and current
      * world before accepting any part of it.
