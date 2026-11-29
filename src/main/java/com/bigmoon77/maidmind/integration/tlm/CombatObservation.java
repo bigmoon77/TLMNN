@@ -52,37 +52,27 @@ public record CombatObservation(
         }
 
         List<EntityObservation> entities = new ArrayList<>();
-        AABB searchBounds = maid.getBoundingBox().inflate(entityRadius);
+        LivingEntity owner = maid.getOwner();
+        if (owner != null && owner.isAlive() && !owner.isRemoved()
+                && owner.level() == maid.level()) {
+            entities.add(captureEntity(maid, owner, true));
+        }
 
+        AABB searchBounds = maid.getBoundingBox().inflate(entityRadius);
         for (LivingEntity target : maid.level().getEntitiesOfClass(
                 LivingEntity.class,
                 searchBounds,
-                candidate -> candidate != maid && candidate.isAlive()
+                candidate -> candidate != maid
+                        && candidate.isAlive()
+                        && (owner == null || !candidate.getUUID().equals(owner.getUUID()))
         )) {
-            double distanceSquared = maid.distanceToSqr(target);
-            LineOfSightObservation lineOfSight =
-                    LineOfSightObservation.capture(maid, target);
-
-            entities.add(new EntityObservation(
-                    target.getUUID(),
-                    BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
-                    target.getX() - maid.getX(),
-                    target.getY() - maid.getY(),
-                    target.getZ() - maid.getZ(),
-                    target.getDeltaMovement().x,
-                    target.getDeltaMovement().y,
-                    target.getDeltaMovement().z,
-                    target.getHealth(),
-                    target.getMaxHealth(),
-                    distanceSquared,
-                    maid.isAlliedTo(target),
-                    target.onGround(),
-                    lineOfSight
-            ));
+            entities.add(captureEntity(maid, target, false));
         }
 
         entities.sort(Comparator
-                .comparingDouble(EntityObservation::distanceSquared)
+                .comparingInt((EntityObservation entity) -> entity.owner() ? 0
+                        : entity.maid() ? 1 : entity.hostile() ? 2 : 3)
+                .thenComparingDouble(EntityObservation::distanceSquared)
                 .thenComparing(EntityObservation::uuid));
 
         return new CombatObservation(
@@ -100,6 +90,33 @@ public record CombatObservation(
      * The allied flag reflects Minecraft's entity alliance check; consumers
      * must not assume every non-allied entity is hostile.
      */
+    private static EntityObservation captureEntity(
+            EntityMaid maid,
+            LivingEntity target,
+            boolean owner
+    ) {
+        boolean alliedMaid = target instanceof EntityMaid;
+        return new EntityObservation(
+                target.getUUID(),
+                BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
+                target.getX() - maid.getX(),
+                target.getY() - maid.getY(),
+                target.getZ() - maid.getZ(),
+                target.getDeltaMovement().x,
+                target.getDeltaMovement().y,
+                target.getDeltaMovement().z,
+                target.getHealth(),
+                target.getMaxHealth(),
+                maid.distanceToSqr(target),
+                owner || alliedMaid || maid.isAlliedTo(target),
+                target.onGround(),
+                LineOfSightObservation.capture(maid, target),
+                owner,
+                alliedMaid,
+                target instanceof net.minecraft.world.entity.monster.Enemy
+        );
+    }
+
     public record EntityObservation(
             UUID uuid,
             ResourceLocation entityType,
@@ -114,7 +131,10 @@ public record CombatObservation(
             double distanceSquared,
             boolean allied,
             boolean onGround,
-            LineOfSightObservation lineOfSight
+            LineOfSightObservation lineOfSight,
+            boolean owner,
+            boolean maid,
+            boolean hostile
     ) {
     }
 }
