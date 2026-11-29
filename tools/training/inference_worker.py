@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -148,17 +149,25 @@ class UnifiedPolicyInference:
         item_tensor = torch.from_numpy(item_indices[None, :]).to(self.device)
         count_tensor = torch.from_numpy(item_counts[None, :]).to(self.device)
 
-        actions = self.model.generate(
-            states_tensor,
-            entity_tensor,
-            terrain_tensor,
-            item_tensor,
-            count_tensor,
-        )
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+        inference_started = time.perf_counter()
+        with torch.inference_mode():
+            actions = self.model.generate(
+                states_tensor,
+                entity_tensor,
+                terrain_tensor,
+                item_tensor,
+                count_tensor,
+            )
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+        inference_time_ms = (time.perf_counter() - inference_started) * 1000.0
         return {
             "ok": True,
             "schemaVersion": self.schema_version,
             "schemaFingerprint": self.schema_fingerprint,
+            "inferenceTimeMs": inference_time_ms,
             "actions": actions,
         }
 
