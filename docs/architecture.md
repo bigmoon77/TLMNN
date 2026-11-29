@@ -252,3 +252,12 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. MOVE_TO_CELL uses one 289-class terrain-cell head, avoiding inconsistent independently predicted x/z coordinates. Inference masks non-standable cells, non-adjacent waypoints, missing/allied/dead attack targets, and END_SEQUENCE is supervised as the stop token.
 - Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
 - The checkpoint stores the numeric schema fingerprint and enemy, terrain-block, and equipment vocabularies. Any Java inference bridge must validate these before accepting a model.
+
+
+### Optional demonstration collection
+
+- Set the server config key `enable_tlm_sequence_demonstrations=true` to record TLM's existing melee navigation path and attack target as ordered demonstration labels.
+- Keep `enable_initial_combat_policy=false`. The demonstration recorder intentionally disables itself when the legacy heuristic baseline is enabled.
+- This collector only observes TLM behavior; it does not issue movement or attack commands and does not become part of the deployed policy.
+- It records the remaining path inside the local 17×17 grid, followed by the observed attack target when the route is complete (or the target is already in melee range). A sequence is closed after a 20-tick reward window.
+- The resulting records are written to `maidmind/combat_action_sequences.jsonl` and can be converted with `tools/dataset/prepare_sequence_dataset.py`.
