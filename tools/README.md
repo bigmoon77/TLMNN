@@ -73,4 +73,28 @@ Run validation tests with:
 python -m unittest discover -s tools/dataset -p "test_*.py"
 ```
 
-The sequence format currently defines the training-data contract. Live NN inference, route execution, and model optimization are subsequent implementation steps.
+The sequence format defines the training-data contract. The Python unified model and behavior-cloning trainer are implemented; Java runtime inference and exact waypoint execution remain subsequent integration steps.
+
+## Train the unified sequence network
+
+Install the optional training dependencies:
+
+```powershell
+python -m pip install -r tools/training/requirements.txt
+```
+
+Train one shared encoder/Transformer decoder:
+
+```powershell
+python tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/unified_combat_policy.pt"
+```
+
+The model encodes maid state, 32 entity slots, the 17×17 terrain grid, categorical enemy types, and categorical inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, waypoint, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
+
+Training currently uses sequence-level behavior cloning. The reward and terminal arrays remain in the dataset for the later reinforcement-learning stage. The checkpoint includes model dimensions, feature fingerprint, and both categorical vocabularies. Java runtime inference and exact waypoint execution are not connected yet.
+
+Run the optional model shape/gradient test after installing the training dependencies:
+
+```powershell
+python -m unittest discover -s tools/training -p "test_*.py"
+```
