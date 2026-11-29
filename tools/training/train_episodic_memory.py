@@ -86,7 +86,11 @@ def main() -> int:
             optimizer.zero_grad(set_to_none=True)
             reconstruction, latent = model(batch)
             reconstruction_loss = model.reconstruction_loss(reconstruction, batch)
-            variance_loss, covariance_loss = vicreg_regularization_loss(latent)
+            if latent.shape[0] >= 2:
+                variance_loss, covariance_loss = vicreg_regularization_loss(latent)
+            else:
+                variance_loss = latent.new_zeros(())
+                covariance_loss = latent.new_zeros(())
             loss = (
                 reconstruction_loss
                 + args.variance_weight * variance_loss
