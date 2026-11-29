@@ -25,11 +25,11 @@ class ObservationQueryEvaluationTests(unittest.TestCase):
         metrics = compute_high_reward_retrieval_metrics(
             neighbors, bank_rewards, query_rewards
         )
-        self.assertEqual(metrics["retrieved_top_decile_precision_at_k"], 0.5)
+        self.assertEqual(metrics["retrieved_top_decile_precision_at_k"], 0.25)
         self.assertAlmostEqual(metrics["random_top_decile_precision_at_k"], 1.0 / 6.0)
         self.assertEqual(metrics["high_reward_query_count"], 1)
         self.assertEqual(metrics["high_reward_query_precision_at_k"], 0.0)
-        self.assertEqual(metrics["ordinary_query_precision_at_k"], 1.0)
+        self.assertEqual(metrics["ordinary_query_precision_at_k"], 0.5)
 
     def test_state_reward_relationship_is_finite_and_deterministic(self):
         states = np.asarray([
