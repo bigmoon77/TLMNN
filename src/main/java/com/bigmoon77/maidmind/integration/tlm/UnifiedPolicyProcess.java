@@ -1,5 +1,6 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
+import com.bigmoon77.maidmind.MaidMind;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -103,8 +104,14 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                     "--device",
                     device
             );
-            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
             process = processBuilder.start();
+            Process runningProcess = process;
+            Thread errorThread = new Thread(
+                    () -> forwardErrorStream(runningProcess),
+                    "MaidMind-UnifiedPolicy-Stderr"
+            );
+            errorThread.setDaemon(true);
+            errorThread.start();
 
             try (
                     BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
@@ -176,6 +183,22 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             if (runningProcess != null && runningProcess.isAlive()) {
                 runningProcess.destroy();
             }
+        }
+    }
+
+    private static void forwardErrorStream(Process runningProcess) {
+        try (BufferedReader errorReader = new BufferedReader(new InputStreamReader(
+                runningProcess.getErrorStream(), StandardCharsets.UTF_8
+        ))) {
+            String line;
+            while ((line = errorReader.readLine()) != null) {
+                MaidMind.LOGGER.warn("[UnifiedPolicy][Python] {}", line);
+            }
+        } catch (IOException exception) {
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Python stderr stream closed",
+                    exception
+            );
         }
     }
 
