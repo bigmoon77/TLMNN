@@ -185,8 +185,6 @@ public final class LearningTrainingManager {
             if (!Files.isRegularFile(candidatePath) || Files.size(candidatePath) == 0L) {
                 throw new IOException("Training completed without producing a candidate checkpoint");
             }
-            trainingSucceeded = true;
-
             if (server == null || stopping) {
                 throw new IOException("Minecraft server stopped before candidate promotion");
             }
@@ -198,6 +196,7 @@ public final class LearningTrainingManager {
             if (!swapQueued) {
                 throw new IOException("Inference runtime rejected the candidate checkpoint swap");
             }
+            trainingSucceeded = true;
             lastTrainingSampleCount = sampleCount;
             lastResult = "候補モデルの切り替え待ち";
             MaidMind.LOGGER.info(
