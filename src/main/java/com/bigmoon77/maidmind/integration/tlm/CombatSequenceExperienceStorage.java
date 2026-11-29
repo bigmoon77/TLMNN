@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Append-only persistence for complete unified-policy action sequences.
@@ -53,7 +54,7 @@ public final class CombatSequenceExperienceStorage {
         );
     }
 
-    public static void append(
+    public static synchronized void append(
             CombatSequenceExperience experience,
             EncodedCombatObservation observation,
             EncodedCombatObservation nextObservation
@@ -95,6 +96,13 @@ public final class CombatSequenceExperienceStorage {
 
     public static Path getStoragePath() {
         return storagePath;
+    }
+
+    public static synchronized void createTrainingSnapshot(Path destination) throws IOException {
+        if (storagePath == null || !Files.isRegularFile(storagePath)) {
+            throw new IOException("Sequence experience storage is not available");
+        }
+        Files.copy(storagePath, destination, StandardCopyOption.REPLACE_EXISTING);
     }
 
     public static void close() {
