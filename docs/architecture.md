@@ -40,7 +40,9 @@ MaidMind is an addon mod and uses the official extension mechanism:
 - `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - `LivingDeathEvent` records defeats and maid deaths.
-- Reward event handlers emit DEBUG logs prefixed with `[CombatReward]`, including the maid UUID, target/source identity, and damage amount where applicable. These logs verify event attribution; they do not expose the accumulated reward total.
+- The extension logs an INFO-level `[CombatReward] MaidMindTlmEvents registered...` message after registering the Forge event handler.
+- Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
+- Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
 - The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
 - `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
 
@@ -85,7 +87,13 @@ The initial scalar reward is intentionally transparent and easy to tune:
 
 The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. The training loop should drain rewards at explicit episode/step boundaries rather than treating the accumulated total as a per-tick reward.
 
-For event verification, start the game with DEBUG logging enabled and filter `latest.log` for `[CombatReward]`:
+For death-event verification, INFO logging is sufficient. Start the game and filter `latest.log` for `[CombatReward]`:
+
+- `MaidMindTlmEvents registered`: the extension constructor registered the handler on `MinecraftForge.EVENT_BUS`.
+- `LivingDeathEvent received`: the server-side handler received a living-entity death event. The `maid` field indicates whether the victim was recognized as `EntityMaid`.
+- `Death`: the victim was recognized as a maid and its death reward was recorded.
+
+Damage and defeat verification still requires DEBUG logging:
 
 - `DamageDealt`: a maid was the direct entity source of positive damage.
 - `DamageReceived`: a maid received positive damage; the source may be another entity or the environment.
