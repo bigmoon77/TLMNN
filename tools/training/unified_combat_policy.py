@@ -76,9 +76,14 @@ class SequenceDataset(Dataset):
         if self.action_mask.dtype != np.bool_:
             raise ValueError("action_mask must be boolean")
         for row in range(sample_count):
-            valid = self.action_types[row, self.action_mask[row]]
+            mask = self.action_mask[row]
+            valid = self.action_types[row, mask]
             if valid.size == 0 or valid[-1] != END_SEQUENCE:
                 raise ValueError(f"sample {row} does not end with END_SEQUENCE")
+            if np.any(mask[1:] & ~mask[:-1]):
+                raise ValueError(f"sample {row} action mask must be a contiguous prefix")
+            if np.any(valid < MOVE_TO_CELL) or np.any(valid > END_SEQUENCE):
+                raise ValueError(f"sample {row} contains an unknown action token")
             if np.any(valid[:-1] == END_SEQUENCE):
                 raise ValueError(f"sample {row} contains an early END_SEQUENCE token")
 
@@ -118,8 +123,15 @@ class UnifiedCombatPolicy(nn.Module):
         super().__init__()
         if model_width % attention_heads != 0:
             raise ValueError("model_width must be divisible by attention_heads")
-        if input_size <= maid_feature_count + MAX_ENTITY_TARGETS * 12 + GRID_WIDTH * GRID_WIDTH * 9:
-            raise ValueError("input_size is too small for the declared observation layout")
+        expected_input_size = (
+            maid_feature_count
+            + MAX_ENTITY_TARGETS * 12
+            + GRID_WIDTH * GRID_WIDTH * 9
+        )
+        if input_size != expected_input_size:
+            raise ValueError(
+                f"input_size {input_size} does not match observation layout {expected_input_size}"
+            )
 
         self.input_size = input_size
         self.maid_feature_count = maid_feature_count
@@ -389,13 +401,19 @@ class UnifiedCombatPolicy(nn.Module):
         entity_type_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
-        max_steps: int = MAX_STEPS,
+        max_steps: int = MAX_STEPS - 1,
     ) -> list[dict[str, int | str]]:
         self.eval()
         generated: list[dict[str, int | str]] = []
         device = states.device
+        memory, memory_padding = self.encode_environment(
+            states,
+            entity_type_indices,
+            equipment_item_indices,
+            equipment_counts,
+        )
 
-        for _ in range(max_steps):
+        for _ in range(min(max_steps, MAX_STEPS - 1)):
             action_prefix = [BEGIN_SEQUENCE] + [
                 _action_name_to_id(step["actionType"]) for step in generated
             ]
@@ -410,12 +428,6 @@ class UnifiedCombatPolicy(nn.Module):
             target_tensor = torch.tensor([target_prefix], dtype=torch.long, device=device)
             wait_tensor = torch.tensor([wait_prefix], dtype=torch.long, device=device)
 
-            memory, memory_padding = self.encode_environment(
-                states,
-                entity_type_indices,
-                equipment_item_indices,
-                equipment_counts,
-            )
             decoder_inputs = self._embed_previous_tokens(
                 action_tensor,
                 x_tensor,
