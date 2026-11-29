@@ -167,7 +167,12 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            cancel(maid, "waypoint movement timed out");
+            cancel(maid, String.format(
+                    "waypoint movement timed out: target=(%.2f, %.2f, %.2f) current=(%.2f, %.2f, %.2f) distance=%.2f",
+                    targetX, targetY, targetZ,
+                    maid.getX(), maid.getY(), maid.getZ(),
+                    Math.sqrt(distanceSquared)
+            ));
             return;
         }
 
@@ -319,10 +324,11 @@ public final class UnifiedCombatSequenceExecutor {
     private void cancel(UUID maidUuid, String reason) {
         Execution execution = executions.remove(maidUuid);
         if (execution != null) {
+            double discardedReward = CombatRewardTracker.INSTANCE.drain(maidUuid).totalReward();
             MaidMind.LOGGER.warn(
-                    "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={}",
+                    "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={} discardedReward={}",
                     maidUuid, execution.stepIndex + 1,
-                    execution.sequence.steps().size(), reason
+                    execution.sequence.steps().size(), reason, discardedReward
             );
         }
     }
