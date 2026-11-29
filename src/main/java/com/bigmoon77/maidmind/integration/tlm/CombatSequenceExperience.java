@@ -33,6 +33,35 @@ public record CombatSequenceExperience(
             throw new IllegalArgumentException("reward must be finite");
         }
         new CombatActionSequence(actions);
+        int previousX = 0;
+        int previousZ = 0;
+        for (CombatActionSequence.ActionStep action : actions) {
+            if (action.actionType() == CombatActionSequence.ActionType.MOVE_TO_CELL) {
+                TerrainObservation.Cell cell = observation.terrain().cellAt(
+                        action.gridX(),
+                        action.gridZ()
+                );
+                if (cell == null || !cell.hasGround() || !cell.standable()) {
+                    throw new IllegalArgumentException("Movement sequence contains a non-standable cell");
+                }
+                int deltaX = Math.abs(action.gridX() - previousX);
+                int deltaZ = Math.abs(action.gridZ() - previousZ);
+                if (deltaX > 1 || deltaZ > 1 || (deltaX == 0 && deltaZ == 0)) {
+                    throw new IllegalArgumentException("Movement waypoints must form an adjacent-cell route");
+                }
+                previousX = action.gridX();
+                previousZ = action.gridZ();
+            } else if (action.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET) {
+                if (action.targetIndex() >= observation.nearbyEntities().size()) {
+                    throw new IllegalArgumentException("Attack target index is outside the observation entity list");
+                }
+                CombatObservation.EntityObservation target =
+                        observation.nearbyEntities().get(action.targetIndex());
+                if (target.allied() || target.health() <= 0.0f) {
+                    throw new IllegalArgumentException("Attack target must be a living non-allied entity");
+                }
+            }
+        }
         if (!terminal && nextObservation == null) {
             throw new IllegalArgumentException("non-terminal experience requires nextObservation");
         }
