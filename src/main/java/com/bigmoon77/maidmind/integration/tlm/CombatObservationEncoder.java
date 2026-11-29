@@ -56,8 +56,23 @@ public final class CombatObservationEncoder {
 
         double[] vector = new double[values.size()];
         for (int index = 0; index < values.size(); index++) vector[index] = values.get(index);
+        List<Integer> inventorySlots = new ArrayList<>(observation.maid().inventory().size());
+        List<String> inventoryItemIds = new ArrayList<>(observation.maid().inventory().size());
+        List<Integer> inventoryCounts = new ArrayList<>(observation.maid().inventory().size());
+        for (MaidSnapshot.InventoryEntry entry : observation.maid().inventory()) {
+            inventorySlots.add(entry.slot());
+            inventoryItemIds.add(entry.itemId().toString());
+            inventoryCounts.add(entry.count());
+        }
+
         return new EncodedCombatObservation(
-                schema.version(), schema.fingerprint(), schema.featureNames(), vector
+                schema.version(),
+                schema.fingerprint(),
+                schema.featureNames(),
+                vector,
+                inventorySlots,
+                inventoryItemIds,
+                inventoryCounts
         );
     }
 
@@ -65,13 +80,23 @@ public final class CombatObservationEncoder {
             int schemaVersion,
             String schemaFingerprint,
             List<String> featureNames,
-            double[] values
+            double[] values,
+            List<Integer> inventorySlots,
+            List<String> inventoryItemIds,
+            List<Integer> inventoryCounts
     ) {
         public EncodedCombatObservation {
             featureNames = List.copyOf(featureNames);
             values = values.clone();
+            inventorySlots = List.copyOf(inventorySlots);
+            inventoryItemIds = List.copyOf(inventoryItemIds);
+            inventoryCounts = List.copyOf(inventoryCounts);
             if (featureNames.size() != values.length) {
                 throw new IllegalArgumentException("Feature names and values must have the same size");
+            }
+            if (inventorySlots.size() != inventoryItemIds.size()
+                    || inventorySlots.size() != inventoryCounts.size()) {
+                throw new IllegalArgumentException("Inventory categorical arrays must have equal lengths");
             }
         }
 
