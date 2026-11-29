@@ -8,6 +8,10 @@ from episodic_memory import (
     EpisodicMemoryAutoencoder,
     EpisodicMemoryIndex,
     build_episode_descriptors,
+    denormalize_descriptors,
+    fit_descriptor_normalizer,
+    normalize_descriptors,
+    vicreg_regularization_loss,
 )
 
 
@@ -32,6 +36,35 @@ class EpisodicMemoryTests(unittest.TestCase):
         descriptors = build_episode_descriptors(dataset)
         self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 9 + 2))
         self.assertTrue(np.isfinite(descriptors).all())
+
+    def test_descriptor_normalization_round_trip(self):
+        descriptors = np.asarray(
+            [[1.0, 0.0, 4.0], [3.0, 1.0, 4.0], [5.0, 0.0, 4.0]],
+            dtype=np.float32,
+        )
+        mean, std = fit_descriptor_normalizer(descriptors, minimum_std=0.05)
+        normalized = normalize_descriptors(descriptors, mean, std)
+        restored = denormalize_descriptors(normalized, mean, std)
+        np.testing.assert_allclose(restored, descriptors, atol=1.0e-6)
+        self.assertTrue(np.isfinite(normalized).all())
+        self.assertGreaterEqual(float(np.min(std)), 0.05)
+
+    def test_vicreg_regularization_penalizes_collapsed_latent_dimensions(self):
+        latent = torch.zeros(8, 4, requires_grad=True)
+        variance_loss, covariance_loss = vicreg_regularization_loss(latent)
+        total = variance_loss + covariance_loss
+        total.backward()
+        self.assertGreater(float(variance_loss), 0.0)
+        self.assertAlmostEqual(float(covariance_loss), 0.0, places=7)
+        self.assertTrue(torch.isfinite(latent.grad).all())
+
+    def test_vicreg_regularization_accepts_batch_and_backpropagates(self):
+        latent = torch.randn(16, 8, requires_grad=True)
+        variance_loss, covariance_loss = vicreg_regularization_loss(latent)
+        (variance_loss + covariance_loss).backward()
+        self.assertTrue(torch.isfinite(variance_loss))
+        self.assertTrue(torch.isfinite(covariance_loss))
+        self.assertIsNotNone(latent.grad)
 
     def test_autoencoder_compresses_and_reconstructs_descriptor(self):
         descriptors = torch.randn(4, 64)
