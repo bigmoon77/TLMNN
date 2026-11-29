@@ -8,7 +8,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from episodic_memory import ObservationQueryEncoder, normalize_descriptors
+from episodic_memory import (
+    ObservationQueryEncoder,
+    normalize_descriptors,
+    split_episodes_by_maid_time,
+)
 from evaluate_episodic_memory import (
     build_action_histograms,
     compute_reward_prediction_metrics,
@@ -50,8 +54,20 @@ def main() -> int:
         parser.error("dataset and query checkpoint schema fingerprints differ")
     if query_checkpoint.get("split_strategy") != "per_maid_chronological":
         parser.error("query checkpoint does not use chronological holdout splitting")
+    try:
+        expected_training, expected_validation = split_episodes_by_maid_time(
+            maid_uuids,
+            game_times,
+            validation_fraction=float(query_checkpoint["validation_fraction"]),
+        )
+    except (KeyError, ValueError) as error:
+        parser.error(f"cannot reproduce query checkpoint split: {error}")
     training_indices = np.asarray(query_checkpoint["training_indices"], dtype=np.int64)
     validation_indices = np.asarray(query_checkpoint["validation_indices"], dtype=np.int64)
+    if not np.array_equal(training_indices, expected_training):
+        parser.error("query checkpoint training split does not match dataset chronology")
+    if not np.array_equal(validation_indices, expected_validation):
+        parser.error("query checkpoint validation split does not match dataset chronology")
     if np.any(training_indices < 0) or np.any(training_indices >= states.shape[0]):
         parser.error("query checkpoint training indices are outside the dataset")
     if np.any(validation_indices < 0) or np.any(validation_indices >= states.shape[0]):
