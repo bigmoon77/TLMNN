@@ -8,6 +8,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.server.level.ServerLevel;
 
 import java.util.HashMap;
 import java.util.List;
@@ -100,6 +101,7 @@ public final class UnifiedCombatSequenceExecutor {
         if (execution == null) {
             return;
         }
+        execution.totalTicks++;
         if (!maid.isAlive() || maid.isRemoved()
                 || !(maid.getTask() instanceof IAttackTask attackTask)) {
             cancel(maid.getUUID(), "maid unavailable or task changed");
@@ -238,7 +240,8 @@ public final class UnifiedCombatSequenceExecutor {
         if (targetUuid == null) {
             return null;
         }
-        if (maid.level().getEntity(targetUuid) instanceof LivingEntity target) {
+        if (maid.level() instanceof ServerLevel serverLevel
+                && serverLevel.getEntity(targetUuid) instanceof LivingEntity target) {
             return target;
         }
         return null;
