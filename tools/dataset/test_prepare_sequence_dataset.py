@@ -19,6 +19,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             "categoricalSchemaVersion": 1,
             "featureNames": ["maid.health", "maid.inventory"],
             "values": [0.5, 1.0],
+            "entityTypeIds": ["minecraft:zombie"],
             "inventorySlots": [0, 1],
             "inventoryItemIds": ["minecraft:iron_sword", "minecraft:shield"],
             "inventoryCounts": [1, 1],
