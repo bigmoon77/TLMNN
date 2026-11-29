@@ -90,6 +90,68 @@ public final class CombatRewardTracker {
         return result;
     }
 
+    /**
+     * Rewards progress toward a loose team formation while no hostile entity is
+     * visible. Owner distance is the primary anchor; the nearest allied maid
+     * provides a weaker cohesion signal so the team does not collapse into one
+     * point.
+     */
+    public static double calculateFormationReward(
+            CombatObservation previous,
+            CombatObservation current
+    ) {
+        if (previous == null || current == null
+                || containsHostile(previous) || containsHostile(current)) {
+            return 0.0;
+        }
+
+        double reward = 0.0;
+        CombatObservation.EntityObservation previousOwner = findOwner(previous);
+        CombatObservation.EntityObservation currentOwner = findOwner(current);
+        if (previousOwner != null && currentOwner != null) {
+            double previousGap = Math.max(0.0,
+                    Math.sqrt(previousOwner.distanceSquared()) - 6.0);
+            double currentGap = Math.max(0.0,
+                    Math.sqrt(currentOwner.distanceSquared()) - 6.0);
+            reward += clamp((previousGap - currentGap) * 0.05, -0.5, 0.5);
+        }
+
+        double previousAllyDistance = nearestMaidDistance(previous);
+        double currentAllyDistance = nearestMaidDistance(current);
+        if (Double.isFinite(previousAllyDistance) && Double.isFinite(currentAllyDistance)) {
+            double previousGap = Math.max(0.0, previousAllyDistance - 4.0);
+            double currentGap = Math.max(0.0, currentAllyDistance - 4.0);
+            reward += clamp((previousGap - currentGap) * 0.025, -0.25, 0.25);
+        }
+        return reward;
+    }
+
+    private static boolean containsHostile(CombatObservation observation) {
+        return observation.nearbyEntities().stream()
+                .anyMatch(CombatObservation.EntityObservation::hostile);
+    }
+
+    private static CombatObservation.EntityObservation findOwner(
+            CombatObservation observation
+    ) {
+        return observation.nearbyEntities().stream()
+                .filter(CombatObservation.EntityObservation::owner)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static double nearestMaidDistance(CombatObservation observation) {
+        return observation.nearbyEntities().stream()
+                .filter(CombatObservation.EntityObservation::maid)
+                .mapToDouble(entity -> Math.sqrt(entity.distanceSquared()))
+                .min()
+                .orElse(Double.POSITIVE_INFINITY);
+    }
+
+    private static double clamp(double value, double minimum, double maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
+    }
+
     private MutableReward getOrCreate(UUID maidUuid) {
         return rewards.computeIfAbsent(maidUuid, ignored -> new MutableReward());
     }
