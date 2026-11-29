@@ -219,7 +219,7 @@ def main() -> int:
     with torch.inference_mode():
         encoded_parts = []
         reconstruction_parts = []
-    reward_prediction_parts = []
+        reward_prediction_parts = []
         for start in range(0, sample_count, 256):
             batch = torch.from_numpy(normalized_descriptors[start:start + 256]).to(device)
             reconstruction, latent = model(batch)
