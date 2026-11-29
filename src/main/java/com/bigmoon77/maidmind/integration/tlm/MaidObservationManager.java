@@ -62,6 +62,12 @@ public final class MaidObservationManager {
         }
         tickCounter = 0;
 
+        for (EntityMaid maid : trackedMaids.values()) {
+            if (!maid.isRemoved() && maid.isAlive()) {
+                CombatRewardTracker.INSTANCE.recordSurvivalSecond(maid.getUUID());
+            }
+        }
+
         var iterator = trackedMaids.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<UUID, EntityMaid> entry = iterator.next();
