@@ -6,6 +6,9 @@ import java.util.Objects;
 
 /** Converts immutable observations into a fixed-order numeric vector. */
 public final class CombatObservationEncoder {
+    private static final CombatObservationEncoder DEFAULT_ENCODER =
+            new CombatObservationEncoder(CombatFeatureSchema.defaultSchema());
+
     private final CombatFeatureSchema schema;
 
     public CombatObservationEncoder(CombatFeatureSchema schema) {
@@ -13,7 +16,7 @@ public final class CombatObservationEncoder {
     }
 
     public static CombatObservationEncoder defaultEncoder() {
-        return new CombatObservationEncoder(CombatFeatureSchema.defaultSchema());
+        return DEFAULT_ENCODER;
     }
 
     public EncodedCombatObservation encode(CombatObservation observation) {
