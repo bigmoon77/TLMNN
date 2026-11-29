@@ -295,6 +295,17 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Generated sequences are handed to `UnifiedCombatSequenceExecutor` on the logical server thread. The executor validates the complete sequence before accepting it, revalidates each waypoint and attack target while executing, and drives movement through the maid's `MoveControl` directly. It does not submit model waypoints to Minecraft navigation/pathfinding and does not call the legacy `CombatActionController`. Attack tokens resolve the original observation's target UUID and use the maid's `IAttackTask.canAttack` rule before applying a direct melee hit. WAIT tokens consume their requested tick duration. A waypoint that becomes unsafe, a stale target, a task change, or a movement timeout cancels the remaining sequence; the executor never invents a replacement route or combat decision. Active sequences advance every server tick, independently of the slower inference request interval. When a sequence completes, the runtime captures the next observation, drains the maid's accumulated combat reward, and stores one complete `CombatSequenceExperience` record. Cancelled or interrupted sequences are not stored as successful training samples. Their accumulated reward is explicitly drained and logged as discarded so it cannot leak into the next completed sequence's reward.
 
 
+### Reward-driven reinforcement learning backend
+
+- `tools/training/reinforcement_trainer.py` adds a first reward-driven trainer for the unified sequence policy using REINFORCE with a normalized batch-reward baseline.
+- One completed movement-and-combat sequence is treated as one policy decision. Its sequence log-probability is the sum of the selected action-type and matching argument-head log-probabilities; the complete sequence reward weights that joint probability.
+- The trainer initializes from an existing unified-policy checkpoint and validates the numeric schema, categorical schema, fingerprint, and all categorical vocabularies before updating weights.
+- The trainer writes a separate candidate checkpoint. It never overwrites the active inference checkpoint. Promotion must happen only after validation and an inference-worker restart at a safe sequence boundary.
+- This first implementation is an offline REINFORCE update over completed sequence experiences. It is not PPO: the current runtime does not yet persist behavior-time action probabilities or value estimates. Continuous scheduling, batch command dispatch, stochastic exploration, candidate validation, and safe live promotion remain integration work.
+- Run manually after preparing the dataset with `tools/dataset/prepare_sequence_dataset.py`:
+  `py tools/training/reinforcement_trainer.py --dataset <combat_sequence_dataset.npz> --checkpoint <unified_combat_policy.pt> --output <unified_combat_policy.candidate.pt>`.
+- At least two samples with nonzero reward variance are required. If all observed sequence rewards are identical, the trainer stops instead of applying an uninformative policy update.
+
 ### In-game learning mode commands
 
 - The server operator can inspect the selected mode with `/maidmind learning status`.
