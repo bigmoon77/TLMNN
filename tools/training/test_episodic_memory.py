@@ -111,6 +111,14 @@ class EpisodicMemoryTests(unittest.TestCase):
             rtol=1.0e-5,
         )
         self.assertIsNotNone(model.network[0].weight.grad)
+        reward_prediction = model.predict_reward(latent)
+        reward_loss = torch.nn.functional.mse_loss(
+            reward_prediction, torch.zeros(5, 1)
+        )
+        model.zero_grad(set_to_none=True)
+        reward_loss.backward()
+        self.assertEqual(reward_prediction.shape, (5, 1))
+        self.assertIsNotNone(model.reward_predictor[0].weight.grad)
 
     def test_index_returns_most_similar_episode(self):
         vectors = np.asarray([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]], dtype=np.float32)
