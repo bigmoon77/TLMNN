@@ -21,8 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.Map;
-import java.util.UUID;
 
 /**
  * Persists immutable combat transitions as newline-delimited JSON in the world save.
@@ -33,6 +31,7 @@ import java.util.UUID;
 public final class CombatExperienceStorage {
     private static final String DIRECTORY_NAME = "maidmind";
     private static final String FILE_NAME = "combat_experience.jsonl";
+    private static final int SCHEMA_VERSION = 1;
 
     private static final Gson GSON = new GsonBuilder()
             .registerTypeAdapter(ResourceLocation.class, new ResourceLocationAdapter())
@@ -70,13 +69,14 @@ public final class CombatExperienceStorage {
                 }
 
                 try {
-                    CombatExperience experience = GSON.fromJson(line, CombatExperience.class);
-                    if (experience == null) {
+                    StoredExperience stored = GSON.fromJson(line, StoredExperience.class);
+                    if (stored == null || stored.experience() == null
+                            || stored.schemaVersion() != SCHEMA_VERSION) {
                         skippedCount++;
                         continue;
                     }
 
-                    CombatExperienceBuffer.INSTANCE.add(experience);
+                    CombatExperienceBuffer.INSTANCE.add(stored.experience());
                     loadedCount++;
                 } catch (RuntimeException exception) {
                     skippedCount++;
@@ -123,7 +123,7 @@ public final class CombatExperienceStorage {
                     StandardOpenOption.WRITE,
                     StandardOpenOption.APPEND
             )) {
-                writer.write(GSON.toJson(experience));
+                writer.write(GSON.toJson(new StoredExperience(SCHEMA_VERSION, experience)));
                 writer.newLine();
             }
         } catch (IOException exception) {
@@ -137,6 +137,9 @@ public final class CombatExperienceStorage {
 
     public static void close() {
         storagePath = null;
+    }
+
+    private record StoredExperience(int schemaVersion, CombatExperience experience) {
     }
 
     private static final class ResourceLocationAdapter
