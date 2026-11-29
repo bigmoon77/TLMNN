@@ -22,13 +22,18 @@ import java.util.concurrent.CompletionException;
 public final class UnifiedCombatInferenceRuntime {
     public static final UnifiedCombatInferenceRuntime INSTANCE = new UnifiedCombatInferenceRuntime();
 
-    private static final int INFERENCE_INTERVAL_TICKS = 20;
+    private static final int METRICS_INTERVAL_TICKS = 100;
 
     private final Set<UUID> inFlightMaids = new HashSet<>();
     private UnifiedPolicyProcess policyProcess;
     private MinecraftServer server;
     private volatile boolean workerReady;
     private int tickCounter;
+    private int metricsTickCounter;
+    private long inferenceCount;
+    private long captureEncodeNanos;
+    private long roundTripNanos;
+    private double workerInferenceMillis;
 
     private UnifiedCombatInferenceRuntime() {
     }
@@ -38,6 +43,7 @@ public final class UnifiedCombatInferenceRuntime {
         server = minecraftServer;
         workerReady = false;
         tickCounter = 0;
+        resetMetrics();
 
         if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             MaidMind.LOGGER.info("[UnifiedPolicy] Runtime disabled by server config");
@@ -88,11 +94,14 @@ public final class UnifiedCombatInferenceRuntime {
                         status.device()
                 );
             });
+            int intervalTicks = MaidMindConfig.UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS.get();
             MaidMind.LOGGER.info(
-                    "[UnifiedPolicy] Starting worker: python={} script={} checkpoint={}",
+                    "[UnifiedPolicy] Starting worker: python={} script={} checkpoint={} intervalTicks={} targetHz={}",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     workerPath,
-                    checkpointPath
+                    checkpointPath,
+                    intervalTicks,
+                    20.0 / intervalTicks
             );
         } catch (RuntimeException exception) {
             policyProcess = null;
@@ -105,7 +114,9 @@ public final class UnifiedCombatInferenceRuntime {
                 || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             return;
         }
-        if (++tickCounter < INFERENCE_INTERVAL_TICKS) {
+        reportMetricsIfDue();
+        int intervalTicks = MaidMindConfig.UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS.get();
+        if (++tickCounter < intervalTicks) {
             return;
         }
         tickCounter = 0;
@@ -119,13 +130,23 @@ public final class UnifiedCombatInferenceRuntime {
             }
 
             try {
+                long captureStartedNanos = System.nanoTime();
                 CombatObservation observation = CombatObservation.capture(maid);
                 CombatObservationEncoder.EncodedCombatObservation encoded =
                         CombatObservationEncoder.defaultEncoder().encode(observation);
+                long captureEncodeElapsedNanos = System.nanoTime() - captureStartedNanos;
+                long submittedNanos = System.nanoTime();
                 inFlightMaids.add(maidUuid);
-                policyProcess.submit(encoded).whenComplete((sequence, exception) -> {
+                policyProcess.submit(encoded).whenComplete((inferenceResult, exception) -> {
                     try {
-                        minecraftServer.execute(() -> completeInference(maidUuid, observation.gameTime(), sequence, exception));
+                        minecraftServer.execute(() -> completeInference(
+                                maidUuid,
+                                observation.gameTime(),
+                                inferenceResult,
+                                exception,
+                                captureEncodeElapsedNanos,
+                                System.nanoTime() - submittedNanos
+                        ));
                     } catch (RuntimeException rejected) {
                         // Server shutdown owns cleanup; never mutate server-thread state here.
                     }
@@ -144,8 +165,10 @@ public final class UnifiedCombatInferenceRuntime {
     private void completeInference(
             UUID maidUuid,
             long observationGameTime,
-            CombatActionSequence sequence,
-            Throwable exception
+            UnifiedPolicyProcess.InferenceResult inferenceResult,
+            Throwable exception,
+            long captureEncodeElapsedNanos,
+            long roundTripElapsedNanos
     ) {
         inFlightMaids.remove(maidUuid);
         if (server == null) {
@@ -161,13 +184,19 @@ public final class UnifiedCombatInferenceRuntime {
             return;
         }
 
-        long tokenCounts = sequence.steps().size();
-        MaidMind.LOGGER.info(
-                "[UnifiedPolicy] Inference completed: maid={} gameTime={} tokens={} actions={}",
+        CombatActionSequence sequence = inferenceResult.sequence();
+        inferenceCount++;
+        captureEncodeNanos += captureEncodeElapsedNanos;
+        roundTripNanos += roundTripElapsedNanos;
+        workerInferenceMillis += inferenceResult.inferenceTimeMs();
+        MaidMind.LOGGER.debug(
+                "[UnifiedPolicy] Inference completed: maid={} gameTime={} tokens={} captureEncodeMs={} workerInferenceMs={} roundTripMs={}",
                 maidUuid,
                 observationGameTime,
-                tokenCounts,
-                sequence.steps()
+                sequence.steps().size(),
+                nanosToMillis(captureEncodeElapsedNanos),
+                inferenceResult.inferenceTimeMs(),
+                nanosToMillis(roundTripElapsedNanos)
         );
     }
 
@@ -181,10 +210,43 @@ public final class UnifiedCombatInferenceRuntime {
         server = null;
         workerReady = false;
         tickCounter = 0;
+        resetMetrics();
         inFlightMaids.clear();
         if (currentProcess != null) {
             currentProcess.close();
         }
+    }
+
+
+    private void reportMetricsIfDue() {
+        if (++metricsTickCounter < METRICS_INTERVAL_TICKS) {
+            return;
+        }
+        metricsTickCounter = 0;
+        if (inferenceCount == 0) {
+            return;
+        }
+
+        MaidMind.LOGGER.info(
+                "[UnifiedPolicy][Performance] samples={} avgCaptureEncodeMs={} avgWorkerInferenceMs={} avgRoundTripMs={}",
+                inferenceCount,
+                nanosToMillis(captureEncodeNanos) / inferenceCount,
+                workerInferenceMillis / inferenceCount,
+                nanosToMillis(roundTripNanos) / inferenceCount
+        );
+        resetMetrics();
+    }
+
+    private void resetMetrics() {
+        metricsTickCounter = 0;
+        inferenceCount = 0;
+        captureEncodeNanos = 0L;
+        roundTripNanos = 0L;
+        workerInferenceMillis = 0.0;
+    }
+
+    private static double nanosToMillis(long nanos) {
+        return nanos / 1_000_000.0;
     }
 
     private static Throwable unwrap(Throwable exception) {
