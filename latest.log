@@ -1,87 +1,87 @@
-[2911月2026 21:01:25.509] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--launchTarget, forgeclientuserdev, --version, MOD_DEV, --assetIndex, 5, --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --gameDir, ., --fml.forgeVersion, 47.3.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412]
-[2911月2026 21:01:25.515] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher 10.0.9+10.0.9+main.dcd20f30 starting: java version 17.0.12 by Oracle Corporation; OS Windows 11 arch amd64 version 10.0
-[2911月2026 21:01:25.658] [main/INFO] [net.minecraftforge.fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlywindow
-[2911月2026 21:01:25.743] [main/INFO] [EARLYDISPLAY/]: Trying GL version 4.6
-[2911月2026 21:01:26.022] [main/INFO] [EARLYDISPLAY/]: Requested GL version 4.6 got version 4.6
-[2911月2026 21:01:26.163] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.5 Source=union:/C:/Users/User/.gradle/caches/modules-2/files-2.1/org.spongepowered/mixin/0.8.5/9d1c0c3a304ae6697ecd477218fa61b850bf57fc/mixin-0.8.5.jar%23128!/ Service=ModLauncher Env=CLIENT
-[2911月2026 21:01:26.217] [pool-2-thread-1/INFO] [EARLYDISPLAY/]: GL info: NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2 GL version 4.6.0 NVIDIA 610.88, NVIDIA Corporation
-[2911月2026 21:01:26.493] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\javafmllanguage\1.20.1-47.3.0\d7ebc62120f202109e300e084ca1a31a7b946a62\javafmllanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 21:01:26.498] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\lowcodelanguage\1.20.1-47.3.0\1bf3e845ea0ce750096da8c71c8364b188ab74d4\lowcodelanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 21:01:26.503] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\mclanguage\1.20.1-47.3.0\6093682e943ddccbabf70539319d7f2fe64db2e7\mclanguage-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 21:01:26.508] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\fmlcore\1.20.1-47.3.0\3b6be96aba3e323f3c918e8ef6a96312d82d76ad\fmlcore-1.20.1-47.3.0.jar is missing mods.toml file
-[2911月2026 21:01:26.715] [main/INFO] [net.minecraftforge.fml.loading.moddiscovery.JarInJarDependencyLocator/]: Found 4 dependencies adding them to mods collection
-[2911月2026 21:01:27.968] [main/INFO] [mixin/]: Compatibility level set to JAVA_17
-[2911月2026 21:01:27.974] [main/INFO] [cpw.mods.modlauncher.LaunchServiceHandler/MODLAUNCHER]: Launching target 'forgeclientuserdev' with arguments [--version, MOD_DEV, --gameDir, ., --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --assetIndex, 5]
-[2911月2026 21:01:28.367] [main/INFO] [mixin/]: Remapping refMap touhou_little_maid.refmap.json using E:\code\bigmoon77\TLMNN\TLMNN/build/createSrgToMcp/output.srg
-[2911月2026 21:01:33.456] [Datafixer Bootstrap/INFO] [com.mojang.datafixers.DataFixerBuilder/]: 188 Datafixer optimizations took 157 milliseconds
-[2911月2026 21:01:35.299] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/assets/.mcassetsroot' uses unexpected schema
-[2911月2026 21:01:35.299] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/data/.mcassetsroot' uses unexpected schema
-[2911月2026 21:01:35.316] [Render thread/INFO] [com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService/]: Environment: authHost='https://authserver.mojang.com', accountsHost='https://api.mojang.com', sessionHost='https://sessionserver.mojang.com', servicesHost='https://api.minecraftservices.com', name='PROD'
-[2911月2026 21:01:35.323] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Setting user: Dev
-[2911月2026 21:01:35.451] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Backend library: LWJGL version 3.3.1 build 7
-[2911月2026 21:01:35.729] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: MaidMind is initializing.
-[2911月2026 21:01:35.770] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] Registering MaidMindTlmEvents on MinecraftForge.EVENT_BUS
-[2911月2026 21:01:35.776] [modloading-worker-0/INFO] [net.minecraftforge.common.ForgeMod/FORGEMOD]: Forge mod loading, version 47.3.0, for MC 1.20.1 with MCP 20230612.114412
-[2911月2026 21:01:35.777] [modloading-worker-0/INFO] [net.minecraftforge.common.MinecraftForge/FORGE]: MinecraftForge v47.3.0 Initialized
-[2911月2026 21:01:35.830] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] MaidMindTlmEvents registration completed
-[2911月2026 21:01:36.110] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init start...
-[2911月2026 21:01:43.516] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init finished, cost time: 7403.455 ms
-[2911月2026 21:01:44.630] [Render thread/INFO] [net.minecraftforge.gametest.ForgeGameTestHooks/]: Enabled Gametest Namespaces: []
-[2911月2026 21:01:44.986] [Render thread/INFO] [net.minecraft.server.packs.resources.ReloadableResourceManager/]: Reloading ResourceManager: vanilla, mod_resources
-[2911月2026 21:01:44.998] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/shrine.json
-[2911月2026 21:01:45.019] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/altar.json
-[2911月2026 21:01:45.083] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/tank_backpack.json
-[2911月2026 21:01:45.087] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_fairy.json
-[2911月2026 21:01:45.094] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/small_backpack.json
-[2911月2026 21:01:45.095] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/broom.json
-[2911月2026 21:01:45.097] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess.json
-[2911月2026 21:01:45.098] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku.json
-[2911月2026 21:01:45.101] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/computer.json
-[2911月2026 21:01:45.125] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku_piece.json
-[2911月2026 21:01:45.126] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/bookshelf.json
-[2911月2026 21:01:45.131] [Worker-Main-3/INFO] [net.minecraft.client.gui.font.providers.UnihexProvider/]: Found unifont_all_no_pua-15.0.06.hex, loading
-[2911月2026 21:01:45.142] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/end_chest_backpack.json
-[2911月2026 21:01:45.144] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/keyboard.json
-[2911月2026 21:01:45.152] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/crafting_table_backpack.json
-[2911月2026 21:01:45.154] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_mat.json
-[2911月2026 21:01:45.166] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/statue_base.json
-[2911月2026 21:01:45.172] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess.json
-[2911月2026 21:01:45.174] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_basket.json
-[2911月2026 21:01:45.175] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_banner.json
-[2911月2026 21:01:45.176] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess_pieces.json
-[2911月2026 21:01:45.234] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/tombstone.json
-[2911月2026 21:01:45.236] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/cake_box.json
-[2911月2026 21:01:45.237] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/middle_backpack.json
-[2911月2026 21:01:45.239] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/new_maid_fairy.json
-[2911月2026 21:01:45.243] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/big_backpack.json
-[2911月2026 21:01:45.244] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/marisa_yukkuri.json
-[2911月2026 21:01:45.245] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess_pieces.json
-[2911月2026 21:01:45.246] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/furnace_backpack.json
-[2911月2026 21:01:45.249] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/reimu_yukkuri.json
-[2911月2026 21:01:45.827] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Starting version check at https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json
-[2911月2026 21:01:46.330] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Found status: OUTDATED Current: 47.3.0 Target: 47.4.28
-[2911月2026 21:01:47.586] [Downloader 0/INFO] [touhou_little_maid/]: The download info file was successfully updated and loaded
-[2911月2026 21:01:48.193] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:item.goat_horn.play
-[2911月2026 21:01:48.193] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:entity.goat.screaming.horn_break
-[2911月2026 21:01:48.239] [Render thread/INFO] [com.mojang.blaze3d.audio.Library/]: OpenAL initialized on device OpenAL Soft on スピーカー (MosArt USB Audio Device)
-[2911月2026 21:01:48.240] [Render thread/INFO] [net.minecraft.client.sounds.SoundEngine/SOUNDS]: Sound engine started
-[2911月2026 21:01:48.358] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas
-[2911月2026 21:01:48.367] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/signs.png-atlas
-[2911月2026 21:01:48.368] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/banner_patterns.png-atlas
-[2911月2026 21:01:48.369] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/shield_patterns.png-atlas
-[2911月2026 21:01:48.370] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x1024x4 minecraft:textures/atlas/armor_trims.png-atlas
-[2911月2026 21:01:48.373] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/chest.png-atlas
-[2911月2026 21:01:48.375] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x64x4 minecraft:textures/atlas/decorated_pot.png-atlas
-[2911月2026 21:01:48.375] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/beds.png-atlas
-[2911月2026 21:01:48.375] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/shulker_boxes.png-atlas
-[2911月2026 21:01:48.517] [Render thread/WARN] [net.minecraft.client.renderer.ShaderInstance/]: Shader rendertype_entity_translucent_emissive could not find sampler named Sampler2 in the specified shader program.
-[2911月2026 21:01:48.569] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/particles.png-atlas
-[2911月2026 21:01:48.570] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/paintings.png-atlas
-[2911月2026 21:01:48.570] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x128x0 minecraft:textures/atlas/mob_effects.png-atlas
-[2911月2026 21:01:55.668] [Render thread/INFO] [touhou_little_maid/]: Model loading time: 7095.928 ms
-[2911月2026 21:01:55.870] [Realms Notification Availability checker #1/INFO] [com.mojang.realmsclient.client.RealmsClient/]: Could not authorize you against Realms server: java.lang.RuntimeException: Failed to parse into SignedJWT: 0
-[2911月2026 21:02:17.617] [Render thread/INFO] [net.minecraftforge.registries.GameData/REGISTRIES]: Injecting existing registry data into this CLIENT instance
-[2911月2026 21:02:19.320] [Worker-Main-5/ERROR] [net.minecraftforge.common.ForgeHooks/]: Couldn't parse element loot_tables:touhou_little_maid:grant_book_on_first_join
+[2911月2026 21:19:25.934] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--launchTarget, forgeclientuserdev, --version, MOD_DEV, --assetIndex, 5, --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --gameDir, ., --fml.forgeVersion, 47.3.0, --fml.mcVersion, 1.20.1, --fml.forgeGroup, net.minecraftforge, --fml.mcpVersion, 20230612.114412]
+[2911月2026 21:19:25.940] [main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher 10.0.9+10.0.9+main.dcd20f30 starting: java version 17.0.12 by Oracle Corporation; OS Windows 11 arch amd64 version 10.0
+[2911月2026 21:19:26.084] [main/INFO] [net.minecraftforge.fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlywindow
+[2911月2026 21:19:26.168] [main/INFO] [EARLYDISPLAY/]: Trying GL version 4.6
+[2911月2026 21:19:26.459] [main/INFO] [EARLYDISPLAY/]: Requested GL version 4.6 got version 4.6
+[2911月2026 21:19:26.597] [main/INFO] [mixin/]: SpongePowered MIXIN Subsystem Version=0.8.5 Source=union:/C:/Users/User/.gradle/caches/modules-2/files-2.1/org.spongepowered/mixin/0.8.5/9d1c0c3a304ae6697ecd477218fa61b850bf57fc/mixin-0.8.5.jar%23128!/ Service=ModLauncher Env=CLIENT
+[2911月2026 21:19:26.675] [pool-2-thread-1/INFO] [EARLYDISPLAY/]: GL info: NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2 GL version 4.6.0 NVIDIA 610.88, NVIDIA Corporation
+[2911月2026 21:19:26.957] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\javafmllanguage\1.20.1-47.3.0\d7ebc62120f202109e300e084ca1a31a7b946a62\javafmllanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 21:19:26.962] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\lowcodelanguage\1.20.1-47.3.0\1bf3e845ea0ce750096da8c71c8364b188ab74d4\lowcodelanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 21:19:26.967] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\mclanguage\1.20.1-47.3.0\6093682e943ddccbabf70539319d7f2fe64db2e7\mclanguage-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 21:19:26.976] [main/WARN] [net.minecraftforge.fml.loading.moddiscovery.ModFileParser/LOADING]: Mod file C:\Users\User\.gradle\caches\modules-2\files-2.1\net.minecraftforge\fmlcore\1.20.1-47.3.0\3b6be96aba3e323f3c918e8ef6a96312d82d76ad\fmlcore-1.20.1-47.3.0.jar is missing mods.toml file
+[2911月2026 21:19:27.266] [main/INFO] [net.minecraftforge.fml.loading.moddiscovery.JarInJarDependencyLocator/]: Found 4 dependencies adding them to mods collection
+[2911月2026 21:19:28.865] [main/INFO] [mixin/]: Compatibility level set to JAVA_17
+[2911月2026 21:19:28.873] [main/INFO] [cpw.mods.modlauncher.LaunchServiceHandler/MODLAUNCHER]: Launching target 'forgeclientuserdev' with arguments [--version, MOD_DEV, --gameDir, ., --assetsDir, C:\Users\User\.gradle\caches\forge_gradle\assets, --assetIndex, 5]
+[2911月2026 21:19:29.367] [main/INFO] [mixin/]: Remapping refMap touhou_little_maid.refmap.json using E:\code\bigmoon77\TLMNN\TLMNN/build/createSrgToMcp/output.srg
+[2911月2026 21:19:34.427] [Datafixer Bootstrap/INFO] [com.mojang.datafixers.DataFixerBuilder/]: 188 Datafixer optimizations took 201 milliseconds
+[2911月2026 21:19:36.400] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/assets/.mcassetsroot' uses unexpected schema
+[2911月2026 21:19:36.402] [Render thread/WARN] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: Assets URL 'union:/C:/Users/User/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.20.1-47.3.0_mapped_official_1.20.1/forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/data/.mcassetsroot' uses unexpected schema
+[2911月2026 21:19:36.423] [Render thread/INFO] [com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService/]: Environment: authHost='https://authserver.mojang.com', accountsHost='https://api.mojang.com', sessionHost='https://sessionserver.mojang.com', servicesHost='https://api.minecraftservices.com', name='PROD'
+[2911月2026 21:19:36.430] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Setting user: Dev
+[2911月2026 21:19:36.548] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Backend library: LWJGL version 3.3.1 build 7
+[2911月2026 21:19:36.829] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: MaidMind is initializing.
+[2911月2026 21:19:36.863] [modloading-worker-0/INFO] [net.minecraftforge.common.ForgeMod/FORGEMOD]: Forge mod loading, version 47.3.0, for MC 1.20.1 with MCP 20230612.114412
+[2911月2026 21:19:36.865] [modloading-worker-0/INFO] [net.minecraftforge.common.MinecraftForge/FORGE]: MinecraftForge v47.3.0 Initialized
+[2911月2026 21:19:36.885] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] Registering MaidMindTlmEvents on MinecraftForge.EVENT_BUS
+[2911月2026 21:19:36.930] [modloading-worker-0/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] MaidMindTlmEvents registration completed
+[2911月2026 21:19:37.091] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init start...
+[2911月2026 21:19:43.922] [modloading-worker-0/INFO] [touhou_little_maid/]: common default pack init finished, cost time: 6828.407 ms
+[2911月2026 21:19:45.073] [Render thread/INFO] [net.minecraftforge.gametest.ForgeGameTestHooks/]: Enabled Gametest Namespaces: []
+[2911月2026 21:19:45.493] [Render thread/INFO] [net.minecraft.server.packs.resources.ReloadableResourceManager/]: Reloading ResourceManager: vanilla, mod_resources
+[2911月2026 21:19:45.515] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/shrine.json
+[2911月2026 21:19:45.549] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/altar.json
+[2911月2026 21:19:45.601] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/tank_backpack.json
+[2911月2026 21:19:45.617] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_fairy.json
+[2911月2026 21:19:45.629] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/small_backpack.json
+[2911月2026 21:19:45.630] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/broom.json
+[2911月2026 21:19:45.633] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess.json
+[2911月2026 21:19:45.637] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku.json
+[2911月2026 21:19:45.652] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/computer.json
+[2911月2026 21:19:45.672] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/gomoku_piece.json
+[2911月2026 21:19:45.676] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/bookshelf.json
+[2911月2026 21:19:45.700] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/end_chest_backpack.json
+[2911月2026 21:19:45.710] [Worker-Main-5/INFO] [net.minecraft.client.gui.font.providers.UnihexProvider/]: Found unifont_all_no_pua-15.0.06.hex, loading
+[2911月2026 21:19:45.710] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/keyboard.json
+[2911月2026 21:19:45.729] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/crafting_table_backpack.json
+[2911月2026 21:19:45.759] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_mat.json
+[2911月2026 21:19:45.786] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/statue_base.json
+[2911月2026 21:19:45.790] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess.json
+[2911月2026 21:19:45.792] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/picnic_basket.json
+[2911月2026 21:19:45.794] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/maid_banner.json
+[2911月2026 21:19:45.795] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/cchess_pieces.json
+[2911月2026 21:19:45.850] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/tombstone.json
+[2911月2026 21:19:45.852] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/cake_box.json
+[2911月2026 21:19:45.855] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/middle_backpack.json
+[2911月2026 21:19:45.860] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/new_maid_fairy.json
+[2911月2026 21:19:45.898] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/big_backpack.json
+[2911月2026 21:19:45.918] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/marisa_yukkuri.json
+[2911月2026 21:19:45.926] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/block/wchess_pieces.json
+[2911月2026 21:19:45.929] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/backpack/furnace_backpack.json
+[2911月2026 21:19:45.933] [Worker-Main-1/INFO] [simplebedrockmodel/]: Loading bedrock model file: touhou_little_maid:models/bedrock/entity/reimu_yukkuri.json
+[2911月2026 21:19:46.373] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Starting version check at https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json
+[2911月2026 21:19:46.951] [Forge Version Check/INFO] [net.minecraftforge.fml.VersionChecker/]: [forge] Found status: OUTDATED Current: 47.3.0 Target: 47.4.28
+[2911月2026 21:19:48.198] [Downloader 0/INFO] [touhou_little_maid/]: The download info file was successfully updated and loaded
+[2911月2026 21:19:49.056] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:item.goat_horn.play
+[2911月2026 21:19:49.057] [Render thread/WARN] [net.minecraft.client.sounds.SoundEngine/]: Missing sound for event: minecraft:entity.goat.screaming.horn_break
+[2911月2026 21:19:49.095] [Render thread/INFO] [com.mojang.blaze3d.audio.Library/]: OpenAL initialized on device OpenAL Soft on スピーカー (MosArt USB Audio Device)
+[2911月2026 21:19:49.096] [Render thread/INFO] [net.minecraft.client.sounds.SoundEngine/SOUNDS]: Sound engine started
+[2911月2026 21:19:49.197] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas
+[2911月2026 21:19:49.205] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/signs.png-atlas
+[2911月2026 21:19:49.207] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/shield_patterns.png-atlas
+[2911月2026 21:19:49.208] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x512x4 minecraft:textures/atlas/banner_patterns.png-atlas
+[2911月2026 21:19:49.209] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 1024x1024x4 minecraft:textures/atlas/armor_trims.png-atlas
+[2911月2026 21:19:49.212] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x4 minecraft:textures/atlas/chest.png-atlas
+[2911月2026 21:19:49.214] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x64x4 minecraft:textures/atlas/decorated_pot.png-atlas
+[2911月2026 21:19:49.214] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/beds.png-atlas
+[2911月2026 21:19:49.214] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 512x256x4 minecraft:textures/atlas/shulker_boxes.png-atlas
+[2911月2026 21:19:49.342] [Render thread/WARN] [net.minecraft.client.renderer.ShaderInstance/]: Shader rendertype_entity_translucent_emissive could not find sampler named Sampler2 in the specified shader program.
+[2911月2026 21:19:49.396] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/particles.png-atlas
+[2911月2026 21:19:49.397] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 256x256x0 minecraft:textures/atlas/paintings.png-atlas
+[2911月2026 21:19:49.397] [Render thread/INFO] [net.minecraft.client.renderer.texture.TextureAtlas/]: Created: 128x128x0 minecraft:textures/atlas/mob_effects.png-atlas
+[2911月2026 21:19:56.158] [Render thread/INFO] [touhou_little_maid/]: Model loading time: 6759.651 ms
+[2911月2026 21:19:56.338] [Realms Notification Availability checker #1/INFO] [com.mojang.realmsclient.client.RealmsClient/]: Could not authorize you against Realms server: java.lang.RuntimeException: Failed to parse into SignedJWT: 0
+[2911月2026 21:20:03.350] [Render thread/INFO] [net.minecraftforge.registries.GameData/REGISTRIES]: Injecting existing registry data into this CLIENT instance
+[2911月2026 21:20:04.913] [Worker-Main-2/ERROR] [net.minecraftforge.common.ForgeHooks/]: Couldn't parse element loot_tables:touhou_little_maid:grant_book_on_first_join
 com.google.gson.JsonSyntaxException: Expected name to be an item, was unknown string 'patchouli:guide_book'
 	at net.minecraft.util.GsonHelper.lambda$convertToItem$0(GsonHelper.java:145) ~[forge-1.20.1-47.3.0_mapped_official_1.20.1.jar%23191!/:?]
 	at java.util.Optional.orElseThrow(Optional.java:403) ~[?:?]
@@ -133,119 +133,392 @@ com.google.gson.JsonSyntaxException: Expected name to be an item, was unknown st
 	at java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1655) ~[?:?]
 	at java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1622) ~[?:?]
 	at java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:165) ~[?:?]
-[2911月2026 21:02:19.380] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Skipping loading recipe touhou_little_maid:memorizable_gensokyo as it's serializer returned null
-[2911月2026 21:02:19.394] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Loaded 8 recipes
-[2911月2026 21:02:19.466] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 1324 advancements
-[2911月2026 21:02:19.999] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Starting integrated minecraft server version 1.20.1
-[2911月2026 21:02:20.002] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Generating keypair
-[2911月2026 21:02:20.431] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Preparing start region for dimension minecraft:overworld
-[2911月2026 21:02:22.914] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:22.914] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:22.914] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:22.914] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:22.914] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:22.951] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
-[2911月2026 21:02:23.452] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 50%
-[2911月2026 21:02:23.790] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
-[2911月2026 21:02:23.800] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 3353 ms
-[2911月2026 21:02:23.811] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequenceStorage] Sequence dataset path: .\saves\New World\.\maidmind\combat_action_sequences.jsonl
-[2911月2026 21:02:24.806] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatExperienceStorage] Loaded 209 records into replay buffer (94 legacy raw-only, 0 invalid records skipped, 209 retained)
-[2911月2026 21:02:24.812] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Starting worker: python=py script=E:\code\bigmoon77\TLMNN\TLMNN\tools\training\inference_worker.py checkpoint=E:\code\bigmoon77\TLMNN\TLMNN\run\saves\New World\maidmind\unified_combat_policy.pt intervalTicks=5 targetHz=4.0
-[2911月2026 21:02:24.977] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing view distance to 12, from 10
-[2911月2026 21:02:24.979] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing simulation distance to 12, from 0
-[2911月2026 21:02:25.063] [Render thread/WARN] [io.netty.util.internal.SystemPropertyUtil/]: Unable to parse the boolean system property 'java.net.preferIPv6Addresses':system - using the default value: false
-[2911月2026 21:02:25.780] [Netty Local Client IO #0/INFO] [net.minecraftforge.network.NetworkHooks/]: Connected to a modded server.
-[2911月2026 21:02:25.877] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Dev[local:E:c7155a50] logged in with entity id 28 at (-163.88991099389597, -60.0, 284.663988153246)
-[2911月2026 21:02:25.935] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev joined the game
-[2911月2026 21:02:26.622] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=c5519387-6e37-429c-ac37-a923bf61337d, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=1
-[2911月2026 21:02:27.818] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-164.63, -60.00, 286.59)
-[2911月2026 21:02:28.265] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] [TLM] Click Here To Install Patchouli Mod To Get The Manual
-[2911月2026 21:02:28.276] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 147 advancements
-[2911月2026 21:02:29.723] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-165.50, -60.00, 288.14)
-[2911月2026 21:02:33.181] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-167.75, -60.00, 290.74)
-[2911月2026 21:02:34.179] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-183.50, -60.00, 299.94)
-[2911月2026 21:02:35.178] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-181.18, -60.00, 303.24)
-[2911月2026 21:02:35.480] [MaidMind-UnifiedPolicy-Stderr/WARN] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Python] E:\code\bigmoon77\TLMNN\TLMNN\tools\training\unified_combat_policy.py:198: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
-[2911月2026 21:02:35.480] [MaidMind-UnifiedPolicy-Stderr/WARN] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Python]   self.environment_encoder = nn.TransformerEncoder(
-[2911月2026 21:02:35.520] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=1a119567-b25b-4d2d-8a7f-f4aa39635caa entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:35.640] [MaidMind-UnifiedPolicy/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Worker ready: schemaVersion=2 fingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b device=cuda
-[2911月2026 21:02:36.175] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-180.77, -60.00, 303.40)
-[2911月2026 21:02:37.178] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-178.03, -60.00, 305.62)
-[2911月2026 21:02:37.184] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
-[2911月2026 21:02:38.176] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-175.51, -60.00, 304.85), health=17.0->18.0
-[2911月2026 21:02:38.293] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=32.12 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
-[2911月2026 21:02:38.294] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=32.12 elapsedTicks=21
-[2911月2026 21:02:38.392] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
-[2911月2026 21:02:39.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.25, -60.00, 300.23)
-[2911月2026 21:02:40.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-173.38, -60.00, 302.47)
-[2911月2026 21:02:40.571] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=2 avgCaptureEncodeMs=3.995 avgWorkerInferenceMs=697.4785000002157 avgRoundTripMs=707.74325
-[2911月2026 21:02:41.086] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
-[2911月2026 21:02:41.087] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.02 elapsedTicks=54
-[2911月2026 21:02:41.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-178.58, -60.00, 300.03)
-[2911月2026 21:02:41.198] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=16
-[2911月2026 21:02:42.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-175.42, -60.00, 299.69)
-[2911月2026 21:02:43.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-174.41, -60.00, 299.35)
-[2911月2026 21:02:43.237] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=16 reward=0.03 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
-[2911月2026 21:02:43.238] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.03 elapsedTicks=41
-[2911月2026 21:02:43.623] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=15
-[2911月2026 21:02:44.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-171.63, -60.00, 298.46)
-[2911月2026 21:02:45.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-174.22, -60.00, 300.18)
-[2911月2026 21:02:45.570] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=2 avgCaptureEncodeMs=1.401 avgWorkerInferenceMs=196.56805000158784 avgRoundTripMs=204.5439
-[2911月2026 21:02:46.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-173.67, -60.00, 302.00)
-[2911月2026 21:02:46.368] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=f32fb65c-e2dc-40fe-bed4-f6e716a2d685 entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:47.173] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-175.20, -60.00, 304.57)
-[2911月2026 21:02:48.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-176.72, -60.00, 302.93)
-[2911月2026 21:02:49.169] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=4f163dbf-5518-40a6-99d0-1d8cce409e07 entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:49.173] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.86, -60.00, 309.66)
-[2911月2026 21:02:50.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-182.34, -60.00, 304.74)
-[2911月2026 21:02:51.069] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=9311b684-a8d2-42de-93ed-6a08978fed09 entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:51.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-181.04, -60.00, 306.52)
-[2911月2026 21:02:51.616] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain grid debug rendering and logging enabled.
-[2911月2026 21:02:51.619] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-187, -61, 314), ground=289, standable=289, bodyBlocked=0, water=0, lava=0
-[2911月2026 21:02:52.173] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-183.47, -60.00, 307.25), inventoryChanges=[0:minecraft:slime_ballx6->minecraft:slime_ballx10]
-[2911月2026 21:02:53.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.86, -60.00, 306.67)
-[2911月2026 21:02:53.418] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=a8ea4d6b-85f7-428a-8526-d0ddae892a90 entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:54.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-180.86, -60.00, 308.05)
-[2911月2026 21:02:55.017] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=3eb8a32e-00e1-4536-8358-7240eb623d9a entityType=entity.minecraft.slime maid=false
-[2911月2026 21:02:55.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-187.85, -60.00, 312.18)
-[2911月2026 21:02:55.920] [Server thread/WARN] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence cancelled: maid=c5519387-6e37-429c-ac37-a923bf61337d step=8/15 reason=waypoint movement timed out
-[2911月2026 21:02:56.170] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-183.95, -60.00, 308.14)
-[2911月2026 21:02:56.422] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
-[2911月2026 21:02:57.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-178.42, -60.00, 309.37), health=18.0->19.0
-[2911月2026 21:02:58.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-183.81, -60.00, 311.65)
-[2911月2026 21:02:59.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-186.08, -60.00, 318.45)
-[2911月2026 21:02:59.187] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=79.16000000000001 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
-[2911月2026 21:02:59.187] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=79.16000000000001 elapsedTicks=55
-[2911月2026 21:02:59.675] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=16
-[2911月2026 21:03:00.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-183.19, -60.00, 318.68)
-[2911月2026 21:03:00.571] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=2 avgCaptureEncodeMs=1.2536 avgWorkerInferenceMs=341.5636000008817 avgRoundTripMs=350.78315
-[2911月2026 21:03:01.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.57, -60.00, 319.81)
-[2911月2026 21:03:02.037] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=16 reward=9.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
-[2911月2026 21:03:02.037] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=9.02 elapsedTicks=47
-[2911月2026 21:03:02.175] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-181.16, -60.00, 317.85)
-[2911月2026 21:03:02.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
-[2911月2026 21:03:03.017] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=a7c7628a-3f08-41c9-b3b7-e36de78be39a entityType=entity.minecraft.slime maid=false
-[2911月2026 21:03:03.171] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-177.27, -60.00, 317.74)
-[2911月2026 21:03:04.170] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-178.21, -60.00, 318.03)
-[2911月2026 21:03:04.869] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=72dc30f1-c7db-4106-b671-a5de9142af57 entityType=entity.minecraft.slime maid=false
-[2911月2026 21:03:05.172] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-177.64, -60.00, 317.04)
-[2911月2026 21:03:05.571] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=1 avgCaptureEncodeMs=0.9547 avgWorkerInferenceMs=148.00450000257115 avgRoundTripMs=154.1818
-[2911月2026 21:03:06.170] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-178.37, -60.00, 319.61)
-[2911月2026 21:03:06.662] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
-[2911月2026 21:03:06.687] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
-[2911月2026 21:03:06.711] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
-[2911月2026 21:03:06.713] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
-[2911月2026 21:03:07.423] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Dev lost connection: Disconnected
-[2911月2026 21:03:07.424] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev left the game
-[2911月2026 21:03:07.443] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Stopping singleplayer server as player logged out
-[2911月2026 21:03:07.494] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
-[2911月2026 21:03:07.495] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
-[2911月2026 21:03:07.495] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
-[2911月2026 21:03:07.839] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] Maid entity leaving level: maid=c5519387-6e37-429c-ac37-a923bf61337d health=18.975994 alive=true removed=false removalReason=null
-[2911月2026 21:03:08.087] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
-[2911月2026 21:03:13.348] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
-[2911月2026 21:03:13.350] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
-[2911月2026 21:03:13.377] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (New World): All chunks are saved
-[2911月2026 21:03:13.377] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
-[2911月2026 21:03:13.377] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
-[2911月2026 21:03:13.377] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved
+[2911月2026 21:20:04.977] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Skipping loading recipe touhou_little_maid:memorizable_gensokyo as it's serializer returned null
+[2911月2026 21:20:04.991] [Render thread/INFO] [net.minecraft.world.item.crafting.RecipeManager/]: Loaded 8 recipes
+[2911月2026 21:20:05.058] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 1324 advancements
+[2911月2026 21:20:05.546] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Starting integrated minecraft server version 1.20.1
+[2911月2026 21:20:05.547] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Generating keypair
+[2911月2026 21:20:05.962] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Preparing start region for dimension minecraft:overworld
+[2911月2026 21:20:08.169] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 21:20:08.169] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 21:20:08.169] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 21:20:08.169] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 21:20:08.169] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 0%
+[2911月2026 21:20:08.492] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Preparing spawn area: 18%
+[2911月2026 21:20:08.944] [Server thread/INFO] [net.minecraftforge.server.permission.PermissionAPI/]: Successfully initialized permission handler forge:default_handler
+[2911月2026 21:20:08.959] [Render thread/INFO] [net.minecraft.server.level.progress.LoggerChunkProgressListener/]: Time elapsed: 2979 ms
+[2911月2026 21:20:08.964] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequenceStorage] Sequence dataset path: .\saves\New World\.\maidmind\combat_action_sequences.jsonl
+[2911月2026 21:20:09.862] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatExperienceStorage] Loaded 209 records into replay buffer (94 legacy raw-only, 0 invalid records skipped, 209 retained)
+[2911月2026 21:20:09.867] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Starting worker: python=py script=E:\code\bigmoon77\TLMNN\TLMNN\tools\training\inference_worker.py checkpoint=E:\code\bigmoon77\TLMNN\TLMNN\run\saves\New World\maidmind\unified_combat_policy.pt intervalTicks=5 targetHz=4.0
+[2911月2026 21:20:10.049] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing view distance to 12, from 10
+[2911月2026 21:20:10.051] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Changing simulation distance to 12, from 0
+[2911月2026 21:20:10.153] [Render thread/WARN] [io.netty.util.internal.SystemPropertyUtil/]: Unable to parse the boolean system property 'java.net.preferIPv6Addresses':system - using the default value: false
+[2911月2026 21:20:10.886] [Netty Local Client IO #0/INFO] [net.minecraftforge.network.NetworkHooks/]: Connected to a modded server.
+[2911月2026 21:20:10.985] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Dev[local:E:9755f037] logged in with entity id 40 at (-186.9065120905183, -60.0, 317.9758111820215)
+[2911月2026 21:20:11.093] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev joined the game
+[2911月2026 21:20:11.820] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Detected Touhou Little Maid: uuid=c5519387-6e37-429c-ac37-a923bf61337d, task=touhou_little_maid:attack, inventorySlots=36, occupiedSlots=1
+[2911月2026 21:20:11.872] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-186.61, -60.00, 314.52)
+[2911月2026 21:20:12.857] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-185.80, -60.00, 313.91)
+[2911月2026 21:20:12.945] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=43ce4274-3a9a-40ec-b204-5569ee2e6b25 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:13.390] [Render thread/INFO] [net.minecraft.client.gui.components.ChatComponent/]: [System] [CHAT] [TLM] Click Here To Install Patchouli Mod To Get The Manual
+[2911月2026 21:20:13.403] [Render thread/INFO] [net.minecraft.advancements.AdvancementList/]: Loaded 147 advancements
+[2911月2026 21:20:14.069] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
+[2911月2026 21:20:14.108] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[2911月2026 21:20:14.189] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[2911月2026 21:20:14.193] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[2911月2026 21:20:18.263] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-185.46, -60.00, 312.57), inventoryChanges=[0:minecraft:slime_ballx10->minecraft:slime_ballx11]
+[2911月2026 21:20:18.387] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=edba599e-7de5-4583-a741-1fae9fc3cf48 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:19.236] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.74, -60.00, 312.84)
+[2911月2026 21:20:19.479] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=83b46f3a-932c-44b4-82bb-f0973f35f60d entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:20.233] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-182.89, -60.00, 313.79)
+[2911月2026 21:20:20.282] [MaidMind-UnifiedPolicy-Stderr/WARN] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Python] E:\code\bigmoon77\TLMNN\TLMNN\tools\training\unified_combat_policy.py:198: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+[2911月2026 21:20:20.282] [MaidMind-UnifiedPolicy-Stderr/WARN] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Python]   self.environment_encoder = nn.TransformerEncoder(
+[2911月2026 21:20:20.492] [MaidMind-UnifiedPolicy/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Worker ready: schemaVersion=2 fingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b device=cuda
+[2911月2026 21:20:20.532] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=aa3058ec-cede-4246-9392-d6ebc13a5b25 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:21.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-182.90, -60.00, 314.85), inventoryChanges=[0:minecraft:slime_ballx11->minecraft:slime_ballx12]
+[2911月2026 21:20:22.130] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=15
+[2911月2026 21:20:22.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-186.70, -60.00, 318.16)
+[2911月2026 21:20:23.026] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=a18c33ac-0f9c-4484-a759-4ca777691291 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:23.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-174.13, -60.00, 314.72)
+[2911月2026 21:20:24.128] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=ee03055b-dfa7-4516-8857-a766f4f4246b entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:24.232] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-176.25, -60.00, 314.20)
+[2911月2026 21:20:24.469] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=15 reward=93.09000000000002 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:24.469] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=93.09000000000002 elapsedTicks=46
+[2911月2026 21:20:24.580] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
+[2911月2026 21:20:25.231] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-168.48, -60.00, 315.62)
+[2911月2026 21:20:25.435] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=2 avgCaptureEncodeMs=2.79805 avgWorkerInferenceMs=765.4922500005341 avgRoundTripMs=777.44755
+[2911月2026 21:20:25.902] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:25.903] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=26
+[2911月2026 21:20:26.003] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:20:26.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-166.47, -60.00, 315.44)
+[2911月2026 21:20:26.694] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:26.694] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:26.816] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:20:27.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-158.04, -60.00, 316.51)
+[2911月2026 21:20:27.444] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:27.445] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:27.539] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:27.774] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=807c2eef-6b48-4648-ba8b-a957839df80f entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:28.089] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:28.089] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=11
+[2911月2026 21:20:28.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-150.98, -60.00, 317.51)
+[2911月2026 21:20:28.254] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:28.787] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:28.787] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=11
+[2911月2026 21:20:29.028] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:29.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-143.99, -60.00, 317.50)
+[2911月2026 21:20:29.587] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:29.587] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=11
+[2911月2026 21:20:29.825] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=c7352803-a35b-4f7f-9bda-036d8c900944 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:29.864] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:30.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-142.79, -60.00, 314.86)
+[2911月2026 21:20:30.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=1.3711833333333334 avgWorkerInferenceMs=97.95318333332641 avgRoundTripMs=106.10085
+[2911月2026 21:20:30.545] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:30.545] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:30.729] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:30.853] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=ab7b8b84-2e5f-4508-ac61-488f8d8426c0 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:31.233] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-145.64, -60.00, 307.40)
+[2911月2026 21:20:31.398] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:31.398] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:31.565] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:20:31.832] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=6419c639-3723-429d-b1ae-cca0d1cb2863 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:32.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-141.49, -60.00, 306.60)
+[2911月2026 21:20:32.257] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:32.258] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:32.503] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:32.827] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=8e6e995a-4b46-4ee5-80ee-849fbce2171b entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:33.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-144.68, -60.00, 301.08)
+[2911月2026 21:20:33.241] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:33.241] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=15
+[2911月2026 21:20:33.699] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:33.876] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=84436346-654b-4714-94e6-26c4da1169d6 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:34.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-140.27, -60.00, 300.51)
+[2911月2026 21:20:34.288] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:34.289] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=12
+[2911月2026 21:20:34.485] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:34.877] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=a3c77958-9eef-42d9-a853-53d65b77b8b5 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:35.188] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:35.188] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=14
+[2911月2026 21:20:35.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-142.84, -60.00, 294.87)
+[2911月2026 21:20:35.235] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:35.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.83685 avgWorkerInferenceMs=98.17935000076734 avgRoundTripMs=104.2792
+[2911月2026 21:20:35.836] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:35.836] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=12
+[2911月2026 21:20:35.875] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=b81d1232-d43c-4e1e-9e9e-d5b37cc9b921 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:35.996] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:36.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-147.08, -60.00, 287.70)
+[2911月2026 21:20:36.638] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:36.638] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:36.642] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain grid debug rendering and logging enabled.
+[2911月2026 21:20:36.645] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-148, -61, 285), ground=289, standable=289, bodyBlocked=0, water=0, lava=0
+[2911月2026 21:20:36.959] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=24b7fc0f-fa10-4bba-a10d-d0344799c9dd entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:37.004] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:37.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-150.94, -60.00, 282.07)
+[2911月2026 21:20:37.689] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:37.689] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:37.737] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:37.925] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=d488c551-afee-4840-bef9-c7640cd2f351 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:38.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-154.43, -60.00, 274.25)
+[2911月2026 21:20:38.386] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:38.386] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:38.478] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:38.925] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=969b2ff6-2d91-46ce-b8cb-518c1407bd95 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:39.186] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:39.186] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=14
+[2911月2026 21:20:39.232] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-152.27, -60.00, 268.23)
+[2911月2026 21:20:39.262] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:39.937] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:39.937] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:39.988] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=4
+[2911月2026 21:20:40.028] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=02414a5d-cb68-4587-af38-5c022684c6f6 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:40.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-154.29, -60.00, 264.72)
+[2911月2026 21:20:40.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.7500333333333334 avgWorkerInferenceMs=96.25830000125764 avgRoundTripMs=103.01886666666667
+[2911月2026 21:20:40.488] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=4 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:40.488] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=10
+[2911月2026 21:20:40.927] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=b4dde4b9-c9cd-407c-a345-c24d87a71902 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:40.977] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:41.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-153.88, -60.00, 264.61)
+[2911月2026 21:20:41.689] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:41.689] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:41.747] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:20:41.977] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=5e1e6e26-e0ba-444a-908a-6e6fb2b59db8 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:42.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-152.24, -60.00, 261.54)
+[2911月2026 21:20:42.586] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:42.586] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=17
+[2911月2026 21:20:42.752] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:43.026] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=9e457ad3-3147-4566-b8b9-b3da622d2e68 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:43.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-150.62, -60.00, 258.55)
+[2911月2026 21:20:43.437] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:43.437] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:43.527] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:44.186] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:44.186] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=13
+[2911月2026 21:20:44.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-154.92, -60.00, 252.00)
+[2911月2026 21:20:44.379] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:45.037] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:45.037] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:45.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-158.11, -60.00, 246.88)
+[2911月2026 21:20:45.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:45.429] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.7195333333333332 avgWorkerInferenceMs=116.02951666706456 avgRoundTripMs=125.44630000000001
+[2911月2026 21:20:45.476] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=9a2c9078-ee94-4c55-a29b-e8169856e3d2 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:45.937] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:45.937] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:45.985] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:46.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-163.70, -60.00, 239.31)
+[2911月2026 21:20:46.639] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:46.640] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:46.741] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:47.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-166.47, -60.00, 231.82)
+[2911月2026 21:20:47.386] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:47.386] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:47.515] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:48.136] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:48.137] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=13
+[2911月2026 21:20:48.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-171.93, -60.00, 225.76)
+[2911月2026 21:20:48.278] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:48.528] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=66762162-7ca6-4940-9cb2-466916dd0e32 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:48.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:48.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:49.026] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:49.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-175.64, -60.00, 218.06)
+[2911月2026 21:20:49.576] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=8f66a604-2adb-45a0-8c47-1af9d51bbff3 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:49.688] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:49.688] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:49.753] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:50.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.63, -60.00, 209.35)
+[2911月2026 21:20:50.388] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:50.388] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:50.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.6757333333333334 avgWorkerInferenceMs=67.03158333220927 avgRoundTripMs=74.09615000000001
+[2911月2026 21:20:50.506] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:50.626] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=e7059e42-a52c-4592-beaa-19efde317739 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:20:50.643] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-182, -61, 207), ground=289, standable=286, bodyBlocked=3, water=0, lava=0
+[2911月2026 21:20:51.100] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:51.100] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=12
+[2911月2026 21:20:51.142] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-178, -61, 207), ground=289, standable=284, bodyBlocked=5, water=0, lava=0
+[2911月2026 21:20:51.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-175.72, -60.00, 207.45)
+[2911月2026 21:20:51.289] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=12
+[2911月2026 21:20:52.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-170.37, -60.00, 207.62)
+[2911月2026 21:20:52.985] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=12 reward=0.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:52.985] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.02 elapsedTicks=34
+[2911月2026 21:20:53.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-169.77, -60.00, 207.40)
+[2911月2026 21:20:53.442] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:53.985] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:53.986] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=11
+[2911月2026 21:20:54.142] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-166, -61, 207), ground=289, standable=278, bodyBlocked=11, water=0, lava=0
+[2911月2026 21:20:54.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-164.49, -60.00, 207.49)
+[2911月2026 21:20:54.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:54.641] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-163, -61, 207), ground=289, standable=273, bodyBlocked=16, water=0, lava=0
+[2911月2026 21:20:54.785] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:54.786] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=11
+[2911月2026 21:20:54.975] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:55.140] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-188, -61, 219), ground=289, standable=289, bodyBlocked=0, water=0, lava=0
+[2911月2026 21:20:55.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-189.12, -60.00, 218.26), inventoryChanges=[0:minecraft:slime_ballx12->minecraft:slime_ballx13]
+[2911月2026 21:20:55.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=5 avgCaptureEncodeMs=0.7923600000000001 avgWorkerInferenceMs=103.69295999989845 avgRoundTripMs=109.74069999999999
+[2911月2026 21:20:55.706] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:55.706] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:20:55.809] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:56.228] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-192.55, -60.00, 210.59)
+[2911月2026 21:20:56.440] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:56.442] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:56.583] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:57.887] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:57.887] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=26
+[2911月2026 21:20:58.049] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:58.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.64, -60.00, 217.05), health=19.0->20.0
+[2911月2026 21:20:58.690] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:58.690] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:20:58.755] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:20:59.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-188.96, -60.00, 209.03)
+[2911月2026 21:20:59.337] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:20:59.337] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=12
+[2911月2026 21:20:59.487] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:00.138] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:00.138] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=13
+[2911月2026 21:21:00.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-193.12, -60.00, 201.77)
+[2911月2026 21:21:00.243] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:00.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.7362666666666667 avgWorkerInferenceMs=85.7148000007631 avgRoundTripMs=92.53176666666667
+[2911月2026 21:21:00.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:00.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:01.093] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:01.242] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-197.51, -60.00, 195.49)
+[2911月2026 21:21:01.738] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:01.738] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:21:01.980] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:02.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-201.97, -60.00, 189.04)
+[2911月2026 21:21:02.685] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:02.686] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:02.737] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:03.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-205.43, -60.00, 181.24)
+[2911月2026 21:21:03.390] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:03.390] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:21:03.486] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:04.142] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:04.142] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=13
+[2911月2026 21:21:04.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-195.79, -60.00, 272.30)
+[2911月2026 21:21:04.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:04.640] [Render thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Terrain debug: maid=c5519387-6e37-429c-ac37-a923bf61337d, center=(-194, -61, 272), ground=289, standable=289, bodyBlocked=0, water=0, lava=0
+[2911月2026 21:21:04.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:04.938] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:05.015] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:05.229] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-187.26, -60.00, 273.46)
+[2911月2026 21:21:05.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=6 avgCaptureEncodeMs=0.6706500000000001 avgWorkerInferenceMs=67.06410000151664 avgRoundTripMs=73.69745
+[2911月2026 21:21:05.701] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:05.701] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:05.786] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:06.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.34, -60.00, 275.80)
+[2911月2026 21:21:06.439] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:06.439] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=13
+[2911月2026 21:21:06.730] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:07.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-181.84, -60.00, 274.86)
+[2911月2026 21:21:08.036] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:08.036] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=26
+[2911月2026 21:21:08.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-188.70, -60.00, 275.57)
+[2911月2026 21:21:08.233] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:08.935] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:08.935] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:09.033] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:09.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-191.20, -60.00, 276.07)
+[2911月2026 21:21:10.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-176.30, -60.00, 277.72)
+[2911月2026 21:21:10.237] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=9.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:10.237] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=9.02 elapsedTicks=24
+[2911月2026 21:21:10.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=4 avgCaptureEncodeMs=0.721225 avgWorkerInferenceMs=122.71805000000313 avgRoundTripMs=130.495225
+[2911月2026 21:21:10.533] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:11.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.02, -60.00, 273.91)
+[2911月2026 21:21:11.335] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:11.335] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=16
+[2911月2026 21:21:11.562] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:12.222] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=d2510a51-ab7e-43ea-89c8-4507a136ab55 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:12.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-177.33, -60.00, 274.54)
+[2911月2026 21:21:12.336] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=14.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:12.337] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=14.01 elapsedTicks=16
+[2911月2026 21:21:12.487] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=4
+[2911月2026 21:21:12.891] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=4 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:12.891] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=8
+[2911月2026 21:21:12.983] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=6
+[2911月2026 21:21:13.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.91, -60.00, 273.78)
+[2911月2026 21:21:13.588] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=6 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:13.588] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=12
+[2911月2026 21:21:13.803] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:14.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.27, -60.00, 270.40)
+[2911月2026 21:21:14.585] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:14.585] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=16
+[2911月2026 21:21:14.727] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=4
+[2911月2026 21:21:15.135] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=4 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:15.135] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=8
+[2911月2026 21:21:15.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-192.27, -60.00, 274.89)
+[2911月2026 21:21:15.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=4
+[2911月2026 21:21:15.428] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=7 avgCaptureEncodeMs=0.6951999999999999 avgWorkerInferenceMs=76.4540714278285 avgRoundTripMs=82.56702857142857
+[2911月2026 21:21:15.635] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=4 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:15.635] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=8
+[2911月2026 21:21:15.876] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
+[2911月2026 21:21:16.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-187.75, -60.00, 276.59)
+[2911月2026 21:21:17.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.15, -60.00, 279.00)
+[2911月2026 21:21:17.336] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=0.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:17.336] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.02 elapsedTicks=29
+[2911月2026 21:21:17.495] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:18.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-177.45, -60.00, 279.84)
+[2911月2026 21:21:18.288] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:18.288] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=16
+[2911月2026 21:21:18.658] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
+[2911月2026 21:21:19.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-181.64, -60.00, 277.69)
+[2911月2026 21:21:20.138] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:20.138] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=30
+[2911月2026 21:21:20.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-179.00, -60.00, 278.71)
+[2911月2026 21:21:20.230] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:20.425] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=4 avgCaptureEncodeMs=0.728575 avgWorkerInferenceMs=129.28282499979105 avgRoundTripMs=136.731275
+[2911月2026 21:21:20.942] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:20.942] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=14
+[2911月2026 21:21:21.028] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:21.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.93, -60.00, 272.50)
+[2911月2026 21:21:22.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-169.60, -60.00, 279.52)
+[2911月2026 21:21:22.475] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=331d6812-43cf-49fb-a525-8f5340f01f88 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:22.487] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:22.488] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.02 elapsedTicks=29
+[2911月2026 21:21:22.827] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:23.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-185.09, -60.00, 271.50)
+[2911月2026 21:21:23.436] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:23.436] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=12
+[2911月2026 21:21:23.512] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
+[2911月2026 21:21:23.674] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=2a56830e-8426-4db4-9033-6508bd6eb8c5 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:24.227] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-177.24, -60.00, 273.30)
+[2911月2026 21:21:24.724] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=b26a3d8b-264f-45b8-97ec-7c8c8a85067e entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:24.786] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=0.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:24.786] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.01 elapsedTicks=26
+[2911月2026 21:21:25.037] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=11
+[2911月2026 21:21:25.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.42, -60.00, 271.50)
+[2911月2026 21:21:25.425] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy][Performance] samples=4 avgCaptureEncodeMs=0.70625 avgWorkerInferenceMs=96.73525000016525 avgRoundTripMs=104.775975
+[2911月2026 21:21:25.723] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=3d538114-31d7-4e4c-882e-65b506d5c9b0 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:26.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-180.73, -60.00, 272.90), health=20.0->20.0
+[2911月2026 21:21:26.286] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=11 reward=0.02 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:26.286] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.02 elapsedTicks=25
+[2911月2026 21:21:26.692] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:26.724] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=29471733-fd1d-4bd2-af3e-c27a70dd0b82 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:27.073] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=57f4e235-37e8-4854-9756-d66c6af458f8 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:27.225] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-173.64, -60.00, 273.66)
+[2911月2026 21:21:27.289] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=7 reward=14.01 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:27.289] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=14.01 elapsedTicks=12
+[2911月2026 21:21:27.476] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=4
+[2911月2026 21:21:27.823] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] LivingDeathEvent received: entity=69b2d208-fa7b-4db8-ab4a-127be17eb6f6 entityType=entity.minecraft.slime maid=false
+[2911月2026 21:21:27.936] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatSequence] Stored: maid=c5519387-6e37-429c-ac37-a923bf61337d steps=4 reward=0.0 terminal=false inputSize=2994 schemaFingerprint=a6545911d0e630c5bbec74184982449a528647d70fbfa89023454865de90028b
+[2911月2026 21:21:27.936] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence executed: maid=c5519387-6e37-429c-ac37-a923bf61337d reward=0.0 elapsedTicks=9
+[2911月2026 21:21:27.989] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [UnifiedPolicy] Sequence accepted: maid=c5519387-6e37-429c-ac37-a923bf61337d tokens=7
+[2911月2026 21:21:28.226] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: Maid observation updated: uuid=c5519387-6e37-429c-ac37-a923bf61337d, position=(-184.32, -60.00, 276.39)
+[2911月2026 21:21:28.568] [Server thread/INFO] [net.minecraft.client.server.IntegratedServer/]: Saving and pausing game...
+[2911月2026 21:21:28.586] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[2911月2026 21:21:28.597] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[2911月2026 21:21:28.600] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[2911月2026 21:21:30.476] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Dev lost connection: Disconnected
+[2911月2026 21:21:30.476] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Dev left the game
+[2911月2026 21:21:30.492] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: Stopping singleplayer server as player logged out
+[2911月2026 21:21:30.536] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server
+[2911月2026 21:21:30.536] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving players
+[2911月2026 21:21:30.536] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving worlds
+[2911月2026 21:21:30.767] [Server thread/INFO] [com.bigmoon77.maidmind.MaidMind/]: [CombatReward] Maid entity leaving level: maid=c5519387-6e37-429c-ac37-a923bf61337d health=20.0 alive=true removed=false removalReason=null
+[2911月2026 21:21:30.933] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[2911月2026 21:21:35.403] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[2911月2026 21:21:35.405] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[2911月2026 21:21:35.439] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (New World): All chunks are saved
+[2911月2026 21:21:35.439] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[2911月2026 21:21:35.439] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[2911月2026 21:21:35.440] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ThreadedAnvilChunkStorage: All dimensions are saved
+[2911月2026 21:21:49.878] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!
