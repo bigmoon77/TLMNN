@@ -328,3 +328,21 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Each run writes a separate candidate checkpoint. The runtime waits until all in-flight inference requests and active sequences have finished, starts a second inference worker with the candidate, checks its schema version and fingerprint, and swaps workers only after the candidate reports ready. The candidate file is then promoted over the configured checkpoint so learned weights survive a server restart.
 - If candidate startup fails or its schema differs, the existing inference worker remains active. Continuous training retries after another configured number of new experiences.
 - This is an initial online training loop, not full PPO. The trainer currently replays accumulated sequence experiences and does not persist behavior-time action probabilities or value estimates. A later PPO stage should add on-policy rollout storage, a value head, advantage estimation, and clipped policy updates.
+
+## Neural episodic memory prototype
+
+A small auxiliary memory experiment is implemented independently of the deployed combat policy:
+
+- `tools/training/episodic_memory.py` builds one episode descriptor from the current observation, next observation, ordered action sequence, reward, and terminal flag.
+- A compact MLP autoencoder compresses each descriptor into a configurable latent vector (64 dimensions by default) and reconstructs the descriptor during self-supervised training.
+- The exported latent bank stores float16 vectors plus maid UUID, game time, and reward metadata. Cosine-similarity retrieval returns related past episodes.
+- The prototype is trained offline from the converted NPZ dataset. It does not run in Minecraft, alter policy inference, or replace the exact replay records used by REINFORCE.
+- Lossy latent memory is an auxiliary retrieval/index layer only. Exact replay data must remain available until a separate retention policy proves that deleting it does not harm training or evaluation.
+
+Train it with:
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank.npz" --device auto
+```
+
+The default latent width is 64; use `--latent-size` to experiment. This is an experimental memory encoder, not a replacement for the unified combat policy. Compare reconstruction loss and retrieval usefulness before connecting retrieved memory to policy inputs.
