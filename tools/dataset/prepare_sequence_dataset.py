@@ -52,6 +52,8 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
         raise ValueError(f"{name} schemaVersion mismatch")
     if encoded.get("schemaFingerprint") != schema["fingerprint"]:
         raise ValueError(f"{name} schemaFingerprint mismatch")
+    if encoded.get("categoricalSchemaVersion") != 1:
+        raise ValueError(f"{name} categoricalSchemaVersion mismatch")
     if encoded.get("featureNames") != schema["featureNames"]:
         raise ValueError(f"{name} feature order does not match schema")
 
@@ -122,6 +124,8 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"actions must contain between 1 and {MAX_STEPS} steps")
 
     actions: list[tuple[int, int, int, int, int]] = []
+    previous_x = 0
+    previous_z = 0
     for index, action in enumerate(raw_actions):
         if not isinstance(action, dict):
             raise ValueError(f"actions[{index}] must be an object")
@@ -142,6 +146,12 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"actions[{index}] movement cell is outside the 17x17 grid")
             if target_index != -1 or duration != 0:
                 raise ValueError(f"actions[{index}] has invalid MOVE_TO_CELL arguments")
+            delta_x = abs(grid_x - previous_x)
+            delta_z = abs(grid_z - previous_z)
+            if delta_x > 1 or delta_z > 1 or (delta_x == 0 and delta_z == 0):
+                raise ValueError(f"actions[{index}] waypoint is not adjacent to the previous route cell")
+            previous_x = grid_x
+            previous_z = grid_z
         elif action_id == ACTION_TYPES["ATTACK_TARGET"]:
             if grid_x != 0 or grid_z != 0 or not (0 <= target_index < MAX_ENTITY_TARGETS) or duration != 0:
                 raise ValueError(f"actions[{index}] has invalid ATTACK_TARGET arguments")
