@@ -355,6 +355,15 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 - The default batch size must be at least 2 because variance regularization requires multiple samples. The encoder still stores a 64-dimensional vector by default.
 - Keep the previous checkpoint and latent bank. Train the regularized model to separate output paths, then compare effective rank, random-pair cosine, reconstruction metrics, and retrieval performance before considering replacement. This remains an offline auxiliary memory and does not alter the deployed combat policy.
 
+### Episodic-memory semantic retrieval objective
+
+- The next experimental encoder adds a reward-prediction head and a batchwise semantic contrastive objective. The reward head predicts the tanh-scaled sequence reward from the latent vector.
+- Contrastive targets combine cosine similarity of the current observation with similarity of tanh-scaled rewards. The latent cosine neighborhood is trained to match this soft target distribution; state and reward similarities both contribute, so reward-only grouping is avoided.
+- The total loss adds weighted reward-prediction and contrastive terms to reconstruction and VICReg losses. Defaults: `--reward-weight 0.2`, `--contrastive-weight 0.05`, `--contrastive-temperature 0.1`, `--target-temperature 0.2`, `--reward-similarity-scale 0.25`, and `--state-similarity-weight 0.5`.
+- Evaluation reports reward prediction MAE/RMSE/correlation against a mean-reward baseline. Legacy checkpoints without the reward head remain loadable and report reward prediction as unavailable.
+- Train to separate `episodic_memory_semantic.pt` and `episodic_memory_bank_semantic.npz` files. Compare retrieval metrics against both the VICReg model and random baseline. This remains offline and does not feed the combat policy.
+
+
 ### Episodic-memory retrieval evaluation
 
 - `EpisodicMemoryIndex.query` supports excluding one or more bank indices, allowing leave-one-out retrieval without returning the query episode itself.
