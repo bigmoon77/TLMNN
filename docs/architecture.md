@@ -280,3 +280,12 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - A malformed individual response completes only that request exceptionally. A process-level failure closes the bridge and completes queued requests exceptionally. Closing the bridge terminates the child process and pending requests.
 - This bridge deliberately does not execute actions or decide when a maid should request inference. Server lifecycle ownership, inference scheduling, live target revalidation, and waypoint actuation are subsequent integration work. No vanilla pathfinding or secondary combat policy is introduced by this bridge.
 
+
+
+### Java server lifecycle and inference scheduling
+
+- Server config adds `enable_unified_combat_policy` (default false), `unified_policy_python`, `unified_policy_worker_script`, `unified_policy_checkpoint`, and `unified_policy_device`. Worker and checkpoint paths must point to existing files; the executable can be a PATH command such as `python`.
+- When enabled, `UnifiedCombatInferenceRuntime` starts one persistent `UnifiedPolicyProcess` at server startup and closes it at server shutdown. Missing paths or startup failures are logged and do not prevent the Minecraft server from starting.
+- Every 20 server ticks, eligible loaded maids with an `IAttackTask` submit a fresh immutable environment observation. At most one request per maid is in flight. The server thread captures and encodes the observation; Python process I/O and model inference run on the worker thread.
+- Completion is marshalled back to the logical server thread. Successful output is logged with the observation game time and ordered tokens; failed requests are logged and can be retried on a later scheduling interval.
+- This integration is inference-only. Generated tokens are not yet executed, and are not sent to TLM navigation, `CombatActionController`, or any heuristic. Exact live validation and direct waypoint actuation remain the next runtime milestone.
