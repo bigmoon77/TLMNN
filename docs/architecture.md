@@ -261,3 +261,13 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - This collector only observes TLM behavior; it does not issue movement or attack commands and does not become part of the deployed policy.
 - It records the remaining path inside the local 17×17 grid, followed by the observed attack target when the route is complete (or the target is already in melee range). A sequence is closed after a 20-tick reward window.
 - The resulting records are written to `maidmind/combat_action_sequences.jsonl` and can be converted with `tools/dataset/prepare_sequence_dataset.py`.
+
+### Python inference worker boundary
+
+- `tools/training/inference_worker.py` loads a unified-policy checkpoint once and exposes a persistent newline-delimited JSON protocol for an external runtime.
+- Requests use the same numeric and categorical encoded-observation fields persisted by Java. The worker checks numeric schema version, categorical schema version, feature fingerprint, numeric vector length/finiteness, fixed terrain-grid dimensions, entity count, and inventory array consistency.
+- Entity, terrain-block, and equipment identifiers are mapped through the exact vocabularies stored in the checkpoint. Unknown categorical identifiers use vocabulary index 0 (padding/unknown). Inventory slots outside the checkpoint's trained slot shape are rejected to avoid silently dropping equipment context.
+- Each response contains the model-generated ordered `actions` array and an explicit final `END_SEQUENCE` token. The worker does not inspect the Minecraft world, issue game commands, select alternate routes, or override the model.
+- Standard output is reserved for protocol JSON. Startup and request failures are represented as JSON objects; Python diagnostics remain on standard error.
+- This establishes a process boundary for Java integration and allows model execution to stay off the Minecraft server tick. Java-side process lifecycle, request scheduling, response validation against live entities/terrain, and exact waypoint execution remain to be implemented.
+
