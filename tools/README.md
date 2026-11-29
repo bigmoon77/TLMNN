@@ -60,6 +60,8 @@ The converter validates each complete ordered sequence, including its explicit f
 | `action_mask` | [N, 32] | Valid sequence-token mask |
 | `entity_type_indices` / `next_entity_type_indices` | [N, 32] | Current/next categorical enemy type indices |
 | `entity_type_vocabulary` | [vocabulary_size] | Entity registry identifiers; index 0 is padding |
+| `terrain_block_indices` / `next_terrain_block_indices` | [N, 289, 3] | Current/next ground, feet, and head block categories |
+| `terrain_block_vocabulary` | [vocabulary_size] | Block registry identifiers; index 0 is padding |
 | `equipment_item_indices` / `next_equipment_item_indices` | [N, inventory_slots] | Current/next categorical item indices |
 | `equipment_counts` / `next_equipment_counts` | [N, inventory_slots] | Current/next stack counts by maid inventory slot |
 | `equipment_vocabulary` | [vocabulary_size] | Item registry identifiers; index 0 is padding |
@@ -90,7 +92,7 @@ Train one shared encoder/Transformer decoder:
 python tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/unified_combat_policy.pt"
 ```
 
-The model encodes maid state, 32 entity slots, the 17×17 terrain grid, categorical enemy types, and categorical inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, waypoint, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
+The model encodes maid state, 32 entity slots, the 17×17 terrain grid and categorical block layers, enemy types, and inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, waypoint, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
 
 Training currently uses sequence-level behavior cloning. The reward and terminal arrays remain in the dataset for the later reinforcement-learning stage. The checkpoint includes model dimensions, feature fingerprint, and both categorical vocabularies. Java runtime inference and exact waypoint execution are not connected yet.
 
