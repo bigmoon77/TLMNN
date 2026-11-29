@@ -114,7 +114,25 @@ The first training-data boundary is represented by two value-oriented types:
 - `CombatExperienceBuffer` is a synchronized, in-memory replay queue keyed by maid UUID. It holds up to 2,048 transitions per maid and discards that maid's oldest sample when full. `drain(UUID, int)` removes the oldest batch; `snapshot()` copies queued samples without consuming them.
 - The buffer is safe for server-thread producers and background-thread consumers. Samples contain immutable observations and copied values; they do not retain live Minecraft entities.
 
-This is currently the data contract and storage primitive only. No action controller or action-space mapping exists yet, so gameplay does not create `CombatExperience` samples and the replay buffer remains empty. The next integration step must define the action IDs alongside actual action execution, capture the pre-action observation, and close the transition with the post-action observation and reward. Reward draining must happen at that same transition boundary; draining rewards independently would lose their association with the action that caused them. The buffer is currently memory-only and is not persisted across world/server restarts.
+The first explicit action space and recorder are now implemented:
+
+| ID | Action | Behavior |
+|---:|---|---|
+| 0 | `HOLD` | Stop the maid's current navigation path |
+| 1 | `APPROACH_TARGET` | Navigate toward the selected valid combat target |
+| 2 | `RETREAT_FROM_TARGET` | Choose a nearby standable terrain cell away from the target and navigate there |
+| 3 | `ATTACK_TARGET` | Set the selected target and navigate toward it; TLM's attack task performs the actual weapon behavior |
+
+- IDs are explicit and must remain stable once experience data is persisted.
+- Target-based actions require the maid to have an `IAttackTask`. The selected target is revalidated through that task's `canAttack(maid, target)` rule, so TLM's configured attack exclusions and target groups remain authoritative.
+- `CombatActionController.execute(maid, action, targetUuid)` is the server-thread entry point. It validates the maid, target, task, and pending-step state before applying the action.
+- The controller is an explicit API only. No policy calls it automatically, and the existing TLM behavior remains in control until a policy integration is deliberately enabled.
+- After a successful action, `CombatExperienceRecorder` captures the pre-action observation and starts a 20-game-tick step. At the boundary it captures the next observation, drains that maid's accumulated reward, creates a `CombatExperience`, and appends it to the replay buffer.
+- A maid death closes its pending step as terminal after the death penalty is recorded. An unload without death cancels the unfinished step, avoiding a false terminal transition.
+- Reward values accumulated before a new action begins are drained and discarded. This keeps each sample's reward associated with the action window that follows it.
+- INFO logs beginning with `[CombatExperience] Stored` report the action, reward, terminal state, duration, and per-maid buffer size.
+
+The replay buffer remains memory-only and is not persisted across world/server restarts. The controller currently exposes a deterministic action API; neural-network inference, exploration, policy scheduling, background optimization, and model persistence remain future work.
 
 ## MVP
 
