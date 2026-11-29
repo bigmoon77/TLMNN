@@ -114,6 +114,11 @@ public final class UnifiedCombatInferenceRuntime {
                 || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             return;
         }
+        for (EntityMaid activeMaid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
+            if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(activeMaid.getUUID())) {
+                UnifiedCombatSequenceExecutor.INSTANCE.tick(activeMaid);
+            }
+        }
         reportMetricsIfDue();
         int intervalTicks = MaidMindConfig.UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS.get();
         if (++tickCounter < intervalTicks) {
@@ -124,7 +129,6 @@ public final class UnifiedCombatInferenceRuntime {
         for (EntityMaid maid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
             UUID maidUuid = maid.getUUID();
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maidUuid)) {
-                UnifiedCombatSequenceExecutor.INSTANCE.tick(maid);
                 continue;
             }
             if (!maid.isAlive() || maid.isRemoved()
