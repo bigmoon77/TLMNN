@@ -283,3 +283,41 @@ class EpisodicMemoryIndex:
             )
             for index in indices
         ]
+
+def split_episodes_by_maid_time(
+    maid_uuids: np.ndarray,
+    game_times: np.ndarray,
+    validation_fraction: float = 0.2,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Hold out each maid's latest episodes while retaining earlier training history."""
+    maid_values = np.asarray(maid_uuids).astype(str).reshape(-1)
+    time_values = np.asarray(game_times, dtype=np.int64).reshape(-1)
+    if maid_values.shape != time_values.shape or maid_values.size < 2:
+        raise ValueError("maid UUID and game-time arrays must match and contain at least two episodes")
+    if not 0.0 < validation_fraction < 0.5:
+        raise ValueError("validation_fraction must be between zero and 0.5")
+
+    training_indices: list[int] = []
+    validation_indices: list[int] = []
+    for maid_uuid in np.unique(maid_values):
+        indices = np.flatnonzero(maid_values == maid_uuid)
+        if indices.size < 2:
+            training_indices.extend(indices.tolist())
+            continue
+        chronological = indices[np.lexsort((indices, time_values[indices]))]
+        validation_count = min(
+            chronological.size - 1,
+            max(1, int(np.ceil(chronological.size * validation_fraction))),
+        )
+        training_indices.extend(chronological[:-validation_count].tolist())
+        validation_indices.extend(chronological[-validation_count:].tolist())
+
+    if not validation_indices:
+        raise ValueError("the dataset has no maid with at least two episodes for validation")
+    if len(training_indices) < 2:
+        raise ValueError("the training split must contain at least two episodes")
+    return (
+        np.asarray(sorted(training_indices), dtype=np.int64),
+        np.asarray(sorted(validation_indices), dtype=np.int64),
+    )
+
