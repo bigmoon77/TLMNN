@@ -27,7 +27,7 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.BooleanValue ENABLE_UNIFIED_COMBAT_POLICY =
             BUILDER.comment(
                             "Starts the unified Python neural policy and requests inference for eligible melee-task maids.",
-                            "Inference results are currently logged only; gameplay execution is not enabled yet."
+                            "The unified model generates and executes complete movement-and-combat sequences."
                     )
                     .define("enable_unified_combat_policy", false);
 
