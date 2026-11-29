@@ -24,14 +24,18 @@ public final class MaidMindTlmEvents {
     public void onServerStarted(ServerStartedEvent event) {
         LearningModeController.reset();
         CombatExperienceStorage.load(event.getServer());
+        CombatSequenceExperienceStorage.initialize(event.getServer());
+        LearningTrainingManager.INSTANCE.initialize(event.getServer());
         UnifiedCombatInferenceRuntime.INSTANCE.start(event.getServer());
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
+        LearningTrainingManager.INSTANCE.stop();
         UnifiedCombatInferenceRuntime.INSTANCE.stop();
         CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
+        CombatSequenceExperienceStorage.close();
     }
 
     @SubscribeEvent
@@ -139,6 +143,7 @@ public final class MaidMindTlmEvents {
             CombatExperienceRecorder.INSTANCE.tick();
             InitialCombatPolicy.INSTANCE.tick();
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
+            LearningTrainingManager.INSTANCE.tick(event.getServer());
             UnifiedCombatInferenceRuntime.INSTANCE.tick(event.getServer());
         }
     }
