@@ -274,6 +274,36 @@ class ObservationQueryEncoder(nn.Module):
         return self.reward_predictor(latent)
 
 
+class ObservationQueryTwoHeadEncoder(nn.Module):
+    """Separate state-retrieval and reward-prediction networks."""
+
+    def __init__(self, observation_size: int, latent_size: int = 64) -> None:
+        super().__init__()
+        if observation_size <= 0 or latent_size <= 0:
+            raise ValueError("observation_size and latent_size must be positive")
+        self.observation_size = observation_size
+        self.latent_size = latent_size
+        self.state_network = nn.Sequential(
+            nn.Linear(observation_size, 256), nn.GELU(),
+            nn.Linear(256, 128), nn.GELU(), nn.Linear(128, latent_size),
+        )
+        self.reward_network = nn.Sequential(
+            nn.Linear(observation_size, 128), nn.GELU(),
+            nn.Linear(128, 32), nn.GELU(), nn.Linear(32, 1), nn.Tanh(),
+        )
+
+    def forward(self, observations: Tensor) -> Tensor:
+        if observations.ndim != 2 or observations.shape[1] != self.observation_size:
+            raise ValueError("observations have an incompatible shape")
+        return F.normalize(self.state_network(observations), p=2, dim=1, eps=1.0e-8)
+
+    def predict_reward(self, observations: Tensor) -> Tensor:
+        """Predict reward through a network independent from state retrieval."""
+        if observations.ndim != 2 or observations.shape[1] != self.observation_size:
+            raise ValueError("observations have an incompatible shape")
+        return self.reward_network(observations)
+
+
 @dataclass(frozen=True)
 class RetrievedEpisode:
     index: int
