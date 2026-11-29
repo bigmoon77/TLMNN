@@ -1,5 +1,6 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
+import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
@@ -103,16 +104,25 @@ public final class CombatSequenceDemonstrationRecorder {
     ) {
         pendingSequences.remove(maid.getUUID());
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
-        CombatSequenceExperience experience = new CombatSequenceExperience(
-                pending.maidUuid(),
-                pending.gameTime(),
-                pending.observation(),
-                pending.actions(),
-                reward,
-                nextObservation,
-                terminal
-        );
-        CombatSequenceRecorder.INSTANCE.record(experience);
+        try {
+            CombatSequenceExperience experience = new CombatSequenceExperience(
+                    pending.maidUuid(),
+                    pending.gameTime(),
+                    pending.observation(),
+                    pending.actions(),
+                    reward,
+                    nextObservation,
+                    terminal
+            );
+            CombatSequenceRecorder.INSTANCE.record(experience);
+        } catch (RuntimeException exception) {
+            MaidMind.LOGGER.warn(
+                    "[CombatSequenceDemo] Rejected invalid demonstration: maid={} gameTime={}",
+                    pending.maidUuid(),
+                    pending.gameTime(),
+                    exception
+            );
+        }
     }
 
     private List<CombatActionSequence.ActionStep> captureDemonstrationActions(
