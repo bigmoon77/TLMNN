@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -39,6 +40,8 @@ public final class CombatExperienceBuffer {
      * queue reaches its configured capacity.
      */
     public synchronized void add(CombatExperience experience) {
+        Objects.requireNonNull(experience, "experience");
+
         ArrayDeque<CombatExperience> queue = experiences.computeIfAbsent(
                 experience.maidUuid(),
                 ignored -> new ArrayDeque<>()
@@ -55,6 +58,8 @@ public final class CombatExperienceBuffer {
      * Returns and removes up to maxCount oldest transitions for one maid.
      */
     public synchronized List<CombatExperience> drain(UUID maidUuid, int maxCount) {
+        Objects.requireNonNull(maidUuid, "maidUuid");
+
         if (maxCount < 1) {
             throw new IllegalArgumentException("maxCount must be positive");
         }
@@ -90,6 +95,8 @@ public final class CombatExperienceBuffer {
     }
 
     public synchronized int size(UUID maidUuid) {
+        Objects.requireNonNull(maidUuid, "maidUuid");
+
         ArrayDeque<CombatExperience> queue = experiences.get(maidUuid);
         return queue == null ? 0 : queue.size();
     }
@@ -103,6 +110,7 @@ public final class CombatExperienceBuffer {
     }
 
     public synchronized void clear(UUID maidUuid) {
+        Objects.requireNonNull(maidUuid, "maidUuid");
         experiences.remove(maidUuid);
     }
 
