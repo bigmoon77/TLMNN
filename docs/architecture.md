@@ -37,8 +37,13 @@ MaidMind is an addon mod and uses the official extension mechanism:
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
+- `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
+- `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
+- `LivingDeathEvent` records defeats and maid deaths.
+- The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
+- `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
 
-The manager retains live entity references only while those entities are loaded, and all access occurs on the logical server thread. The current registry is in-memory; world-scoped persistence and neural-network integration are later milestones.
+The manager retains live entity references only while those entities are loaded, and all world/entity access occurs on the logical server thread. Reward state is currently in-memory and resets when the server process stops; world-scoped persistence and neural-network integration are later milestones.
 
 ## Terrain and combat perception
 
@@ -66,6 +71,18 @@ The manager retains live entity references only while those entities are loaded,
 - Cyan: standable ground more than one block lower.
 - Blue: water; red: lava; dark red: body volume blocked by a wall or other collision shape; light orange: other non-standable ground.
 - The maid's own cell is white. Cells without detected ground are omitted.
+
+## Combat reward baseline
+
+The initial scalar reward is intentionally transparent and easy to tune:
+
+- Damage dealt: +1.0 per damage point.
+- Damage received: -1.0 per damage point.
+- Defeat: +5.0.
+- Maid death: -10.0.
+- Survival: +0.01 per second while loaded and alive.
+
+The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. The training loop should drain rewards at explicit episode/step boundaries rather than treating the accumulated total as a per-tick reward.
 
 ## MVP
 
