@@ -159,3 +159,17 @@ The first learning baseline is combat with a single policy:
 - The policy is opt-in through the server config key `enable_initial_combat_policy` in `maidmind-server.toml`. Its default is `false`; existing TLM combat behavior remains in control until the server owner enables it.
 - Accepted actions are logged with the `[InitialCombatPolicy]` prefix. The corresponding `[CombatExperience] Stored` line confirms that the action window produced a replay sample.
 - This heuristic is a test baseline, not neural-network inference or learning. It provides a reproducible way to exercise action validation, TLM Brain handoff, reward collection, and replay-buffer insertion before replacing the decision function with an NN policy.
+
+
+## Combat observation vectorization
+
+- `CombatFeatureSchema` defines the ordered numeric input layout independently from the encoder. `CombatObservationEncoder` applies that schema to immutable `CombatObservation` values.
+- The default schema is version 1 and currently emits 2,988 numeric inputs: 3 maid features, 32 entity slots with 12 values each (presence mask plus 11 features), and a 17×17 terrain grid with 9 values per cell (presence mask plus 8 features).
+- Maid features currently include normalized health, occupied inventory-slot ratio, and total inventory item count.
+- Entity slots follow the existing nearest-first observation order and include a presence mask, relative position, velocity, health ratio, distance, alliance, grounded state, and line of sight. Unused slots are zero-filled with a zero presence mask.
+- Terrain cells use a fixed radius of 8 around the maid, independent of the captured terrain radius. Each cell includes a presence mask, relative ground-height delta, ground existence, standability, collision flags, water, and lava. Cells outside the captured observation radius are zero-filled.
+- Continuous values are scaled and clamped by each feature definition. Boolean values are encoded as 0 or 1. Non-finite extractor results use the feature's configured default value.
+- `CombatFeatureSchema.Builder` supports `addMaid`, `addEntity`, and `addTerrain`. Adding a feature automatically adds its name and values to the fixed layout; the encoder loops do not need to be modified. The schema also configures maximum entity slots and terrain radius.
+- `EncodedCombatObservation` returns schema version, SHA-256 schema fingerprint, ordered feature names, and a defensive copy of the numeric values. Consumers should store the version and fingerprint with model parameters or exported vectors and reject mismatches.
+- Feature order and meaning are part of the model input contract. Once a model or dataset depends on a schema, preserve its existing feature names/order/semantics. Increment the schema version when changing meaning or normalization; add new features at the end of the corresponding group where practical.
+- The vectorizer is currently an explicit API and does not alter experience JSONL records or policy decisions. This preserves the existing replay dataset while the NN input contract is evaluated.
