@@ -27,7 +27,7 @@ The first combat experiment uses one neural network policy for all combat decisi
 
 ## Touhou Little Maid integration
 
-MaidMind is an addon mod and uses the official extension mechanism:
+MaidMind is an addon mod. Its gameplay event integration is registered directly by the Forge mod entry point:
 
 - `MaidMind` registers `MaidMindTlmEvents` directly on `MinecraftForge.EVENT_BUS` from the Forge `@Mod` constructor. Gameplay event registration does not depend on TLM's extension scanner.
 - `EntityJoinLevelEvent` detects maid entities on the logical server.
