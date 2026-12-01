@@ -3,6 +3,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.command.LearningModeCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
+import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -45,11 +46,19 @@ public final class MaidMindTlmEvents {
 
     @SubscribeEvent
     public void onEntityJoinLevel(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide() || !(event.getEntity() instanceof EntityMaid maid)) {
+        if (event.getLevel().isClientSide()) {
             return;
         }
 
-        MaidObservationManager.INSTANCE.onMaidLoaded(maid);
+        if (event.getEntity() instanceof EntityTombstone tombstone
+                && MaidRespawnController.INSTANCE.suppressTombstone(tombstone)) {
+            event.setCanceled(true);
+            return;
+        }
+
+        if (event.getEntity() instanceof EntityMaid maid) {
+            MaidObservationManager.INSTANCE.onMaidLoaded(maid);
+        }
     }
 
     @SubscribeEvent
