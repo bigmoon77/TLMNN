@@ -2,6 +2,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.command.LearningModeCommand;
+import com.bigmoon77.maidmind.command.MaidRespawnCommand;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -18,11 +19,14 @@ public final class MaidMindTlmEvents {
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         LearningModeCommand.register(event);
+        MaidRespawnCommand.register(event);
     }
 
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         LearningModeController.reset();
+        MaidRespawnModeController.reset();
+        MaidRespawnController.INSTANCE.clear();
         CombatExperienceStorage.load(event.getServer());
         CombatSequenceExperienceStorage.initialize(event.getServer());
         LearningTrainingManager.INSTANCE.initialize(event.getServer());
@@ -32,6 +36,7 @@ public final class MaidMindTlmEvents {
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
         LearningTrainingManager.INSTANCE.stop();
+        MaidRespawnController.INSTANCE.clear();
         UnifiedCombatInferenceRuntime.INSTANCE.stop();
         CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
@@ -127,6 +132,7 @@ public final class MaidMindTlmEvents {
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
             CombatExperienceRecorder.INSTANCE.onMaidDeath(maid.getUUID());
             CombatSequenceDemonstrationRecorder.INSTANCE.onMaidDeath(maid);
+            MaidRespawnController.INSTANCE.onMaidDeath(maid);
             MaidMind.LOGGER.info(
                     "[CombatReward] Death: maid={} source={} sourceType={}",
                     maid.getUUID(),
@@ -140,6 +146,7 @@ public final class MaidMindTlmEvents {
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             MaidObservationManager.INSTANCE.tick();
+            MaidRespawnController.INSTANCE.tick();
             CombatExperienceRecorder.INSTANCE.tick();
             InitialCombatPolicy.INSTANCE.tick();
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
