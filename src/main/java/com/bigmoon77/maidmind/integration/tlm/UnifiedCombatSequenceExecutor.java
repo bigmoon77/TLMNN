@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
@@ -489,7 +490,7 @@ public final class UnifiedCombatSequenceExecutor {
                 .filter(step -> step.actionType() == CombatActionSequence.ActionType.MOVE_TO_CELL)
                 .count();
         double movementPenalty = movementActionCount
-                * com.bigmoon77.maidmind.config.MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
+                * MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward()
                 + formationReward
                 + movementPenalty;
