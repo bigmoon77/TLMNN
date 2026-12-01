@@ -20,6 +20,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from reinforcement_trainer import _load_dataset
 from unified_combat_policy import (
+    ACTION_TYPE_COUNT,
     ATTACK_TARGET,
     MOVE_TO_CELL,
     WAIT,
@@ -72,7 +73,7 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
     loss_sum = 0.0
     sample_count = 0
     reward_values: list[np.ndarray] = []
-    confusion = np.zeros((4, 4), dtype=np.int64)
+    confusion = np.zeros((ACTION_TYPE_COUNT, ACTION_TYPE_COUNT), dtype=np.int64)
 
     model.eval()
     with torch.inference_mode():
@@ -104,13 +105,14 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
             totals["action_correct"] += action_correct
             totals["action_count"] += action_count
 
-            for expected in range(4):
+            for expected in range(ACTION_TYPE_COUNT):
                 expected_mask = valid & (action_types == expected)
                 predicted = action_prediction[expected_mask]
                 if predicted.numel():
                     counts = torch.bincount(
-                        expected * 4 + predicted, minlength=16
-                    ).reshape(4, 4)
+                        expected * ACTION_TYPE_COUNT + predicted,
+                        minlength=ACTION_TYPE_COUNT * ACTION_TYPE_COUNT
+                    ).reshape(ACTION_TYPE_COUNT, ACTION_TYPE_COUNT)
                     confusion += counts.cpu().numpy()
 
             move_mask = valid & (action_types == MOVE_TO_CELL)

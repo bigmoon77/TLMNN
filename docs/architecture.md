@@ -38,8 +38,10 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
-- `CombatRewardTracker` accumulates damage dealt/received, defeats, deaths, and survival time per maid.
+- CombatRewardTracker accumulates damage dealt/received, successful shield blocks and blocked damage, shield durability use, defeats, deaths, and survival time per maid.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
+- ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
+- ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
 - `LivingDeathEvent` records defeats and maid deaths.
 - `MaidMind` logs INFO-level registration-start, registration-complete, and registration-failure messages around direct event-bus registration.
 - Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
@@ -521,6 +523,20 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - The trainer creates the checkpoint parent directory and performs initial behavior cloning after the configured sequence threshold is reached. The inference worker starts after the candidate checkpoint passes worker/schema validation and is safely activated.
 - The first successful inference-worker startup in each server session is announced once in the in-game chat, including first-run activation after initial training. Each background policy-training run also announces its start and completion/failure; chat messages are scheduled onto the logical server thread.
 - Initial behavior-cloning training flushes batch progress approximately five times per epoch and logs each epoch's duration, total elapsed time, and estimated remaining time. These lines are forwarded into the Minecraft background-training log so a long first run remains observable.
+
+## Shield defense actions
+
+The unified action sequence includes RAISE_SHIELD and LOWER_SHIELD. RAISE_SHIELD starts native LivingEntity shield use from the maid's held hand; Minecraft owns the raise delay, facing validation, damage blocking, knockback, and shield durability. WAIT and movement steps can preserve the raised shield. ATTACK_TARGET stops shield use before attacking. A sequence can leave the shield raised for the next policy decision; cancellation always releases item use.
+
+The v6 observation adds holding_shield, shield_raised, shield_blocking, and shield_durability_ratio. Forge ShieldBlockEvent records only successful blocks and adds configurable block-count and blocked-damage rewards. The action vocabulary now has six output classes, with BEGIN_SEQUENCE moved outside the action ID range. Existing v5 datasets/checkpoints remain isolated from v6 artifacts.
+
+## Ranged combat and ammunition accounting
+
+The observation vector represents ranged equipment generically: `holding_ranged_weapon`, `ranged_weapon_range`, `ranged_weapon_cooldown`, and `ranged_ammo_count`. Arrow and firework counts remain separately available for reward accounting. The sequence executor resolves a generic ranged-weapon descriptor containing effective range, cooldown, projectile velocity, and Infinity eligibility; bow/crossbow differences are confined to descriptor creation. This lets additional ranged weapon types reuse the same policy features and execution path. The existing melee attack path remains the fallback when ranged firing cannot be performed.
+
+Ammunition costs are accumulated from net inventory decreases between the initial and final observations of each completed policy or demonstration sequence. Arrow and firework penalties are independently configurable. Generic ranged-weapon features were introduced in schema v5; current shield-enabled schema v6 writes combat_action_sequences_v6.jsonl and uses unified_combat_policy_v6.pt. v5 datasets and checkpoints remain untouched and must not be mixed with v6 training.
+
+Current limitations: crossbow firework rockets, multishot, and the native crossbow loading animation are not implemented.
 
 ## Unified combat movement speed limits
 

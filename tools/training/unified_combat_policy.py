@@ -20,7 +20,12 @@ MOVE_TO_CELL = 0
 ATTACK_TARGET = 1
 WAIT = 2
 END_SEQUENCE = 3
-BEGIN_SEQUENCE = 4
+RAISE_SHIELD = 4
+LOWER_SHIELD = 5
+ACTION_TYPE_COUNT = 6
+BEGIN_SEQUENCE = ACTION_TYPE_COUNT
+SHIELD_HOLDING_FEATURE_INDEX = 13
+SHIELD_RAISED_FEATURE_INDEX = 14
 MAX_STEPS = 32
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
@@ -105,7 +110,7 @@ class SequenceDataset(Dataset):
                 raise ValueError(f"sample {row} does not end with END_SEQUENCE")
             if np.any(mask[1:] & ~mask[:-1]):
                 raise ValueError(f"sample {row} action mask must be a contiguous prefix")
-            if np.any(valid < MOVE_TO_CELL) or np.any(valid > END_SEQUENCE):
+            if np.any(valid < MOVE_TO_CELL) or np.any(valid > LOWER_SHIELD):
                 raise ValueError(f"sample {row} contains an unknown action token")
             if np.any(valid[:-1] == END_SEQUENCE):
                 raise ValueError(f"sample {row} contains an early END_SEQUENCE token")
@@ -210,7 +215,7 @@ class UnifiedCombatPolicy(nn.Module):
             num_layers=encoder_layers,
         )
 
-        self.action_embedding = nn.Embedding(5, model_width)
+        self.action_embedding = nn.Embedding(ACTION_TYPE_COUNT + 1, model_width)
         self.move_cell_embedding = nn.Embedding(
             GRID_WIDTH * GRID_WIDTH + 1, model_width, padding_idx=0
         )
@@ -231,7 +236,7 @@ class UnifiedCombatPolicy(nn.Module):
         )
 
         # These heads share the same decoder representation and are not separate policies.
-        self.action_type_head = nn.Linear(model_width, 4)
+        self.action_type_head = nn.Linear(model_width, ACTION_TYPE_COUNT)
         self.move_cell_head = nn.Linear(
             model_width, GRID_WIDTH * GRID_WIDTH
         )
@@ -568,6 +573,18 @@ class UnifiedCombatPolicy(nn.Module):
                 action_logits[:, ATTACK_TARGET] = -torch.inf
             if not torch.any(allowed_move_cells):
                 action_logits[:, MOVE_TO_CELL] = -torch.inf
+            if self.maid_feature_count > SHIELD_RAISED_FEATURE_INDEX:
+                holding_shield = states[:, SHIELD_HOLDING_FEATURE_INDEX] > 0.5
+                shield_raised = states[:, SHIELD_RAISED_FEATURE_INDEX] > 0.5
+                action_logits[:, RAISE_SHIELD] = action_logits[:, RAISE_SHIELD].masked_fill(
+                    ~holding_shield, -torch.inf
+                )
+                action_logits[:, LOWER_SHIELD] = action_logits[:, LOWER_SHIELD].masked_fill(
+                    ~shield_raised, -torch.inf
+                )
+            else:
+                action_logits[:, RAISE_SHIELD] = -torch.inf
+                action_logits[:, LOWER_SHIELD] = -torch.inf
             action_id = int(
                 torch.multinomial(torch.softmax(action_logits, dim=-1), 1).item()
                 if stochastic else action_logits.argmax(dim=-1).item()
@@ -581,7 +598,12 @@ class UnifiedCombatPolicy(nn.Module):
                     "durationTicks": 0,
                 })
                 break
-            if action_id == MOVE_TO_CELL:
+            if action_id == RAISE_SHIELD or action_id == LOWER_SHIELD:
+                generated.append({
+                    "actionType": "RAISE_SHIELD" if action_id == RAISE_SHIELD else "LOWER_SHIELD",
+                    "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0,
+                })
+            elif action_id == MOVE_TO_CELL:
                 move_logits = self.move_cell_head(last).masked_fill(
                     ~allowed_move_cells,
                     -torch.inf,
@@ -649,6 +671,8 @@ def _action_name_to_id(name: str | int) -> int:
         "ATTACK_TARGET": ATTACK_TARGET,
         "WAIT": WAIT,
         "END_SEQUENCE": END_SEQUENCE,
+        "RAISE_SHIELD": RAISE_SHIELD,
+        "LOWER_SHIELD": LOWER_SHIELD,
     }[name]
 
 
@@ -842,9 +866,9 @@ def _build_action_class_weights(
 
     counts = np.bincount(
         action_types[action_mask].astype(np.int64),
-        minlength=4,
-    )[:4]
-    weights = np.ones(4, dtype=np.float32)
+        minlength=ACTION_TYPE_COUNT,
+    )[:ACTION_TYPE_COUNT]
+    weights = np.ones(ACTION_TYPE_COUNT, dtype=np.float32)
     present = counts > 0
     if power > 0.0 and np.any(present):
         weights[present] = np.power(
@@ -900,7 +924,7 @@ def train(args: argparse.Namespace) -> None:
             args.episode_gap_ticks,
         )
     )
-    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
+    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE", "RAISE_SHIELD", "LOWER_SHIELD")
     full_action_counts = np.bincount(
         dataset.action_types[dataset.action_mask].astype(np.int64),
         minlength=len(action_names),

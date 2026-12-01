@@ -40,6 +40,19 @@ public final class CombatRewardTracker {
         reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_RECEIVED_WEIGHT.get();
     }
 
+    public void recordShieldBlock(UUID maidUuid, float blockedDamage, boolean shieldTakesDamage) {
+        if (blockedDamage <= 0.0F) return;
+        MutableReward reward = getOrCreate(maidUuid);
+        reward.shieldBlocks++;
+        reward.shieldBlockedDamage += blockedDamage;
+        if (shieldTakesDamage) {
+            reward.shieldDurabilityDamage++;
+            reward.totalReward += MaidMindConfig.REWARD_SHIELD_DURABILITY_PENALTY.get();
+        }
+        reward.totalReward += MaidMindConfig.REWARD_SHIELD_BLOCK_BONUS.get();
+        reward.totalReward += blockedDamage * MaidMindConfig.REWARD_SHIELD_BLOCKED_DAMAGE_WEIGHT.get();
+    }
+
     public void recordDefeat(UUID maidUuid) {
         MutableReward reward = getOrCreate(maidUuid);
         reward.defeats++;
@@ -56,6 +69,23 @@ public final class CombatRewardTracker {
         MutableReward reward = getOrCreate(maidUuid);
         reward.survivalSeconds++;
         reward.totalReward += MaidMindConfig.REWARD_SURVIVAL_PER_SECOND.get();
+    }
+
+    /** Applies a small cost for ammunition lost between two server-thread snapshots. */
+    public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
+        if (previous == null || current == null || !previous.uuid().equals(current.uuid())) {
+            return;
+        }
+        int consumedArrows = Math.max(0, previous.arrowCount() - current.arrowCount());
+        int consumedFireworks = Math.max(0, previous.fireworkRocketCount() - current.fireworkRocketCount());
+        if (consumedArrows == 0 && consumedFireworks == 0) {
+            return;
+        }
+        MutableReward reward = getOrCreate(previous.uuid());
+        reward.arrowsConsumed += consumedArrows;
+        reward.fireworksConsumed += consumedFireworks;
+        reward.totalReward += consumedArrows * MaidMindConfig.REWARD_ARROW_CONSUMED_PENALTY.get();
+        reward.totalReward += consumedFireworks * MaidMindConfig.REWARD_FIREWORK_CONSUMED_PENALTY.get();
     }
 
     /**
@@ -164,9 +194,14 @@ public final class CombatRewardTracker {
             float damageReceived,
             int defeats,
             int deaths,
-            long survivalSeconds
+            long survivalSeconds,
+            int arrowsConsumed,
+            int fireworksConsumed,
+            int shieldBlocks,
+            float shieldBlockedDamage,
+            int shieldDurabilityDamage
     ) {
-        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0);
+        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     private static final class MutableReward {
@@ -176,6 +211,11 @@ public final class CombatRewardTracker {
         private int defeats;
         private int deaths;
         private long survivalSeconds;
+        private int arrowsConsumed;
+        private int fireworksConsumed;
+        private int shieldBlocks;
+        private float shieldBlockedDamage;
+        private int shieldDurabilityDamage;
 
         private CombatReward toImmutable() {
             return new CombatReward(
@@ -184,7 +224,12 @@ public final class CombatRewardTracker {
                     damageReceived,
                     defeats,
                     deaths,
-                    survivalSeconds
+                    survivalSeconds,
+                    arrowsConsumed,
+                    fireworksConsumed,
+                    shieldBlocks,
+                    shieldBlockedDamage,
+                    shieldDurabilityDamage
             );
         }
     }

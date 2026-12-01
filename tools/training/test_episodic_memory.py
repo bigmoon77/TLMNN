@@ -39,7 +39,7 @@ class EpisodicMemoryTests(unittest.TestCase):
         dataset = self.make_dataset()
         dataset["action_mask"][0, 0] = True
         descriptors = build_episode_descriptors(dataset)
-        self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 9 + 2))
+        self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 11 + 2))
         self.assertTrue(np.isfinite(descriptors).all())
 
     def test_descriptor_normalization_round_trip(self):

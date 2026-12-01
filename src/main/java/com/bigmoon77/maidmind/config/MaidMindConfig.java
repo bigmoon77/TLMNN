@@ -54,7 +54,7 @@ public final class MaidMindConfig {
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
             BUILDER.comment(
-                            "World-specific unified combat policy checkpoint. Leave empty to use the current world's maidmind/unified_combat_policy.pt automatically.",
+                            "World-specific unified combat policy checkpoint. Leave empty to use the current world's schema-versioned maidmind/unified_combat_policy_vN.pt automatically.",
                             "The file is created by the first successful bootstrap training run when it does not exist.",
                             "Relative paths and directory paths are rejected."
                     )
@@ -91,6 +91,26 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.DoubleValue REWARD_SURVIVAL_PER_SECOND =
             BUILDER.comment("Reward added for each second a maid remains alive.")
                     .defineInRange("reward_survival_per_second", 0.01, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_BLOCK_BONUS =
+            BUILDER.comment("One-time reward for each successful shield block.")
+                    .defineInRange("reward_shield_block_bonus", 1.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_DURABILITY_PENALTY =
+            BUILDER.comment("Reward adjustment for each shield durability point consumed by a successful block. Negative values discourage unnecessary wear.")
+                    .defineInRange("reward_shield_durability_penalty", -0.02, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_BLOCKED_DAMAGE_WEIGHT =
+            BUILDER.comment("Additional reward multiplier per point of damage prevented by a shield.")
+                    .defineInRange("reward_shield_blocked_damage_weight", 0.1, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_ARROW_CONSUMED_PENALTY =
+            BUILDER.comment("Reward adjustment for each arrow consumed during a combat sequence. Negative values discourage waste.")
+                    .defineInRange("reward_arrow_consumed_penalty", -0.05, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FIREWORK_CONSUMED_PENALTY =
+            BUILDER.comment("Reward adjustment for each firework rocket consumed during a combat sequence. Negative values discourage waste.")
+                    .defineInRange("reward_firework_consumed_penalty", -0.10, -1000.0, 1000.0);
 
     public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
             BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")

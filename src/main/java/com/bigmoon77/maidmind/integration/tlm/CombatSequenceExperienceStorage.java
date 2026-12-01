@@ -35,7 +35,7 @@ import java.util.stream.Stream;
  */
 public final class CombatSequenceExperienceStorage {
     private static final String DIRECTORY_NAME = "maidmind";
-    private static final String FILE_NAME = "combat_action_sequences.jsonl";
+    private static final String FILE_NAME = "combat_action_sequences_v" + CombatFeatureSchema.defaultSchema().version() + ".jsonl";
     private static final int RECORD_VERSION = 2;
 
     private static final Gson GSON = new GsonBuilder()

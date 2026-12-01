@@ -12,6 +12,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.ShieldBlockEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -82,6 +83,18 @@ public final class MaidMindTlmEvents {
         CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
         CombatSequenceDemonstrationRecorder.INSTANCE.cancel(maid);
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
+    }
+
+    @SubscribeEvent
+    public void onShieldBlock(ShieldBlockEvent event) {
+        LivingEntity blocker = event.getEntity();
+        if (blocker.level().isClientSide() || !(blocker instanceof EntityMaid maid)) return;
+        float blockedDamage = event.getBlockedDamage();
+        CombatRewardTracker.INSTANCE.recordShieldBlock(
+                maid.getUUID(), blockedDamage, event.shieldTakesDamage()
+        );
+        MaidMind.LOGGER.debug("[CombatReward] ShieldBlock: maid={} blockedDamage={} durabilityDamage={}",
+                maid.getUUID(), blockedDamage, event.shieldTakesDamage());
     }
 
     @SubscribeEvent

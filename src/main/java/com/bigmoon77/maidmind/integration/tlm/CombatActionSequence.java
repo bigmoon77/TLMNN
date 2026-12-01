@@ -39,7 +39,9 @@ public record CombatActionSequence(List<ActionStep> steps) {
         MOVE_TO_CELL(0),
         ATTACK_TARGET(1),
         WAIT(2),
-        END_SEQUENCE(3);
+        END_SEQUENCE(3),
+        RAISE_SHIELD(4),
+        LOWER_SHIELD(5);
 
         private final int id;
 
@@ -66,7 +68,8 @@ public record CombatActionSequence(List<ActionStep> steps) {
      *
      * MOVE_TO_CELL uses grid offsets relative to the observation's maid
      * position. ATTACK_TARGET refers to the nearest-first entity slot in the
-     * same observation. WAIT uses durationTicks.
+     * same observation. WAIT uses durationTicks; RAISE_SHIELD and LOWER_SHIELD
+     * change native shield item use without additional arguments.
      */
     public record ActionStep(
             ActionType actionType,
@@ -101,6 +104,11 @@ public record CombatActionSequence(List<ActionStep> steps) {
                         throw new IllegalArgumentException("Invalid WAIT arguments");
                     }
                 }
+                case RAISE_SHIELD, LOWER_SHIELD -> {
+                    if (gridX != 0 || gridZ != 0 || targetIndex != -1 || durationTicks != 0) {
+                        throw new IllegalArgumentException("Shield actions cannot specify arguments");
+                    }
+                }
                 case END_SEQUENCE -> {
                     if (gridX != 0 || gridZ != 0 || targetIndex != -1 || durationTicks != 0) {
                         throw new IllegalArgumentException("Invalid END_SEQUENCE arguments");
@@ -119,6 +127,14 @@ public record CombatActionSequence(List<ActionStep> steps) {
 
         public static ActionStep waitTicks(int durationTicks) {
             return new ActionStep(ActionType.WAIT, 0, 0, -1, durationTicks);
+        }
+
+        public static ActionStep raiseShield() {
+            return new ActionStep(ActionType.RAISE_SHIELD, 0, 0, -1, 0);
+        }
+
+        public static ActionStep lowerShield() {
+            return new ActionStep(ActionType.LOWER_SHIELD, 0, 0, -1, 0);
         }
 
         public static ActionStep endSequence() {

@@ -63,6 +63,16 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         self.assertEqual(parsed["actions"][2][4], 10)
         self.assertEqual(parsed["state"]["inventory"][0], (0, "minecraft:iron_sword", 1))
 
+    def test_shield_actions_are_parsed_as_distinct_tokens(self):
+        record = self.make_record()
+        record["experience"]["actions"] = [
+            {"actionType": "RAISE_SHIELD", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+            {"actionType": "LOWER_SHIELD", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+            {"actionType": "END_SEQUENCE", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+        ]
+        parsed = parse_record(record, self.schema)
+        self.assertEqual([action[0] for action in parsed["actions"]], [4, 5, 3])
+
     def test_terminal_record_does_not_require_next_observation(self):
         parsed = parse_record(self.make_record(terminal=True), self.schema)
         self.assertTrue(parsed["terminal"])
@@ -174,6 +184,8 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                     "ATTACK_TARGET": 1,
                     "WAIT": 1,
                     "END_SEQUENCE": 1,
+                    "RAISE_SHIELD": 0,
+                    "LOWER_SHIELD": 0,
                 },
             )
             self.assertEqual(

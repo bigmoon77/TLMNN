@@ -5,6 +5,18 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ArrowItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraftforge.items.ItemStackHandler;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.FluidTags;
@@ -32,9 +44,11 @@ public final class UnifiedCombatSequenceExecutor {
     private static final double MAX_MOVEMENT_SPEED_MODIFIER = 1.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.36;
     private static final double ATTACK_RANGE_SQUARED = 6.25;
+
     private static final int MAX_MOVE_TICKS = 200;
 
     private final Map<UUID, Execution> executions = new HashMap<>();
+    private final Map<UUID, Integer> rangedCooldowns = new HashMap<>();
 
     private UnifiedCombatSequenceExecutor() {
     }
@@ -45,6 +59,10 @@ public final class UnifiedCombatSequenceExecutor {
 
     public int getActiveExecutionCount() {
         return executions.size();
+    }
+
+    public int getRemainingRangedCooldown(UUID maidUuid) {
+        return Math.max(0, rangedCooldowns.getOrDefault(maidUuid, 0));
     }
 
     /**
@@ -95,6 +113,9 @@ public final class UnifiedCombatSequenceExecutor {
                 }
                 previousX = step.gridX();
                 previousZ = step.gridZ();
+            } else if (step.actionType() == CombatActionSequence.ActionType.RAISE_SHIELD
+                    && findShieldHand(maid) == null) {
+                return false;
             } else if (step.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET) {
                 if (step.targetIndex() >= observedEntities.size()) {
                     return false;
@@ -127,6 +148,14 @@ public final class UnifiedCombatSequenceExecutor {
         if (maid == null) {
             return;
         }
+        Integer cooldown = rangedCooldowns.get(maid.getUUID());
+        if (cooldown != null) {
+            if (cooldown <= 1) {
+                rangedCooldowns.remove(maid.getUUID());
+            } else {
+                rangedCooldowns.put(maid.getUUID(), cooldown - 1);
+            }
+        }
         Execution execution = executions.get(maid.getUUID());
         if (execution == null) {
             return;
@@ -150,6 +179,8 @@ public final class UnifiedCombatSequenceExecutor {
         switch (step.actionType()) {
             case MOVE_TO_CELL -> tickMove(maid, execution, step);
             case ATTACK_TARGET -> tickAttack(maid, execution, step, attackTask);
+            case RAISE_SHIELD -> tickRaiseShield(maid, execution);
+            case LOWER_SHIELD -> tickLowerShield(maid, execution);
             case WAIT -> {
                 maid.getNavigation().stop();
                 maid.getMoveControl().setWantedPosition(
@@ -161,6 +192,40 @@ public final class UnifiedCombatSequenceExecutor {
             }
             case END_SEQUENCE -> finish(maid, execution);
         }
+    }
+
+    private void tickRaiseShield(EntityMaid maid, Execution execution) {
+        InteractionHand hand = findShieldHand(maid);
+        if (hand == null) {
+            cancel(maid, "shield is no longer held");
+            return;
+        }
+        maid.getNavigation().stop();
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        if (!isShieldRaised(maid)) {
+            maid.startUsingItem(hand);
+        }
+        advance(execution);
+    }
+
+    private void tickLowerShield(EntityMaid maid, Execution execution) {
+        maid.stopUsingItem();
+        advance(execution);
+    }
+
+    private boolean isShieldRaised(EntityMaid maid) {
+        return maid.isUsingItem() && maid.getUseItem().getItem() instanceof ShieldItem;
+    }
+
+    private InteractionHand findShieldHand(EntityMaid maid) {
+        if (maid.getOffhandItem().getItem() instanceof ShieldItem) {
+            return InteractionHand.OFF_HAND;
+        }
+        if (maid.getMainHandItem().getItem() instanceof ShieldItem) {
+            return InteractionHand.MAIN_HAND;
+        }
+        return null;
     }
 
     private void tickMove(
@@ -231,9 +296,27 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
+        maid.stopUsingItem();
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+
+        RangedWeapon rangedWeapon = findRangedWeapon(maid);
+        if (rangedWeapon != null) {
+            if (maid.distanceToSqr(target) <= rangedWeapon.rangeSquared()
+                    && maid.hasLineOfSight(target)) {
+                if (getRemainingRangedCooldown(maid.getUUID()) > 0) {
+                    maid.getMoveControl().setWantedPosition(maid.getX(), maid.getY(), maid.getZ(), 0.0);
+                    return;
+                }
+                if (fireArrow(maid, target, rangedWeapon)) {
+                    rangedCooldowns.put(maid.getUUID(), rangedWeapon.cooldownTicks());
+                    advance(execution);
+                    return;
+                }
+            }
+        }
+
         if (maid.distanceToSqr(target) <= ATTACK_RANGE_SQUARED) {
             maid.getNavigation().stop();
             maid.doHurtTarget(target);
@@ -251,6 +334,78 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getMoveControl().setWantedPosition(
                 target.getX(), target.getY(), target.getZ(), MAX_MOVEMENT_SPEED_MODIFIER
         );
+    }
+
+    private RangedWeapon findRangedWeapon(EntityMaid maid) {
+        ItemStack mainHand = maid.getMainHandItem();
+        RangedWeapon mainHandWeapon = createRangedWeapon(InteractionHand.MAIN_HAND, mainHand);
+        if (mainHandWeapon != null) {
+            return mainHandWeapon;
+        }
+        return createRangedWeapon(InteractionHand.OFF_HAND, maid.getOffhandItem());
+    }
+
+    private RangedWeapon createRangedWeapon(InteractionHand hand, ItemStack stack) {
+        if (stack.getItem() instanceof BowItem) {
+            return new RangedWeapon(hand, stack, 32.0 * 32.0, 20, 3.0F, true);
+        }
+        if (stack.getItem() instanceof CrossbowItem) {
+            return new RangedWeapon(hand, stack, 40.0 * 40.0, 25, 3.15F, false);
+        }
+        return null;
+    }
+
+    /** Fires one arrow using the held ranged weapon and the maid's own inventory. */
+    private boolean fireArrow(EntityMaid maid, LivingEntity target, RangedWeapon rangedWeapon) {
+        ItemStackHandler inventory = maid.getMaidInv();
+        ItemStack ammunition = ItemStack.EMPTY;
+        for (int slot = 0; slot < inventory.getSlots(); slot++) {
+            ItemStack candidate = inventory.getStackInSlot(slot);
+            if (!candidate.isEmpty() && candidate.getItem() instanceof ArrowItem) {
+                ammunition = candidate;
+                break;
+            }
+        }
+        if (ammunition.isEmpty()) {
+            return false;
+        }
+
+        ItemStack projectileStack = ammunition.copyWithCount(1);
+        AbstractArrow projectile = ((ArrowItem) projectileStack.getItem()).createArrow(
+                maid.level(), projectileStack, maid
+        );
+        projectile.setOwner(maid);
+        net.minecraft.world.phys.Vec3 aim = target.getBoundingBox().getCenter()
+                .subtract(maid.getEyePosition());
+        float velocity = rangedWeapon.projectileVelocity();
+        projectile.shoot(aim.x, aim.y, aim.z, velocity, 1.0F);
+        if (!maid.level().addFreshEntity(projectile)) {
+            return false;
+        }
+
+        boolean infinity = rangedWeapon.infinityAllowed() && ammunition.is(Items.ARROW)
+                && EnchantmentHelper.getItemEnchantmentLevel(
+                        Enchantments.INFINITY_ARROWS, rangedWeapon.stack()
+                ) > 0;
+        if (!infinity) {
+            ammunition.shrink(1);
+        }
+        EquipmentSlot equipmentSlot = rangedWeapon.hand() == InteractionHand.MAIN_HAND
+                ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        rangedWeapon.stack().hurtAndBreak(
+                1, maid, brokenEntity -> brokenEntity.broadcastBreakEvent(equipmentSlot)
+        );
+        return true;
+    }
+
+    private record RangedWeapon(
+            InteractionHand hand,
+            ItemStack stack,
+            double rangeSquared,
+            int cooldownTicks,
+            float projectileVelocity,
+            boolean infinityAllowed
+    ) {
     }
 
     private boolean isLiveWaypointSafe(
@@ -323,6 +478,9 @@ public final class UnifiedCombatSequenceExecutor {
                 maid.getX(), maid.getY(), maid.getZ(), 0.0
         );
         CombatObservation nextObservation = CombatObservation.capture(maid);
+        CombatRewardTracker.INSTANCE.recordResourceConsumption(
+                execution.observation.maid(), nextObservation.maid()
+        );
         double formationReward = CombatRewardTracker.calculateFormationReward(
                 execution.observation,
                 nextObservation
@@ -357,6 +515,7 @@ public final class UnifiedCombatSequenceExecutor {
 
     private void cancel(EntityMaid maid, String reason) {
         if (maid != null) {
+            maid.stopUsingItem();
             maid.getNavigation().stop();
             maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
             maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
@@ -371,6 +530,8 @@ public final class UnifiedCombatSequenceExecutor {
         Execution execution = executions.remove(maidUuid);
         if (execution != null) {
             execution.restoreOwnerFollowTeleport();
+            execution.maid.stopUsingItem();
+            rangedCooldowns.remove(maidUuid);
             double discardedReward = CombatRewardTracker.INSTANCE.drain(maidUuid).totalReward();
             MaidMind.LOGGER.warn(
                     "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={} discardedReward={}",
@@ -382,13 +543,16 @@ public final class UnifiedCombatSequenceExecutor {
 
     public void onMaidUnloaded(UUID maidUuid) {
         cancel(maidUuid, "maid unloaded");
+        rangedCooldowns.remove(maidUuid);
     }
 
     public void clear() {
         for (Execution execution : executions.values()) {
             execution.restoreOwnerFollowTeleport();
+            execution.maid.stopUsingItem();
         }
         executions.clear();
+        rangedCooldowns.clear();
     }
 
     private static final class Execution {

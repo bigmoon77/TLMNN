@@ -109,6 +109,11 @@ public final class CombatSequenceDemonstrationRecorder {
             boolean terminal
     ) {
         pendingSequences.remove(maid.getUUID());
+        if (nextObservation != null) {
+            CombatRewardTracker.INSTANCE.recordResourceConsumption(
+                    pending.observation().maid(), nextObservation.maid()
+            );
+        }
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
         try {
             CombatSequenceExperience experience = new CombatSequenceExperience(

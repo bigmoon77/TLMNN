@@ -18,10 +18,10 @@ from unified_combat_policy import (
 
 class UnifiedCombatPolicyTests(unittest.TestCase):
     def test_stochastic_generation_returns_a_well_formed_sequence(self):
-        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        input_size = 17 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
-            maid_feature_count=9,
+            maid_feature_count=17,
             entity_vocabulary_size=3,
             terrain_block_vocabulary_size=3,
             equipment_vocabulary_size=3,
@@ -32,7 +32,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
             decoder_layers=1,
         )
         states = torch.zeros(1, input_size)
-        entity_start = 9
+        entity_start = 17
         states[0, entity_start] = 1.0
         states[0, entity_start + 7] = 1.0
         terrain_start = entity_start + 32 * 12
@@ -182,7 +182,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
             device=torch.device("cpu"),
         )
 
-        self.assertEqual(counts.tolist(), [3, 1, 1, 1])
+        self.assertEqual(counts.tolist(), [3, 1, 1, 1, 0, 0])
         self.assertGreater(float(weights[ATTACK_TARGET]), float(weights[MOVE_TO_CELL]))
         self.assertTrue(torch.isfinite(weights).all())
 
@@ -242,7 +242,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         loss.backward()
 
         self.assertTrue(torch.isfinite(loss))
-        self.assertEqual(outputs["action_types"].shape, (batch_size, sequence_length, 4))
+        self.assertEqual(outputs["action_types"].shape, (batch_size, sequence_length, 6))
         self.assertEqual(outputs["move_cells"].shape, (batch_size, sequence_length, 289))
         self.assertIsNotNone(model.environment_encoder.layers[0].linear1.weight.grad)
         self.assertIsNotNone(model.sequence_decoder.layers[0].linear1.weight.grad)

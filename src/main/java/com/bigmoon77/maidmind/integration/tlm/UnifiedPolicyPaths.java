@@ -12,7 +12,8 @@ import java.nio.file.Path;
  */
 public final class UnifiedPolicyPaths {
     private static final String WORKER_RELATIVE_PATH = "tools/training/inference_worker.py";
-    private static final String DEFAULT_CHECKPOINT_FILE_NAME = "unified_combat_policy.pt";
+    private static final String DEFAULT_CHECKPOINT_FILE_NAME =
+            "unified_combat_policy_v" + CombatFeatureSchema.defaultSchema().version() + ".pt";
     private static final int MAX_PARENT_SEARCH_DEPTH = 8;
 
     private UnifiedPolicyPaths() {

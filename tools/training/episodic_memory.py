@@ -15,8 +15,8 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 MAX_STEPS = 32
-ACTION_TYPE_COUNT = 4
-ACTION_FEATURES = 9
+ACTION_TYPE_COUNT = 6
+ACTION_FEATURES = 11
 
 
 def build_episode_descriptors(dataset: Any) -> np.ndarray:

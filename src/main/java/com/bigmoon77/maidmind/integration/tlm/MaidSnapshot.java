@@ -5,6 +5,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraftforge.items.ItemStackHandler;
 
 import java.util.ArrayList;
@@ -31,6 +35,16 @@ public record MaidSnapshot(
         float yaw,
         float pitch,
         boolean onGround,
+        int arrowCount,
+        int fireworkRocketCount,
+        int rangedAmmoCount,
+        boolean holdingRangedWeapon,
+        double rangedWeaponRange,
+        int rangedWeaponCooldown,
+        boolean holdingShield,
+        boolean shieldRaised,
+        boolean shieldBlocking,
+        double shieldDurabilityRatio,
         List<InventoryEntry> inventory
 ) {
     public MaidSnapshot {
@@ -41,6 +55,8 @@ public record MaidSnapshot(
         ItemStackHandler handler = maid.getMaidInv();
         List<InventoryEntry> inventory = new ArrayList<>(handler.getSlots());
 
+        int arrowCount = 0;
+        int fireworkRocketCount = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
             ResourceLocation itemId = stack.isEmpty()
@@ -48,7 +64,34 @@ public record MaidSnapshot(
                     : BuiltInRegistries.ITEM.getKey(stack.getItem());
 
             inventory.add(new InventoryEntry(slot, itemId, stack.getCount()));
+            if (stack.getItem() instanceof ArrowItem) {
+                arrowCount += stack.getCount();
+            } else if (stack.is(Items.FIREWORK_ROCKET)) {
+                fireworkRocketCount += stack.getCount();
+            }
         }
+
+        ItemStack mainHand = maid.getMainHandItem();
+        ItemStack offHand = maid.getOffhandItem();
+        ItemStack rangedStack = mainHand.getItem() instanceof BowItem
+                || mainHand.getItem() instanceof CrossbowItem ? mainHand
+                : offHand.getItem() instanceof BowItem || offHand.getItem() instanceof CrossbowItem
+                        ? offHand : ItemStack.EMPTY;
+        boolean holdingRangedWeapon = !rangedStack.isEmpty();
+        double rangedWeaponRange = rangedStack.getItem() instanceof CrossbowItem ? 40.0
+                : rangedStack.getItem() instanceof BowItem ? 32.0 : 0.0;
+        int rangedAmmoCount = arrowCount + fireworkRocketCount;
+        int rangedWeaponCooldown = UnifiedCombatSequenceExecutor.INSTANCE
+                .getRemainingRangedCooldown(maid.getUUID());
+        ItemStack shieldStack = mainHand.getItem() instanceof ShieldItem ? mainHand
+                : offHand.getItem() instanceof ShieldItem ? offHand : ItemStack.EMPTY;
+        boolean holdingShield = !shieldStack.isEmpty();
+        boolean shieldRaised = holdingShield && maid.isUsingItem()
+                && maid.getUseItem().getItem() instanceof ShieldItem;
+        boolean shieldBlocking = shieldRaised && maid.isBlocking();
+        double shieldDurabilityRatio = holdingShield && shieldStack.getMaxDamage() > 0
+                ? (double) (shieldStack.getMaxDamage() - shieldStack.getDamageValue()) / shieldStack.getMaxDamage()
+                : 0.0;
 
         return new MaidSnapshot(
                 maid.getUUID(),
@@ -64,6 +107,16 @@ public record MaidSnapshot(
                 maid.getYRot(),
                 maid.getXRot(),
                 maid.onGround(),
+                arrowCount,
+                fireworkRocketCount,
+                rangedAmmoCount,
+                holdingRangedWeapon,
+                rangedWeaponRange,
+                rangedWeaponCooldown,
+                holdingShield,
+                shieldRaised,
+                shieldBlocking,
+                shieldDurabilityRatio,
                 inventory
         );
     }

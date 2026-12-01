@@ -11,7 +11,7 @@
 ## Persistent data
 - Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
 - The sequence experience JSONL and feature schema are the source data for conversion and training.
-- The active policy checkpoint is configured separately and must remain compatible with the current schema.
+- The active policy checkpoint is configured separately and must remain compatible with the current schema. The automatic checkpoint filename includes the numeric feature-schema version, preserving older incompatible checkpoints.
 - Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
 
 ## Python tool layout
@@ -56,6 +56,20 @@
 - The settings are shared across players in the world, consistent with the operator-only commands. They survive player logout, server restart, and world reload.
 
 
+
+## Shield defense actions
+
+The unified sequence policy exposes RAISE_SHIELD and LOWER_SHIELD tokens. Raising starts vanilla LivingEntity item use with the held shield; Minecraft retains its native raise delay, facing check, projectile/melee block rules, knockback, and durability handling. The shield may remain raised across WAIT and movement tokens. ATTACK_TARGET lowers it before attacking; LOWER_SHIELD releases it explicitly. Cancellation releases active item use, while a normally completed sequence may leave the shield raised for the next policy decision.
+
+Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, and shield_durability_ratio. Successful blocks are rewarded through Forge ShieldBlockEvent with configurable per-block and blocked-damage rewards. Holding or raising a shield alone earns no block reward. The sequence action vocabulary and model output head also changed; v5 datasets and checkpoints remain preserved and are not reused for v6 training.
+
+## Ranged combat and finite ammunition
+- The unified policy observation represents ranged equipment generically: whether any supported ranged weapon is held, its effective range, remaining firing cooldown, and aggregate ranged ammunition count. Arrow and firework counts remain separately available for ammunition accounting.
+- `ATTACK_TARGET` uses a generic ranged-weapon descriptor (range, cooldown, projectile velocity, and Infinity eligibility) to fire when ammunition exists, the target is visible, and it is in range. Bow and crossbow differences are confined to descriptor creation; adding another ranged weapon does not require another policy feature.
+- If ranged firing is unavailable, the executor retains its existing melee fallback and approach behavior.
+- Arrow and firework consumption costs are configurable and measured from net inventory-count changes between sequence observations. Positive count changes are not penalized.
+- The ranged-weapon consolidation introduced numeric feature schema v5. Shield support advances the current schema to v6; v6 datasets and checkpoints are versioned separately, and v5 artifacts remain preserved and excluded from v6 training.
+- Crossbow firework rockets, multishot, and the native loading animation are not yet implemented.
 
 ## Unified combat movement speed
 - The unified policy emits movement destinations, not an unrestricted velocity or speed value.
