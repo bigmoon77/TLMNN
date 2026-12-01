@@ -164,7 +164,9 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         readyObject.has("episodicMemoryEnabled")
                                 && readyObject.get("episodicMemoryEnabled").getAsBoolean(),
                         readyObject.has("episodicMemoryEntries")
-                                ? readyObject.get("episodicMemoryEntries").getAsInt() : 0
+                                ? readyObject.get("episodicMemoryEntries").getAsInt() : 0,
+                        readyObject.has("episodicMemoryConditioningEnabled")
+                                && readyObject.get("episodicMemoryConditioningEnabled").getAsBoolean()
                 ));
 
                 while (!closed.get()) {
@@ -362,7 +364,8 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             String schemaFingerprint,
             String device,
             boolean episodicMemoryEnabled,
-            int episodicMemoryEntries
+            int episodicMemoryEntries,
+            boolean episodicMemoryConditioningEnabled
     ) {
     }
 
