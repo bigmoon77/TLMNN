@@ -51,11 +51,11 @@ public final class MaidMindConfig {
                     .define("unified_policy_checkpoint", "");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT =
-            BUILDER.comment("Optional current-observation episodic-memory query encoder checkpoint.")
+            BUILDER.comment("Current-observation episodic-memory query checkpoint paired with the memory bank. Required by memory-conditioned policy checkpoints.")
                     .define("unified_policy_episodic_query_checkpoint", "");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_EPISODIC_MEMORY =
-            BUILDER.comment("Optional episodic-memory latent bank paired with the query encoder checkpoint.")
+            BUILDER.comment("Episodic-memory latent bank paired with the query encoder checkpoint. Both memory paths must match the policy fine-tuning artifacts.")
                     .define("unified_policy_episodic_memory", "");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_DEVICE =
