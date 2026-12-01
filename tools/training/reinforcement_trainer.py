@@ -18,6 +18,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from checkpoint_metadata import resolve_checkpoint_version
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from unified_combat_policy import (
     ATTACK_TARGET,
@@ -170,6 +171,7 @@ def _sequence_log_probability(
 
 def train(args: argparse.Namespace) -> None:
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    resolve_checkpoint_version(checkpoint)
     data = _load_dataset(args.dataset, checkpoint)
     device_name = args.device
     if device_name == "auto":

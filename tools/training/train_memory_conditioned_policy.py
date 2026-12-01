@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset, Subset
 
+from checkpoint_metadata import resolve_checkpoint_version
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from unified_combat_policy import (
     SequenceDataset,
@@ -50,6 +51,7 @@ def train(args: argparse.Namespace) -> None:
     except TypeError:
         base_checkpoint = torch.load(args.checkpoint, map_location="cpu")
 
+    resolve_checkpoint_version(base_checkpoint)
     if str(base_checkpoint["schema_fingerprint"]) != dataset.schema_fingerprint:
         raise ValueError("base policy and sequence dataset schema fingerprints differ")
 

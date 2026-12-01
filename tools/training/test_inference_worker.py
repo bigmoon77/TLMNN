@@ -60,6 +60,13 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
             "inventoryCounts": [1],
         }
 
+    def test_legacy_checkpoint_version_is_resolved(self):
+        self.assertEqual(self.inference.model_format_version, 0)
+        self.assertEqual(
+            self.inference.checkpoint_metadata_source,
+            "legacy_top_level_fields",
+        )
+
     def test_predict_returns_valid_sequence_protocol(self):
         response = self.inference.predict(self.make_observation())
 

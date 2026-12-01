@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from checkpoint_metadata import CheckpointMetadataError, resolve_checkpoint_version
 from unified_combat_policy import (
     GRID_WIDTH,
     MAX_ENTITY_TARGETS,
@@ -48,10 +49,17 @@ class UnifiedPolicyInference:
         except TypeError:
             checkpoint = torch.load(checkpoint_path, map_location="cpu")
 
+        try:
+            checkpoint_version = resolve_checkpoint_version(checkpoint)
+        except CheckpointMetadataError as exception:
+            raise InferenceError(f"checkpoint version resolution failed: {exception}") from exception
+
         self.model_config = checkpoint["model_config"]
-        self.schema_version = int(checkpoint["schema_version"])
-        self.categorical_schema_version = int(checkpoint["categorical_schema_version"])
-        self.schema_fingerprint = str(checkpoint["schema_fingerprint"])
+        self.schema_version = checkpoint_version.feature_schema_version
+        self.categorical_schema_version = checkpoint_version.categorical_schema_version
+        self.schema_fingerprint = checkpoint_version.schema_fingerprint
+        self.model_format_version = checkpoint_version.model_format_version
+        self.checkpoint_metadata_source = checkpoint_version.metadata_source
         self.entity_vocabulary = self._make_vocabulary(checkpoint["entity_type_vocabulary"])
         self.terrain_vocabulary = self._make_vocabulary(checkpoint["terrain_block_vocabulary"])
         self.equipment_vocabulary = self._make_vocabulary(checkpoint["equipment_vocabulary"])
@@ -276,6 +284,8 @@ def main() -> int:
         "ready": True,
         "schemaVersion": inference.schema_version,
         "schemaFingerprint": inference.schema_fingerprint,
+        "modelFormatVersion": inference.model_format_version,
+        "checkpointMetadataSource": inference.checkpoint_metadata_source,
         "device": str(inference.device),
         "episodicMemoryEnabled": inference.episodic_memory_runtime is not None,
         "episodicMemoryConditioningEnabled": int(inference.model_config.get("memory_size", 0)) > 0,

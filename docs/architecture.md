@@ -264,6 +264,8 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Behavior-cloning validation groups all samples at the same world game time and separates combat episodes at configurable game-time gaps (1,200 ticks by default). If the dataset contains only one continuous episode, it falls back to a chronological timestamp holdout; if it contains only one timestamp, validation is unavailable.
 - Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
 - The checkpoint stores the numeric schema fingerprint and enemy, terrain-block, and equipment vocabularies. Any Java inference bridge must validate these before accepting a model.
+- `tools/training/checkpoint_metadata.py` resolves policy checkpoint versions for inference, reinforcement training, memory fine-tuning, and evaluation. Legacy schema v1-v6 checkpoints have no explicit metadata and resolve from their existing top-level schema fields as legacy model format 0. Schema v7+ checkpoints require a `metadata` object with metadata version 1, model format version 1, architecture ID, feature-schema version, categorical-schema version, and schema fingerprint. The duplicated schema identity fields must match exactly; unknown metadata/model format versions and schema v7+ files without metadata are rejected.
+- The behavior-cloning trainer writes the explicit metadata object only for schema v7 and later. Reinforcement and memory-conditioned fine-tuning preserve the source checkpoint metadata when writing candidates.
 
 
 ### Initial checkpoint bootstrap

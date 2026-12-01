@@ -17,6 +17,7 @@ import torch
 from torch import Tensor
 from torch.utils.data import DataLoader, TensorDataset
 
+from checkpoint_metadata import resolve_checkpoint_version
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from reinforcement_trainer import _load_dataset
 from unified_combat_policy import (
@@ -40,6 +41,7 @@ def _safe_load_checkpoint(path: Path) -> dict[str, Any]:
     missing = [key for key in required if key not in checkpoint]
     if missing:
         raise ValueError("checkpoint is missing fields: " + ", ".join(missing))
+    resolve_checkpoint_version(checkpoint)
     return checkpoint
 
 
