@@ -326,7 +326,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The trainer writes a separate candidate checkpoint. It never overwrites the active inference checkpoint. Promotion must happen only after validation and an inference-worker restart at a safe sequence boundary.
 - This implementation is a reward-driven REINFORCE policy-gradient update over completed sequence experiences. It is not PPO: behavior-time action probabilities and a value network are not persisted yet. Continuous collection uses masked stochastic action sampling; inference-only and batch collection remain deterministic.
 - Run manually after preparing the dataset with `tools/dataset/prepare_sequence_dataset.py`:
-  `py tools/training/reinforcement_trainer.py --dataset <combat_sequence_dataset.npz> --checkpoint <unified_combat_policy.pt> --output <unified_combat_policy.candidate.pt>`.
+  `py tools/training/reinforcement_trainer.py --dataset <combat_sequence_dataset.npz> --checkpoint <unified_combat_policy.pt> --output <unique-run-id>.candidate.pt`.
 - At least two samples with nonzero reward variance are required. If all observed sequence rewards are identical, the trainer stops instead of applying an uninformative policy update.
 
 ### In-game learning mode commands
@@ -341,8 +341,8 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - INFO logs report each training phase, snapshot/dataset/checkpoint sizes, Python output, epoch loss/reward/throughput, stage duration, and final status. `/maidmind learning status` also reports the current phase and experience-file size.
 - The temporary training snapshot is always removed. A successfully consumed NPZ dataset is deleted after training to avoid retaining a duplicate cache; failed runs preserve the NPZ for diagnosis.
 - Stopping the Minecraft server intentionally terminates the child training process. This is logged as a cancellation, not a model-training failure.
-- Each run writes a separate candidate checkpoint. The runtime waits until all in-flight inference requests and active sequences have finished, starts a second inference worker with the candidate, checks its schema version and fingerprint, and swaps workers only after the candidate reports ready. The candidate file is then promoted over the configured checkpoint so learned weights survive a server restart.
-- If candidate startup fails or its schema differs, the existing inference worker remains active. Continuous training retries after another configured number of new experiences.
+- Each run writes a uniquely named candidate checkpoint, preventing a later training run from overwriting or deleting a candidate that is still waiting for activation. The training manager keeps its single-run lock until the activation callback completes. The runtime waits until all in-flight inference requests and active sequences have finished, starts a second inference worker with the candidate, checks its schema version and fingerprint, and swaps workers only after the candidate reports ready. The candidate file is then promoted over the configured checkpoint so learned weights survive a server restart.
+- If candidate startup fails, its schema differs, or the runtime stops before activation, the existing inference worker remains active and the temporary candidate file is removed. The completion callback releases the training lock on every terminal path. Continuous training retries after another configured number of new experiences.
 - This is an initial online training loop, not full PPO. The trainer currently replays accumulated sequence experiences and does not persist behavior-time action probabilities or value estimates. A later PPO stage should add on-policy rollout storage, a value head, advantage estimation, and clipped policy updates.
 
 ## Neural episodic memory prototype
