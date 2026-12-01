@@ -89,24 +89,28 @@ public final class LearningTrainingManager {
 
         String workerValue = MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim();
         String checkpointValue = MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get().trim();
-        if (workerValue.isEmpty() || checkpointValue.isEmpty()) {
-            lastResult = "推論WorkerとCheckpointの絶対パスを設定してください";
-            MaidMind.LOGGER.error(
-                    "[Learning] Required paths are not configured: unified_policy_worker_script='{}' unified_policy_checkpoint='{}'. Set both to absolute file paths in maidmind-server.toml.",
-                    workerValue,
-                    checkpointValue
-            );
-            return;
-        }
+        experiencePath = CombatSequenceExperienceStorage.getStoragePath();
 
         Path workerScript;
         Path checkpoint;
         try {
-            workerScript = Path.of(workerValue);
-            checkpoint = Path.of(checkpointValue);
+            workerScript = UnifiedPolicyPaths.resolveWorkerScript(workerValue);
+            checkpoint = UnifiedPolicyPaths.resolveCheckpointPath(checkpointValue, experiencePath);
         } catch (InvalidPathException exception) {
             lastResult = "推論WorkerまたはCheckpointのパス形式が不正";
             MaidMind.LOGGER.error("[Learning] Invalid worker/checkpoint path in server config", exception);
+            return;
+        }
+
+        if (workerScript == null || checkpoint == null) {
+            lastResult = "推論WorkerまたはCheckpointの自動解決に失敗";
+            MaidMind.LOGGER.error(
+                    "[Learning] Could not resolve policy paths: workerConfigured='{}' workerDiscovered='{}' checkpointConfigured='{}' experiencePath={}",
+                    workerValue,
+                    UnifiedPolicyPaths.discoverWorkerScript(),
+                    checkpointValue,
+                    experiencePath
+            );
             return;
         }
 
@@ -178,7 +182,6 @@ public final class LearningTrainingManager {
             return;
         }
 
-        experiencePath = CombatSequenceExperienceStorage.getStoragePath();
         if (experiencePath == null) {
             lastResult = "経験データの保存先が初期化されていない";
             MaidMind.LOGGER.error("[Learning] Combat sequence storage has not been initialized");
@@ -219,13 +222,14 @@ public final class LearningTrainingManager {
         }
 
         MaidMind.LOGGER.info(
-                "[Learning] Training manager initialized: experiences={} worker={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={}",
+                "[Learning] Training manager initialized: experiences={} worker={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={} checkpointAutoResolved={}",
                 experiencePath,
                 workerScriptPath,
                 converterScript,
                 trainerScript,
                 policyTrainerScript,
-                activeCheckpointPath
+                activeCheckpointPath,
+                checkpointValue.isEmpty()
         );
         if (!Files.isRegularFile(episodicMemoryTrainerScript)
                 || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
