@@ -93,8 +93,8 @@ def compute_reward_reranking_sweep(
     query_action_histograms: np.ndarray,
     bank_action_histograms: np.ndarray,
     top_k: int,
-    candidate_sizes: tuple[int, ...] = (20, 50, 100),
-    reward_weights: tuple[float, ...] = (0.0, 0.25, 0.5, 1.0, 2.0),
+    candidate_sizes: tuple[int, ...] = (100, 250, 500, 1000),
+    reward_weights: tuple[float, ...] = (0.0, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0),
 ) -> list[dict[str, float]]:
     """Evaluate reward reranking and its high-reward/behavioral trade-offs."""
     matrix = np.asarray(similarities, dtype=np.float32)
@@ -144,9 +144,16 @@ def compute_reward_reranking_sweep(
         ) / np.maximum(similarity_std, 1.0e-6)
         reward_order = np.argsort(np.argsort(candidate_rewards, axis=1), axis=1)
         reward_scores = reward_order.astype(np.float32) / max(pool_size - 1, 1)
-        candidate_high_reward_recall = float(
-            np.mean(np.sum(high_reward_mask[candidate_indices], axis=1) / high_reward_count)
+        candidate_high_reward_count = np.sum(
+            high_reward_mask[candidate_indices], axis=1
         )
+        candidate_high_reward_recall = float(
+            np.mean(candidate_high_reward_count / high_reward_count)
+        )
+        candidate_high_reward_precision = float(
+            np.mean(candidate_high_reward_count / pool_size)
+        )
+        random_candidate_high_reward_precision = float(np.mean(high_reward_mask))
 
         for reward_weight in reward_weights:
             combined_scores = similarity_scores + reward_weight * (reward_scores - 0.5)
@@ -183,6 +190,12 @@ def compute_reward_reranking_sweep(
                 "high_reward_query_count": int(np.count_nonzero(high_query_mask)),
                 "ordinary_query_count": int(np.count_nonzero(ordinary_query_mask)),
                 "candidate_top_decile_recall": candidate_high_reward_recall,
+                "candidate_top_decile_precision": candidate_high_reward_precision,
+                "random_candidate_top_decile_precision": random_candidate_high_reward_precision,
+                "candidate_top_decile_precision_lift": (
+                    candidate_high_reward_precision / random_candidate_high_reward_precision
+                    if random_candidate_high_reward_precision > 0.0 else float("nan")
+                ),
                 "retrieved_reward_mean": float(np.mean(selected_rewards)),
                 "retrieved_positive_reward_rate": float(np.mean(selected_rewards > 0.0)),
                 "top_decile_precision_at_k": float(np.mean(selected_high_reward)),
@@ -289,6 +302,15 @@ def main() -> int:
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--query-index", type=int, help="validation-relative query index")
     parser.add_argument("--reranking-csv", type=Path, help="optional CSV output for the complete reranking sweep")
+    parser.add_argument(
+        "--reranking-candidate-sizes", type=int, nargs="+", default=(100, 250, 500, 1000),
+        help="state-similarity candidate pool sizes used before reward reranking",
+    )
+    parser.add_argument(
+        "--reranking-reward-weights", type=float, nargs="+",
+        default=(0.0, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0),
+        help="historical reward-percentile weights used during reranking",
+    )
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
 
@@ -412,6 +434,8 @@ def main() -> int:
         action_histograms[validation_indices],
         action_histograms[training_indices],
         args.top_k,
+        candidate_sizes=tuple(args.reranking_candidate_sizes),
+        reward_weights=tuple(args.reranking_reward_weights),
     )
     training_reward_distribution = compute_reward_distribution(bank_rewards)
     validation_reward_distribution = compute_reward_distribution(rewards[validation_indices])
