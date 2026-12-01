@@ -5,6 +5,17 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ArrowItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraftforge.items.ItemStackHandler;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.FluidTags;
@@ -32,9 +43,12 @@ public final class UnifiedCombatSequenceExecutor {
     private static final double MAX_MOVEMENT_SPEED_MODIFIER = 1.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.36;
     private static final double ATTACK_RANGE_SQUARED = 6.25;
+    private static final double BOW_RANGE_SQUARED = 1024.0;
+    private static final double CROSSBOW_RANGE_SQUARED = 1600.0;
     private static final int MAX_MOVE_TICKS = 200;
 
     private final Map<UUID, Execution> executions = new HashMap<>();
+    private final Map<UUID, Integer> rangedCooldowns = new HashMap<>();
 
     private UnifiedCombatSequenceExecutor() {
     }
@@ -126,6 +140,14 @@ public final class UnifiedCombatSequenceExecutor {
     public void tick(EntityMaid maid) {
         if (maid == null) {
             return;
+        }
+        Integer cooldown = rangedCooldowns.get(maid.getUUID());
+        if (cooldown != null) {
+            if (cooldown <= 1) {
+                rangedCooldowns.remove(maid.getUUID());
+            } else {
+                rangedCooldowns.put(maid.getUUID(), cooldown - 1);
+            }
         }
         Execution execution = executions.get(maid.getUUID());
         if (execution == null) {
@@ -234,6 +256,23 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+
+        RangedWeapon rangedWeapon = findRangedWeapon(maid);
+        if (rangedWeapon != null) {
+            double rangeSquared = rangedWeapon.crossbow() ? CROSSBOW_RANGE_SQUARED : BOW_RANGE_SQUARED;
+            if (maid.distanceToSqr(target) <= rangeSquared && maid.hasLineOfSight(target)) {
+                if (rangedCooldowns.containsKey(maid.getUUID())) {
+                    maid.getMoveControl().setWantedPosition(maid.getX(), maid.getY(), maid.getZ(), 0.0);
+                    return;
+                }
+                if (fireArrow(maid, target, rangedWeapon)) {
+                    rangedCooldowns.put(maid.getUUID(), rangedWeapon.crossbow() ? 25 : 20);
+                    advance(execution);
+                    return;
+                }
+            }
+        }
+
         if (maid.distanceToSqr(target) <= ATTACK_RANGE_SQUARED) {
             maid.getNavigation().stop();
             maid.doHurtTarget(target);
@@ -251,6 +290,70 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getMoveControl().setWantedPosition(
                 target.getX(), target.getY(), target.getZ(), MAX_MOVEMENT_SPEED_MODIFIER
         );
+    }
+
+    private RangedWeapon findRangedWeapon(EntityMaid maid) {
+        ItemStack mainHand = maid.getMainHandItem();
+        if (mainHand.getItem() instanceof BowItem) {
+            return new RangedWeapon(InteractionHand.MAIN_HAND, mainHand, false);
+        }
+        if (mainHand.getItem() instanceof CrossbowItem) {
+            return new RangedWeapon(InteractionHand.MAIN_HAND, mainHand, true);
+        }
+        ItemStack offHand = maid.getOffhandItem();
+        if (offHand.getItem() instanceof BowItem) {
+            return new RangedWeapon(InteractionHand.OFF_HAND, offHand, false);
+        }
+        if (offHand.getItem() instanceof CrossbowItem) {
+            return new RangedWeapon(InteractionHand.OFF_HAND, offHand, true);
+        }
+        return null;
+    }
+
+    /** Fires one arrow using the held ranged weapon and the maid's own inventory. */
+    private boolean fireArrow(EntityMaid maid, LivingEntity target, RangedWeapon rangedWeapon) {
+        ItemStackHandler inventory = maid.getMaidInv();
+        ItemStack ammunition = ItemStack.EMPTY;
+        for (int slot = 0; slot < inventory.getSlots(); slot++) {
+            ItemStack candidate = inventory.getStackInSlot(slot);
+            if (!candidate.isEmpty() && candidate.getItem() instanceof ArrowItem) {
+                ammunition = candidate;
+                break;
+            }
+        }
+        if (ammunition.isEmpty()) {
+            return false;
+        }
+
+        ItemStack projectileStack = ammunition.copyWithCount(1);
+        AbstractArrow projectile = ((ArrowItem) projectileStack.getItem()).createArrow(
+                maid.level(), projectileStack, maid
+        );
+        projectile.setOwner(maid);
+        net.minecraft.world.phys.Vec3 aim = target.getBoundingBox().getCenter()
+                .subtract(maid.getEyePosition());
+        float velocity = rangedWeapon.crossbow() ? 3.15F : BowItem.getPowerForTime(20) * 3.0F;
+        projectile.shoot(aim.x, aim.y, aim.z, velocity, 1.0F);
+        if (!maid.level().addFreshEntity(projectile)) {
+            return false;
+        }
+
+        boolean infinity = !rangedWeapon.crossbow() && ammunition.is(Items.ARROW)
+                && EnchantmentHelper.getItemEnchantmentLevel(
+                        Enchantments.INFINITY_ARROWS, rangedWeapon.stack()
+                ) > 0;
+        if (!infinity) {
+            ammunition.shrink(1);
+        }
+        EquipmentSlot equipmentSlot = rangedWeapon.hand() == InteractionHand.MAIN_HAND
+                ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        rangedWeapon.stack().hurtAndBreak(
+                1, maid, brokenEntity -> brokenEntity.broadcastBreakEvent(equipmentSlot)
+        );
+        return true;
+    }
+
+    private record RangedWeapon(InteractionHand hand, ItemStack stack, boolean crossbow) {
     }
 
     private boolean isLiveWaypointSafe(
@@ -323,6 +426,9 @@ public final class UnifiedCombatSequenceExecutor {
                 maid.getX(), maid.getY(), maid.getZ(), 0.0
         );
         CombatObservation nextObservation = CombatObservation.capture(maid);
+        CombatRewardTracker.INSTANCE.recordResourceConsumption(
+                execution.observation.maid(), nextObservation.maid()
+        );
         double formationReward = CombatRewardTracker.calculateFormationReward(
                 execution.observation,
                 nextObservation
@@ -371,6 +477,7 @@ public final class UnifiedCombatSequenceExecutor {
         Execution execution = executions.remove(maidUuid);
         if (execution != null) {
             execution.restoreOwnerFollowTeleport();
+            rangedCooldowns.remove(maidUuid);
             double discardedReward = CombatRewardTracker.INSTANCE.drain(maidUuid).totalReward();
             MaidMind.LOGGER.warn(
                     "[UnifiedPolicy] Sequence cancelled: maid={} step={}/{} reason={} discardedReward={}",
@@ -389,6 +496,7 @@ public final class UnifiedCombatSequenceExecutor {
             execution.restoreOwnerFollowTeleport();
         }
         executions.clear();
+        rangedCooldowns.clear();
     }
 
     private static final class Execution {
