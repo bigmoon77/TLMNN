@@ -19,8 +19,8 @@ import java.util.List;
  * Recreates owned maids from their saved entity data after a short delay.
  *
  * All methods are called on the logical server thread. The saved entity data
- * preserves TLM-specific maid configuration and owner. TLM transfers the
- * equipment and inventories to its normal tombstone, avoiding item duplication.
+ * preserves TLM-specific maid configuration, owner, equipment, and inventory.
+ * The corresponding TLM tombstone is suppressed while automatic respawn is pending.
  */
 public final class MaidRespawnController {
     public static final MaidRespawnController INSTANCE = new MaidRespawnController();
