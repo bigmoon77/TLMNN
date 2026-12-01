@@ -14,6 +14,7 @@
 - Keep Java compatible with the repository's Java 17 toolchain.
 - Prefer explicit types and descriptive names. Keep methods focused and document non-obvious lifecycle or synchronization behavior.
 - Add or update automated tests when changing data validation, path resolution, or Python process behavior.
+- Resolve unified-policy checkpoint versions through `tools/training/checkpoint_metadata.py`. Preserve legacy schema v1-v6 loading; require and validate explicit metadata for schema v7 and later, and keep all policy checkpoint consumers on the shared resolver.
 
 
 - Persist world-level gameplay command settings through Minecraft SavedData; load them before player login and document their default/fallback behavior.

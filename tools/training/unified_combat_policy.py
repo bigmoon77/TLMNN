@@ -16,6 +16,8 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset, Subset
 
+from checkpoint_metadata import build_checkpoint_metadata
+
 MOVE_TO_CELL = 0
 ATTACK_TARGET = 1
 WAIT = 2
@@ -1031,43 +1033,48 @@ def train(args: argparse.Namespace) -> None:
             best_validation_loss = validation_loss
             best_epoch = epoch
             epochs_without_improvement = 0
-            torch.save(
-                {
-                    "model_state_dict": model.state_dict(),
-                    "model_config": {
-                        "input_size": dataset.states.shape[1],
-                        "maid_feature_count": maid_feature_count,
-                        "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
-                        "terrain_block_vocabulary_size": len(dataset.terrain_block_vocabulary),
-                        "equipment_vocabulary_size": len(dataset.equipment_vocabulary),
-                        "inventory_slot_count": dataset.equipment_item_indices.shape[1],
-                        "model_width": args.model_width,
-                        "attention_heads": args.attention_heads,
-                        "encoder_layers": args.encoder_layers,
-                        "decoder_layers": args.decoder_layers,
-                    },
-                    "schema_version": dataset.schema_version,
-                    "categorical_schema_version": dataset.categorical_schema_version,
-                    "schema_fingerprint": dataset.schema_fingerprint,
-                    "entity_type_vocabulary": dataset.entity_type_vocabulary,
-                    "terrain_block_vocabulary": dataset.terrain_block_vocabulary,
-                    "equipment_vocabulary": dataset.equipment_vocabulary,
-                    "action_types": [
-                        "MOVE_TO_CELL",
-                        "ATTACK_TARGET",
-                        "WAIT",
-                        "END_SEQUENCE",
-                    ],
-                    "best_validation_loss": best_validation_loss,
-                    "best_epoch": best_epoch,
-                    "action_class_counts": training_action_counts.tolist(),
-                    "action_class_weights": action_class_weights.detach().cpu().tolist(),
-                    "validation_split_mode": split_mode,
-                    "validation_episode_count": episode_count,
-                    "episode_gap_ticks": args.episode_gap_ticks,
+            checkpoint = {
+                "model_state_dict": model.state_dict(),
+                "model_config": {
+                    "input_size": dataset.states.shape[1],
+                    "maid_feature_count": maid_feature_count,
+                    "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
+                    "terrain_block_vocabulary_size": len(dataset.terrain_block_vocabulary),
+                    "equipment_vocabulary_size": len(dataset.equipment_vocabulary),
+                    "inventory_slot_count": dataset.equipment_item_indices.shape[1],
+                    "model_width": args.model_width,
+                    "attention_heads": args.attention_heads,
+                    "encoder_layers": args.encoder_layers,
+                    "decoder_layers": args.decoder_layers,
                 },
-                args.output,
+                "schema_version": dataset.schema_version,
+                "categorical_schema_version": dataset.categorical_schema_version,
+                "schema_fingerprint": dataset.schema_fingerprint,
+                "entity_type_vocabulary": dataset.entity_type_vocabulary,
+                "terrain_block_vocabulary": dataset.terrain_block_vocabulary,
+                "equipment_vocabulary": dataset.equipment_vocabulary,
+                "action_types": [
+                    "MOVE_TO_CELL",
+                    "ATTACK_TARGET",
+                    "WAIT",
+                    "END_SEQUENCE",
+                ],
+                "best_validation_loss": best_validation_loss,
+                "best_epoch": best_epoch,
+                "action_class_counts": training_action_counts.tolist(),
+                "action_class_weights": action_class_weights.detach().cpu().tolist(),
+                "validation_split_mode": split_mode,
+                "validation_episode_count": episode_count,
+                "episode_gap_ticks": args.episode_gap_ticks,
+            }
+            metadata = build_checkpoint_metadata(
+                dataset.schema_version,
+                dataset.categorical_schema_version,
+                dataset.schema_fingerprint,
             )
+            if metadata is not None:
+                checkpoint["metadata"] = metadata
+            torch.save(checkpoint, args.output)
         else:
             epochs_without_improvement += 1
 
