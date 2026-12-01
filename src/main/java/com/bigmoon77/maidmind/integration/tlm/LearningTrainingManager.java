@@ -321,6 +321,8 @@ public final class LearningTrainingManager {
         long startedNanos = System.nanoTime();
         boolean trainingSucceeded = false;
         AtomicBoolean activationQueued = new AtomicBoolean(false);
+        AtomicBoolean activationCompleted = new AtomicBoolean(false);
+        AtomicBoolean trainingFinalized = new AtomicBoolean(false);
         try {
             phase = "スナップショット作成";
             CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
@@ -423,7 +425,10 @@ public final class LearningTrainingManager {
                                     candidatePath
                             );
                         }
-                        training.set(false);
+                        activationCompleted.set(true);
+                        if (trainingFinalized.get()) {
+                            training.set(false);
+                        }
                     }
             );
             if (!swapQueued) {
@@ -471,7 +476,8 @@ public final class LearningTrainingManager {
                 MaidMind.LOGGER.warn("[Learning] Could not remove temporary training files", exception);
             }
             trainingProcess = null;
-            if (!activationQueued.get()) {
+            trainingFinalized.set(true);
+            if (!activationQueued.get() || activationCompleted.get()) {
                 training.set(false);
             }
             if (!stopping && server != null) {
