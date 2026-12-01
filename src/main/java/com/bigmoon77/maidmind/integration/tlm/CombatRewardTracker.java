@@ -1,5 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
+import com.bigmoon77.maidmind.config.MaidMindConfig;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -10,16 +12,10 @@ import java.util.UUID;
  *
  * All mutation is expected on the logical server thread. Call drain() at a
  * training-step boundary to obtain an immutable reward batch and reset the
- * accumulated values.
+ * accumulated values. Reward magnitudes are read from the server config.
  */
 public final class CombatRewardTracker {
     public static final CombatRewardTracker INSTANCE = new CombatRewardTracker();
-
-    public static final double DAMAGE_DEALT_WEIGHT = 1.0;
-    public static final double DAMAGE_RECEIVED_WEIGHT = -1.0;
-    public static final double DEFEAT_BONUS = 5.0;
-    public static final double DEATH_PENALTY = -10.0;
-    public static final double SURVIVAL_REWARD_PER_SECOND = 0.01;
 
     private final Map<UUID, MutableReward> rewards = new LinkedHashMap<>();
 
@@ -32,7 +28,7 @@ public final class CombatRewardTracker {
         }
         MutableReward reward = getOrCreate(maidUuid);
         reward.damageDealt += amount;
-        reward.totalReward += amount * DAMAGE_DEALT_WEIGHT;
+        reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_DEALT_WEIGHT.get();
     }
 
     public void recordDamageReceived(UUID maidUuid, float amount) {
@@ -41,25 +37,25 @@ public final class CombatRewardTracker {
         }
         MutableReward reward = getOrCreate(maidUuid);
         reward.damageReceived += amount;
-        reward.totalReward += amount * DAMAGE_RECEIVED_WEIGHT;
+        reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_RECEIVED_WEIGHT.get();
     }
 
     public void recordDefeat(UUID maidUuid) {
         MutableReward reward = getOrCreate(maidUuid);
         reward.defeats++;
-        reward.totalReward += DEFEAT_BONUS;
+        reward.totalReward += MaidMindConfig.REWARD_DEFEAT_BONUS.get();
     }
 
     public void recordDeath(UUID maidUuid) {
         MutableReward reward = getOrCreate(maidUuid);
         reward.deaths++;
-        reward.totalReward += DEATH_PENALTY;
+        reward.totalReward += MaidMindConfig.REWARD_DEATH_PENALTY.get();
     }
 
     public void recordSurvivalSecond(UUID maidUuid) {
         MutableReward reward = getOrCreate(maidUuid);
         reward.survivalSeconds++;
-        reward.totalReward += SURVIVAL_REWARD_PER_SECOND;
+        reward.totalReward += MaidMindConfig.REWARD_SURVIVAL_PER_SECOND.get();
     }
 
     /**
@@ -109,19 +105,25 @@ public final class CombatRewardTracker {
         CombatObservation.EntityObservation previousOwner = findOwner(previous);
         CombatObservation.EntityObservation currentOwner = findOwner(current);
         if (previousOwner != null && currentOwner != null) {
+            double targetDistance = MaidMindConfig.REWARD_FORMATION_OWNER_TARGET_DISTANCE.get();
             double previousGap = Math.max(0.0,
-                    Math.sqrt(previousOwner.distanceSquared()) - 6.0);
+                    Math.sqrt(previousOwner.distanceSquared()) - targetDistance);
             double currentGap = Math.max(0.0,
-                    Math.sqrt(currentOwner.distanceSquared()) - 6.0);
-            reward += clamp((previousGap - currentGap) * 0.05, -0.5, 0.5);
+                    Math.sqrt(currentOwner.distanceSquared()) - targetDistance);
+            double weight = MaidMindConfig.REWARD_FORMATION_OWNER_WEIGHT.get();
+            double maximum = MaidMindConfig.REWARD_FORMATION_OWNER_MAX_ABS.get();
+            reward += clamp((previousGap - currentGap) * weight, -maximum, maximum);
         }
 
         double previousAllyDistance = nearestMaidDistance(previous);
         double currentAllyDistance = nearestMaidDistance(current);
         if (Double.isFinite(previousAllyDistance) && Double.isFinite(currentAllyDistance)) {
-            double previousGap = Math.max(0.0, previousAllyDistance - 4.0);
-            double currentGap = Math.max(0.0, currentAllyDistance - 4.0);
-            reward += clamp((previousGap - currentGap) * 0.025, -0.25, 0.25);
+            double targetDistance = MaidMindConfig.REWARD_FORMATION_ALLY_TARGET_DISTANCE.get();
+            double previousGap = Math.max(0.0, previousAllyDistance - targetDistance);
+            double currentGap = Math.max(0.0, currentAllyDistance - targetDistance);
+            double weight = MaidMindConfig.REWARD_FORMATION_ALLY_WEIGHT.get();
+            double maximum = MaidMindConfig.REWARD_FORMATION_ALLY_MAX_ABS.get();
+            reward += clamp((previousGap - currentGap) * weight, -maximum, maximum);
         }
         return reward;
     }
