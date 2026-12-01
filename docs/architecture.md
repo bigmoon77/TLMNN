@@ -510,3 +510,11 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - Changing either command updates the in-memory controller and marks the SavedData record dirty so Minecraft includes it in normal world saves and autosaves.
 - On server shutdown, controller references are released. A later login/server start reloads the settings from the same world save.
 - The settings are shared by all players in that world, matching the existing operator-only command permissions; they are not stored per-player.
+
+
+## Unified combat movement speed limits
+
+- The unified policy outputs waypoint coordinates and action tokens; it does not provide a free-form movement velocity.
+- `UnifiedCombatSequenceExecutor` supplies a TLM `MoveControl` speed modifier capped at `1.0`. The maid's own `Attributes.MOVEMENT_SPEED` remains the base movement attribute.
+- Touhou Little Maid's `MaidMoveControl` remains in control of movement physics. Its native swimming path applies the 3x speed behavior, which is intentionally preserved for NN-controlled combat.
+- The speed cap is scoped to the unified combat executor. It does not modify normal maid tasks or globally change maid attributes.
