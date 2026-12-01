@@ -62,7 +62,13 @@ public final class LearningTrainingManager {
         server = minecraftServer;
         stopping = false;
         phase = "待機中";
+        lastResult = "未実行";
         lastEpisodicMemoryResult = "未実行";
+        if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
+            lastResult = "統合方策は無効";
+            MaidMind.LOGGER.info("[Learning] Unified combat policy is disabled; path validation and training setup are skipped");
+            return;
+        }
 
         String workerValue = MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim();
         String checkpointValue = MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get().trim();
@@ -225,6 +231,7 @@ public final class LearningTrainingManager {
 
     public void tick(MinecraftServer minecraftServer) {
         if (minecraftServer != server || server == null
+                || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
                 || LearningModeController.getMode() != LearningMode.CONTINUOUS
                 || training.get()) {
             return;
@@ -244,7 +251,8 @@ public final class LearningTrainingManager {
     }
 
     public boolean requestBatchTraining() {
-        if (server == null || LearningModeController.getMode() != LearningMode.BATCH) {
+        if (server == null || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
+                || LearningModeController.getMode() != LearningMode.BATCH) {
             return false;
         }
         if (training.get()) {
