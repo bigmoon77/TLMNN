@@ -1,14 +1,22 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import net.minecraft.server.MinecraftServer;
 
 /**
- * Holds the server-session learning mode selected through /maidmind.
+ * Exposes the world-persistent learning mode selected through /maidmind.
  */
 public final class LearningModeController {
     private static volatile LearningMode mode = LearningMode.INFERENCE_ONLY;
+    private static volatile MaidMindWorldData worldData;
 
     private LearningModeController() {
+    }
+
+    public static void initialize(MinecraftServer server) {
+        worldData = MaidMindWorldData.get(server);
+        mode = worldData.getLearningMode();
+        MaidMind.LOGGER.info("[学習] 保存済みモードを読み込みました: {}", mode.id());
     }
 
     public static LearningMode getMode() {
@@ -21,6 +29,10 @@ public final class LearningModeController {
         }
         LearningMode previousMode = mode;
         mode = nextMode;
+        MaidMindWorldData data = worldData;
+        if (data != null) {
+            data.setLearningMode(nextMode);
+        }
         MaidMind.LOGGER.info(
                 "[学習] モードを変更しました: 変更前={} 変更後={}",
                 previousMode.id(),
@@ -28,7 +40,8 @@ public final class LearningModeController {
         );
     }
 
-    public static void reset() {
+    public static void clear() {
+        worldData = null;
         mode = LearningMode.INFERENCE_ONLY;
     }
 

@@ -500,3 +500,13 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - This offline evaluator measures imitation/prediction quality only. It does not measure live combat win rate, survival, or damage efficiency. Those require a controlled in-game benchmark.
 - See [combat policy evaluation](combat_policy_evaluation.md) for the repeatable workflow.
 
+
+
+## Persistent command settings
+
+- `/maidmind learning mode` and `/maidmind respawn mode` are independent world-level settings.
+- Both values are stored in one `MaidMindWorldData` SavedData record in the overworld data storage (`data/maidmind_settings.dat`).
+- On `ServerStartedEvent`, the controllers load the saved values before players can join. If the data file or a setting key is absent, learning defaults to `inference_only` and respawn defaults to `disabled`.
+- Changing either command updates the in-memory controller and marks the SavedData record dirty so Minecraft includes it in normal world saves and autosaves.
+- On server shutdown, controller references are released. A later login/server start reloads the settings from the same world save.
+- The settings are shared by all players in that world, matching the existing operator-only command permissions; they are not stored per-player.
