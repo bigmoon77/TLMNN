@@ -294,6 +294,20 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 Compare held-out reward prediction, retrieved reward, top-decile Precision@5, positive-reward rate, and action-histogram cosine against the random-bank baseline. Keep runtime retrieval disabled until retrieval quality is consistently better than random.
 
 
+
+### Reward-aware candidate-generation experiment
+
+The two-head query encoder now supports a mixed state/reward contrastive target for its retrieval embedding. The default `--state-similarity-weight 0.75` keeps current-state similarity dominant while allowing transformed-reward similarity to shape candidate neighborhoods. The independent reward-prediction head remains separate and does not directly update the retrieval embedding. Set the weight to `1.0` to reproduce the previous state-only objective.
+
+Keep the existing two-head checkpoint and bank as the baseline. Train this experiment into new files:
+
+```powershell
+py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/episodic_memory_query_reward_aware.pt" --memory-output "run/saves/New World/maidmind/episodic_memory_bank_query_reward_aware.npz" --state-similarity-weight 0.75 --reward-similarity-scale 0.25 --device auto
+```
+
+Evaluate it with the same chronological holdout and expanded candidate sweep used for the baseline. Compare candidate top-decile recall and precision at every pool size before comparing reranked Precision@5 and action similarity. If the 0.75 result improves candidate recall without an unacceptable loss of behavioral similarity, also train a `--state-similarity-weight 0.5` variant. These remain offline experiments and do not change Minecraft runtime behavior.
+
+
 ### Evaluate reward-based reranking
 
 The live-observation evaluator automatically prints a `reward_reranking` sweep. It considers the top 20/50/100 state-similar training memories and reranks them using historical reward percentile weights 0, 0.25, 0.5, 1, and 2. Weight 0 provides the candidate-pool state-only baseline. In addition to overall retrieved reward, positive-reward rate, top-decile Precision@K, action-histogram cosine, and retained state similarity, the sweep reports candidate-pool top-decile recall, separate high-reward/ordinary-query metrics, and deltas against the state-only baseline for each candidate size. Pass `--reranking-csv "run/saves/New World/maidmind/episodic_memory_reranking_two_head.csv"` to export every configuration and metric to a UTF-8-BOM CSV for spreadsheet analysis and graphing. MaidMind CSV results under `run/saves/*/maidmind/` are intentionally tracked by Git; commit the CSV after each experiment so retrieval changes can be compared against the exact model/data revision. For example: `git add "run/saves/New World/maidmind/episodic_memory_reranking_two_head.csv"` followed by `git commit -m "results: record episodic memory reranking evaluation"`. Increasing reward alone is insufficient if behavioral relevance collapses. This is evaluation-only and does not alter the model or runtime behavior.
