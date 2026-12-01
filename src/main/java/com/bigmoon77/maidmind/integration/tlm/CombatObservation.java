@@ -43,7 +43,7 @@ public record CombatObservation(
     }
 
     /**
-     * Captures combat inputs using the requested horizontal entity radius.
+     * Captures combat inputs using the requested three-dimensional entity radius.
      */
     public static CombatObservation capture(EntityMaid maid, int entityRadius) {
         if (entityRadius < 1 || entityRadius > MAX_ENTITY_RADIUS) {
