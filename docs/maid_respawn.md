@@ -22,8 +22,8 @@ The setting is server-session state and resets to `disabled` when the server sta
 ## Respawn flow
 
 1. On `LivingDeathEvent`, the controller checks that automatic respawn is enabled and that the maid has an owner UUID.
-2. The maid entity data is copied to NBT before TLM processes its death removal. Inventory, baubles, equipment, and backpack data are removed from this copy because TLM transfers them into its normal tombstone.
-3. TLM creates its normal tombstone. The respawn copy omits inventory, baubles, equipment, and backpack data, so the tombstone remains the sole owner of those items.
+2. The complete maid entity data is copied to NBT before TLM processes its death removal. This snapshot includes inventory, baubles, equipment, and backpack data.
+3. When TLM attempts to add the corresponding tombstone, the entity-join handler identifies it by owner and nearby death position, discards it, and cancels its addition. TLM's tombstone tracking entry is removed as part of discarding the tombstone.
 4. After a 20-tick delay, the server searches nearby loaded chunks for a position with sturdy ground, two blocks of collision-free headroom, no fluid, and no known hazardous blocks.
 5. A new `EntityMaid` is created and loaded from the saved NBT. Its health is restored to maximum, its velocity is cleared, and it is added to the original dimension.
 6. The new entity is registered by the normal entity-join event and becomes visible to the observation and inference systems.
