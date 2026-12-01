@@ -161,10 +161,6 @@ public final class CombatFeatureSchema {
                 .addMaid("inventory_item_count", observation -> observation.maid().inventory().stream()
                         .mapToInt(MaidSnapshot.InventoryEntry::count).sum(),
                         1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
-                .addMaid("arrow_count", observation -> observation.maid().arrowCount(),
-                        1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
-                .addMaid("firework_rocket_count", observation -> observation.maid().fireworkRocketCount(),
-                        1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
                 .addMaid("ranged_ammo_count", observation -> observation.maid().rangedAmmoCount(),
                         1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
                 .addMaid("holding_ranged_weapon", observation -> observation.maid().holdingRangedWeapon() ? 1.0 : 0.0,
