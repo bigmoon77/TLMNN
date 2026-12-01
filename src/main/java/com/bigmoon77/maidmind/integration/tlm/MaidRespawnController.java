@@ -5,8 +5,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -93,13 +91,17 @@ public final class MaidRespawnController {
             pending.attempts++;
             if (pending.attempts >= MAX_ATTEMPTS) {
                 MaidMind.LOGGER.warn(
-                        "[リスポーン] 安全な復活地点が見つからず中止しました: maid={} attempts={}",
+                        "[リスポーン] 安全な復活地点がまだ見つかりません。探索を継続します: maid={} attempts={}",
                         pending.maidUuid,
                         pending.attempts
                 );
-                iterator.remove();
+                pending.attempts = 0;
             }
         }
+    }
+
+    public boolean hasPendingRespawn(java.util.UUID maidUuid) {
+        return pendingRespawns.stream().anyMatch(pending -> pending.maidUuid.equals(maidUuid));
     }
 
     public void clear() {
