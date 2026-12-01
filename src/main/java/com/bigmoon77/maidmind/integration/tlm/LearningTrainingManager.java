@@ -116,11 +116,29 @@ public final class LearningTrainingManager {
             return;
         }
         Path checkpointDirectory = activeCheckpointPath.getParent();
-        if (checkpointDirectory == null || !Files.isDirectory(checkpointDirectory)) {
-            lastResult = "Checkpointの保存先ディレクトリが見つからない";
+        if (checkpointDirectory == null) {
+            lastResult = "Checkpointの保存先ディレクトリを解決できない";
             MaidMind.LOGGER.error(
-                    "[Learning] Checkpoint parent directory does not exist: checkpoint={} parent={}",
-                    activeCheckpointPath,
+                    "[Learning] Could not resolve checkpoint parent directory: {}",
+                    activeCheckpointPath
+            );
+            return;
+        }
+        try {
+            Files.createDirectories(checkpointDirectory);
+        } catch (IOException exception) {
+            lastResult = "Checkpointの保存先ディレクトリを作成できない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Could not create checkpoint parent directory: {}",
+                    checkpointDirectory,
+                    exception
+            );
+            return;
+        }
+        if (!Files.isDirectory(checkpointDirectory) || !Files.isWritable(checkpointDirectory)) {
+            lastResult = "Checkpointの保存先ディレクトリに書き込めない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Checkpoint parent directory is not writable: {}",
                     checkpointDirectory
             );
             return;
