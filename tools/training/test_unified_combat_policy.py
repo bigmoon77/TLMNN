@@ -53,6 +53,51 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertLessEqual(len(actions), 32)
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
+    def test_memory_conditioned_policy_accepts_retrieved_context(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=9,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+            memory_size=64,
+        )
+        states = torch.zeros(1, input_size)
+        entity_types = torch.zeros(1, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(1, 289, 3, dtype=torch.long)
+        equipment_items = torch.zeros(1, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(1, 4)
+        memory_context = torch.randn(1, 64)
+        action_types = torch.tensor([[END_SEQUENCE]])
+        move_x = torch.zeros(1, 1, dtype=torch.long)
+        move_z = torch.zeros(1, 1, dtype=torch.long)
+        targets = torch.full((1, 1), -1, dtype=torch.long)
+        waits = torch.zeros(1, 1, dtype=torch.long)
+
+        outputs = model(
+            states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            action_types,
+            move_x,
+            move_z,
+            targets,
+            waits,
+            memory_context,
+        )
+        outputs["action_types"].sum().backward()
+
+        self.assertTrue(torch.isfinite(outputs["action_types"]).all())
+        self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
+
     def test_shared_decoder_predicts_all_sequence_token_types(self):
         batch_size = 2
         sequence_length = 4
