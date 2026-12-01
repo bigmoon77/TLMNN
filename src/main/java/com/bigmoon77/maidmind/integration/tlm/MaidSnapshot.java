@@ -36,8 +36,10 @@ public record MaidSnapshot(
         boolean onGround,
         int arrowCount,
         int fireworkRocketCount,
-        boolean holdingBow,
-        boolean holdingCrossbow,
+        int rangedAmmoCount,
+        boolean holdingRangedWeapon,
+        double rangedWeaponRange,
+        int rangedWeaponCooldown,
         List<InventoryEntry> inventory
 ) {
     public MaidSnapshot {
@@ -64,6 +66,19 @@ public record MaidSnapshot(
             }
         }
 
+        ItemStack mainHand = maid.getMainHandItem();
+        ItemStack offHand = maid.getOffhandItem();
+        ItemStack rangedStack = mainHand.getItem() instanceof BowItem
+                || mainHand.getItem() instanceof CrossbowItem ? mainHand
+                : offHand.getItem() instanceof BowItem || offHand.getItem() instanceof CrossbowItem
+                        ? offHand : ItemStack.EMPTY;
+        boolean holdingRangedWeapon = !rangedStack.isEmpty();
+        double rangedWeaponRange = rangedStack.getItem() instanceof CrossbowItem ? 40.0
+                : rangedStack.getItem() instanceof BowItem ? 32.0 : 0.0;
+        int rangedAmmoCount = arrowCount + fireworkRocketCount;
+        int rangedWeaponCooldown = UnifiedCombatSequenceExecutor.INSTANCE
+                .getRemainingRangedCooldown(maid.getUUID());
+
         return new MaidSnapshot(
                 maid.getUUID(),
                 maid.getX(),
@@ -80,10 +95,10 @@ public record MaidSnapshot(
                 maid.onGround(),
                 arrowCount,
                 fireworkRocketCount,
-                maid.getMainHandItem().getItem() instanceof BowItem
-                        || maid.getOffhandItem().getItem() instanceof BowItem,
-                maid.getMainHandItem().getItem() instanceof CrossbowItem
-                        || maid.getOffhandItem().getItem() instanceof CrossbowItem,
+                rangedAmmoCount,
+                holdingRangedWeapon,
+                rangedWeaponRange,
+                rangedWeaponCooldown,
                 inventory
         );
     }
