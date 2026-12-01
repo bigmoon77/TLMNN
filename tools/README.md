@@ -5,8 +5,8 @@
 Python 3.10+ and NumPy are required.
 
 ```powershell
-python -m pip install -r tools/requirements.txt
-python tools/dataset/prepare_dataset.py --input "run/saves/New World/maidmind/combat_experience.jsonl"
+py -m pip install -r tools/requirements.txt
+py tools/dataset/prepare_dataset.py --input "run/saves/New World/maidmind/combat_experience.jsonl"
 ```
 
 The output is written beside the input as `combat_dataset.npz`. Override it with `--output`.
@@ -45,7 +45,7 @@ This tool only prepares and validates samples. It does not train or modify a mod
 The unified-policy dataset is stored separately from the legacy single-action replay:
 
 ```powershell
-python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
+py tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
 ```
 
 The converter validates each complete ordered sequence, including its explicit final END_SEQUENCE token (up to 31 action tokens plus the stop token), and exports:
@@ -73,33 +73,33 @@ Movement and attack tokens remain in one ordered target sequence. The converter 
 Run validation tests with:
 
 ```powershell
-python -m unittest discover -s tools/dataset -p "test_*.py"
+py -m unittest discover -s tools/dataset -p "test_*.py"
 ```
 
-The sequence format defines the training-data contract. The Python unified model and behavior-cloning trainer are implemented; Java runtime inference and exact waypoint execution remain subsequent integration steps.
+The sequence format defines the training-data contract. The Python unified model and trainer are integrated with Java runtime inference. `UnifiedCombatInferenceRuntime` submits immutable observations asynchronously, and `UnifiedCombatSequenceExecutor` validates and executes the returned ordered waypoints, attacks, waits, and sequence termination on the logical server thread. See `docs/architecture.md` for the runtime lifecycle and safety rules.
 
 ## Train the unified sequence network
 
 Install the optional training dependencies:
 
 ```powershell
-python -m pip install -r tools/training/requirements.txt
+py -m pip install -r tools/training/requirements.txt
 ```
 
 Train one shared encoder/Transformer decoder:
 
 ```powershell
-python tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/unified_combat_policy.pt"
+py tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/unified_combat_policy.pt"
 ```
 
 The model encodes maid state, 32 entity slots, the 17×17 terrain grid and categorical block layers, enemy types, and inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, terrain-cell, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
 
-Training currently uses sequence-level behavior cloning. The reward and terminal arrays remain in the dataset for the later reinforcement-learning stage. The checkpoint includes model dimensions, feature fingerprint, and both categorical vocabularies. Java runtime inference and exact waypoint execution are not connected yet.
+Training initially uses sequence-level behavior cloning. The reward and terminal arrays are retained for reward-driven reinforcement learning. The checkpoint includes model dimensions, feature fingerprint, and categorical vocabularies. The same checkpoint format is consumed by the Java-managed inference worker.
 
 Run the optional model shape/gradient test after installing the training dependencies:
 
 ```powershell
-python -m unittest discover -s tools/training -p "test_*.py"
+py -m unittest discover -s tools/training -p "test_*.py"
 ```
 
 ## Collect sequence demonstrations in Minecraft
@@ -116,7 +116,7 @@ The collector observes the normal TLM melee task's current navigation path and a
 After collecting enough samples, convert the file:
 
 ```powershell
-python tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
+py tools/dataset/prepare_sequence_dataset.py --input "run/saves/New World/maidmind/combat_action_sequences.jsonl"
 ```
 
 This is an optional teacher-data source. The eventual runtime policy remains one unified neural network for both route generation and attacks.
@@ -126,17 +126,17 @@ This is an optional teacher-data source. The eventual runtime policy remains one
 The persistent JSON-lines worker loads one trained checkpoint and keeps it in memory. It accepts one encoded observation per line on standard input and emits one response per line on standard output:
 
 ```powershell
-python tools/training/inference_worker.py --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --device auto
+py tools/training/inference_worker.py --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --device auto
 ```
 
 The first output line is a readiness object. Each subsequent request uses the same encoded observation fields written by Java storage: schema versions and fingerprint, numeric `values`, `entityTypeIds`, the three 289-entry terrain block arrays, and inventory slot/item/count arrays. Responses contain the complete ordered `actions` list with an explicit final `END_SEQUENCE` token. The worker rejects incompatible numeric schemas, categorical schemas, fingerprints, malformed arrays, and inventory slots outside the checkpoint's trained slot shape.
 
-Unknown categorical identifiers map to the padding/unknown vocabulary index 0. The worker does not access Minecraft or choose replacement actions; it only runs the checkpoint and returns the model's sequence. Java runtime process management and in-world sequence execution are still separate integration steps.
+Unknown categorical identifiers map to the padding/unknown vocabulary index 0. The worker does not access Minecraft or choose replacement actions; it only runs the checkpoint and returns the model's sequence. Java owns process management, validates the response, and executes the exact ordered sequence on the server thread.
 
 Run worker protocol tests with:
 
 ```powershell
-python -m unittest discover -s tools/training -p "test_*.py"
+py -m unittest discover -s tools/training -p "test_*.py"
 ```
 
 
