@@ -34,6 +34,7 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile MinecraftServer server;
     private volatile boolean workerReady;
     private volatile UnifiedPolicyProcess.WorkerStatus workerStatus;
+    private volatile Path resolvedWorkerScriptPath;
     private volatile Path episodicQueryCheckpointPath;
     private volatile Path episodicMemoryPath;
     private int tickCounter;
@@ -118,6 +119,7 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         workerPath = workerPath.normalize();
+        resolvedWorkerScriptPath = workerPath;
         checkpointPath = checkpointPath.normalize();
         episodicQueryCheckpointPath = episodicQueryPath == null ? null : episodicQueryPath.normalize();
         episodicMemoryPath = episodicBankPath == null ? null : episodicBankPath.normalize();
@@ -376,9 +378,14 @@ public final class UnifiedCombatInferenceRuntime {
 
         UnifiedPolicyProcess candidate;
         try {
+            if (resolvedWorkerScriptPath == null || !Files.isRegularFile(resolvedWorkerScriptPath)) {
+                throw new IllegalStateException(
+                        "Resolved inference worker script is unavailable: " + resolvedWorkerScriptPath
+                );
+            }
             candidate = new UnifiedPolicyProcess(
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
-                    Path.of(MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()),
+                    resolvedWorkerScriptPath,
                     candidatePath,
                     MaidMindConfig.UNIFIED_POLICY_DEVICE.get().trim().toLowerCase(),
                     episodicQueryCheckpointPath,
@@ -470,6 +477,7 @@ public final class UnifiedCombatInferenceRuntime {
         server = null;
         workerReady = false;
         workerStatus = null;
+        resolvedWorkerScriptPath = null;
         episodicQueryCheckpointPath = null;
         episodicMemoryPath = null;
         tickCounter = 0;
