@@ -464,3 +464,27 @@ The CSV remains an offline diagnostic. Action-histogram cosine is measured again
 - The evaluator uses the latest-per-maid chronological holdout and exports candidate-pool recall/precision plus reward-reranking sweeps for candidate sizes 100, 250, 500, and 1,000, with reward weights 0.0, 0.5, 1.0, 1.5, and 2.0. Logs include the complete evaluator output.
 - `learning_episodic_memory_epochs` controls the encoder training duration (40 epochs by default). Increase it only after measuring training time and validation quality.
 - The manager reports the latest episodic-memory training/evaluation result through `/maidmind learning status`. A candidate is retained for inspection even when its metrics are weak; it is not connected to live retrieval until a later evaluation explicitly justifies activation.
+
+
+## Unified policy runtime and training path configuration
+
+The unified policy runtime and background trainer share two required server-config paths:
+
+- `unified_policy_worker_script`: absolute path to the repository's `tools/training/inference_worker.py`.
+- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. The file may not exist before initial behavior-cloning training, but its parent directory must already exist.
+
+Relative paths are rejected. The worker script must be an existing regular file. The checkpoint path must identify a file, not a directory. Configure both values in `maidmind-server.toml`; an empty value disables policy-worker startup and prevents background policy training from resolving its scripts.
+
+The trainer derives its companion scripts from the worker location:
+
+- `../dataset/prepare_sequence_dataset.py`
+- `reinforcement_trainer.py`
+- `unified_combat_policy.py`
+- `train_observation_query_encoder.py`
+- `evaluate_observation_query_encoder.py`
+
+The first three are required for policy training. The two episodic-memory scripts are optional; if either is missing, episodic-memory training is skipped while policy training can continue.
+
+At server startup, both the inference runtime and learning manager validate their configured paths. Errors identify the missing or invalid setting and the resolved file paths. The manager validates required scripts before accepting a training run, so an empty worker path cannot silently resolve to the Minecraft working directory or generate misleading paths such as a repository-level `dataset/` directory.
+
+For a development checkout, point `unified_policy_worker_script` at the absolute path ending in `TLMNN/tools/training/inference_worker.py`. Point `unified_policy_checkpoint` at a file under the active world's `maidmind/` data directory, for example `run/saves/<world>/maidmind/unified_combat_policy.pt` resolved to an absolute path on the server machine. Preserve the existing experience JSONL, schema, and checkpoint files when changing these settings.
