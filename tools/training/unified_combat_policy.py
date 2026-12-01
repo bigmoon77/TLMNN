@@ -954,14 +954,18 @@ def train(args: argparse.Namespace) -> None:
         weight_decay=args.weight_decay,
     )
     best_validation_loss = math.inf
+    best_epoch = 0
+    epochs_without_improvement = 0
+    epochs_completed = 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
     training_started = time.perf_counter()
     print(
         f"training_started samples={len(dataset)} "
         f"training_samples={len(training_indices)} "
         f"validation_samples={len(validation_indices)} "
-        f"epochs={args.epochs} batch_size={args.batch_size} "
-        f"batches_per_epoch={len(training_loader)} device={device}",
+        f"epochs={args.epochs} early_stopping_patience={args.early_stopping_patience} "
+        f"batch_size={args.batch_size} batches_per_epoch={len(training_loader)} "
+        f"device={device}",
         flush=True,
     )
 
@@ -984,6 +988,7 @@ def train(args: argparse.Namespace) -> None:
             if validation_loader is not None
             else training_loss
         )
+        epochs_completed = epoch
         epoch_elapsed = time.perf_counter() - epoch_started
         total_elapsed = time.perf_counter() - training_started
         average_epoch_seconds = total_elapsed / epoch
@@ -1000,6 +1005,8 @@ def train(args: argparse.Namespace) -> None:
 
         if validation_loss < best_validation_loss:
             best_validation_loss = validation_loss
+            best_epoch = epoch
+            epochs_without_improvement = 0
             torch.save(
                 {
                     "model_state_dict": model.state_dict(),
@@ -1028,6 +1035,7 @@ def train(args: argparse.Namespace) -> None:
                         "END_SEQUENCE",
                     ],
                     "best_validation_loss": best_validation_loss,
+                    "best_epoch": best_epoch,
                     "action_class_counts": training_action_counts.tolist(),
                     "action_class_weights": action_class_weights.detach().cpu().tolist(),
                     "validation_split_mode": split_mode,
@@ -1036,8 +1044,28 @@ def train(args: argparse.Namespace) -> None:
                 },
                 args.output,
             )
+        else:
+            epochs_without_improvement += 1
 
-    print(f"saved={args.output} best_validation_loss={best_validation_loss:.6f}")
+        if (
+            validation_loader is not None
+            and epochs_without_improvement >= args.early_stopping_patience
+        ):
+            print(
+                f"early_stopping epoch={epoch} best_epoch={best_epoch} "
+                f"patience={args.early_stopping_patience} "
+                f"best_validation_loss={best_validation_loss:.6f}",
+                flush=True,
+            )
+            break
+
+    total_elapsed = time.perf_counter() - training_started
+    print(
+        f"saved={args.output} best_epoch={best_epoch} "
+        f"best_validation_loss={best_validation_loss:.6f} "
+        f"epochs_completed={epochs_completed} elapsed_seconds={total_elapsed:.1f}",
+        flush=True,
+    )
 
 
 def _load_feature_names(dataset_path: Path) -> list[str]:
@@ -1050,6 +1078,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dataset", type=Path, required=True, help="combat_sequence_dataset.npz")
     parser.add_argument("--output", type=Path, default=Path("unified_combat_policy.pt"))
     parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument(
+        "--early-stopping-patience",
+        type=int,
+        default=5,
+        help="Stop when validation loss does not improve for this many consecutive epochs",
+    )
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=0.0003)
     parser.add_argument("--weight-decay", type=float, default=0.0001)
@@ -1085,6 +1119,8 @@ def main() -> None:
     args = build_argument_parser().parse_args()
     if args.epochs < 1 or args.batch_size < 1:
         raise ValueError("epochs and batch-size must be positive")
+    if args.early_stopping_patience < 1:
+        raise ValueError("early-stopping-patience must be positive")
     if not 0.0 <= args.validation_ratio < 1.0:
         raise ValueError("validation-ratio must be in [0, 1)")
     if args.episode_gap_ticks < 1:
