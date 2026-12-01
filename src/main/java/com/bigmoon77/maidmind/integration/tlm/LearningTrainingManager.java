@@ -24,7 +24,7 @@ public final class LearningTrainingManager {
     private static final int CHECK_INTERVAL_TICKS = 20;
 
     private final ExecutorService trainingExecutor = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "MaidMind-ReinforcementTraining");
+        Thread thread = new Thread(runnable, "MaidMind-BackgroundTraining");
         thread.setDaemon(true);
         return thread;
     });
@@ -59,6 +59,7 @@ public final class LearningTrainingManager {
         server = minecraftServer;
         stopping = false;
         phase = "待機中";
+        lastEpisodicMemoryResult = "未実行";
         Path workerScript = Path.of(
                 MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()
         ).toAbsolutePath().normalize();
@@ -186,6 +187,9 @@ public final class LearningTrainingManager {
             );
 
             runEpisodicMemoryTraining(sampleCount);
+            if (server == null || stopping) {
+                throw new IOException("Minecraft server stopped during episodic-memory training");
+            }
 
             phase = "REINFORCE学習";
             Files.deleteIfExists(candidatePath);
