@@ -2,12 +2,15 @@
 
 import tempfile
 import unittest
+
+import numpy as np
 from pathlib import Path
 
 import torch
 
 from inference_worker import InferenceError, UnifiedPolicyInference
 from unified_combat_policy import UnifiedCombatPolicy
+from episodic_memory import ObservationQueryTwoHeadEncoder
 
 
 class UnifiedPolicyInferenceTests(unittest.TestCase):
@@ -66,6 +69,75 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertGreaterEqual(response["inferenceTimeMs"], 0.0)
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
+
+    def test_memory_conditioned_worker_uses_prior_retrieved_context(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model_config = {
+            "input_size": input_size,
+            "maid_feature_count": 9,
+            "entity_vocabulary_size": 2,
+            "terrain_block_vocabulary_size": 2,
+            "equipment_vocabulary_size": 2,
+            "inventory_slot_count": 4,
+            "model_width": 32,
+            "attention_heads": 4,
+            "encoder_layers": 1,
+            "decoder_layers": 1,
+            "memory_size": 64,
+        }
+        policy = UnifiedCombatPolicy(**model_config)
+        memory_policy_path = Path(self.temporary_directory.name) / "memory-policy.pt"
+        torch.save({
+            "model_state_dict": policy.state_dict(),
+            "model_config": model_config,
+            "schema_version": 2,
+            "categorical_schema_version": 2,
+            "schema_fingerprint": "test-schema",
+            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+        }, memory_policy_path)
+
+        query_encoder = ObservationQueryTwoHeadEncoder(input_size, latent_size=64)
+        state = torch.zeros(1, input_size)
+        with torch.inference_mode():
+            query_vector = query_encoder(state).cpu().numpy()[0]
+        query_checkpoint_path = Path(self.temporary_directory.name) / "query.pt"
+        torch.save({
+            "format_version": 4,
+            "schema_fingerprint": "test-schema",
+            "observation_size": input_size,
+            "latent_size": 64,
+            "training_indices": [0],
+            "normalization_mean": [0.0] * input_size,
+            "normalization_std": [1.0] * input_size,
+            "model_state_dict": query_encoder.state_dict(),
+        }, query_checkpoint_path)
+        memory_path = Path(self.temporary_directory.name) / "memory.npz"
+        np.savez_compressed(
+            memory_path,
+            schema_fingerprint=np.asarray("test-schema"),
+            vectors=query_vector[None, :],
+            maid_uuids=np.asarray(["maid-history"]),
+            game_times=np.asarray([1], dtype=np.int64),
+            rewards=np.asarray([2.0], dtype=np.float32),
+            sample_indices=np.asarray([0], dtype=np.int64),
+        )
+
+        inference = UnifiedPolicyInference(
+            memory_policy_path,
+            "cpu",
+            query_checkpoint_path,
+            memory_path,
+        )
+        observation = self.make_observation()
+        observation["gameTime"] = 10
+        response = inference.predict(observation)
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(len(response["memories"]), 1)
+        self.assertEqual(response["memories"][0]["gameTime"], 1)
+        self.assertEqual(response["memories"][0]["maidUuid"], "maid-history")
 
     def test_rejects_schema_fingerprint_mismatch(self):
         observation = self.make_observation()
