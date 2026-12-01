@@ -3,9 +3,11 @@ package com.bigmoon77.maidmind.command;
 import com.bigmoon77.maidmind.integration.tlm.MaidRespawnMode;
 import com.bigmoon77.maidmind.integration.tlm.MaidRespawnModeController;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import com.mojang.brigadier.context.CommandContext;
 import net.minecraftforge.event.RegisterCommandsEvent;
 
 import java.util.Arrays;
@@ -43,7 +45,7 @@ public final class MaidRespawnCommand {
         );
     }
 
-    private static int showStatus(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> context) {
+    private static int showStatus(CommandContext<CommandSourceStack> context) {
         MaidRespawnMode mode = MaidRespawnModeController.getMode();
         context.getSource().sendSuccess(
                 () -> Component.literal("現在のメイド復活モード: " + mode.getDisplayName() + " (" + mode.id() + ")。"
@@ -53,7 +55,7 @@ public final class MaidRespawnCommand {
         return 1;
     }
 
-    private static int setMode(net.minecraft.commands.CommandSourceStack source, String modeId) {
+    private static int setMode(CommandSourceStack source, String modeId) {
         MaidRespawnMode mode;
         try {
             mode = MaidRespawnMode.fromId(modeId);
