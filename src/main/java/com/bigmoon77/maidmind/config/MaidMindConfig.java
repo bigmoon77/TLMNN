@@ -54,7 +54,7 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
             BUILDER.comment(
                             "Absolute path to the unified combat policy checkpoint file.",
-                            "The file may be absent before the first training run, but its parent directory must already exist.",
+                            "The file may be absent before the first training run; its parent directory is created during server startup if needed.",
                             "Relative paths and directory paths are rejected."
                     )
                     .define("unified_policy_checkpoint", "");
