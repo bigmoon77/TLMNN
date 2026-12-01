@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.concurrent.ExecutorService;
@@ -43,6 +44,7 @@ public final class LearningTrainingManager {
     private Path episodicMemoryCheckpointPath;
     private Path episodicMemoryBankPath;
     private Path episodicMemoryEvaluationCsvPath;
+    private Path workerScriptPath;
     private Path activeCheckpointPath;
     private long lastTrainingSampleCount;
     private long lastAttemptedSampleCount;
@@ -61,21 +63,87 @@ public final class LearningTrainingManager {
         stopping = false;
         phase = "待機中";
         lastEpisodicMemoryResult = "未実行";
-        Path workerScript = Path.of(
-                MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim()
-        ).toAbsolutePath().normalize();
-        Path checkpoint = Path.of(
-                MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get().trim()
-        ).toAbsolutePath().normalize();
 
-        Path trainingDirectory = workerScript.getParent();
+        String workerValue = MaidMindConfig.UNIFIED_POLICY_WORKER_SCRIPT.get().trim();
+        String checkpointValue = MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get().trim();
+        if (workerValue.isEmpty() || checkpointValue.isEmpty()) {
+            lastResult = "推論WorkerとCheckpointの絶対パスを設定してください";
+            MaidMind.LOGGER.error(
+                    "[Learning] Required paths are not configured: unified_policy_worker_script='{}' unified_policy_checkpoint='{}'. Set both to absolute file paths in maidmind-server.toml.",
+                    workerValue,
+                    checkpointValue
+            );
+            return;
+        }
+
+        Path workerScript;
+        Path checkpoint;
+        try {
+            workerScript = Path.of(workerValue);
+            checkpoint = Path.of(checkpointValue);
+        } catch (InvalidPathException exception) {
+            lastResult = "推論WorkerまたはCheckpointのパス形式が不正";
+            MaidMind.LOGGER.error("[Learning] Invalid worker/checkpoint path in server config", exception);
+            return;
+        }
+
+        if (!workerScript.isAbsolute() || !checkpoint.isAbsolute()) {
+            lastResult = "推論WorkerとCheckpointには絶対パスが必要";
+            MaidMind.LOGGER.error(
+                    "[Learning] Worker and checkpoint paths must be absolute: worker={} checkpoint={}",
+                    workerScript,
+                    checkpoint
+            );
+            return;
+        }
+
+        workerScriptPath = workerScript.normalize();
+        activeCheckpointPath = checkpoint.normalize();
+        if (!Files.isRegularFile(workerScriptPath)) {
+            lastResult = "推論Workerスクリプトが見つからない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Inference worker script does not exist or is not a file: {}",
+                    workerScriptPath
+            );
+            return;
+        }
+        if (Files.isDirectory(activeCheckpointPath)) {
+            lastResult = "Checkpointの指定先がディレクトリ";
+            MaidMind.LOGGER.error(
+                    "[Learning] Checkpoint path points to a directory, not a file: {}",
+                    activeCheckpointPath
+            );
+            return;
+        }
+        Path checkpointDirectory = activeCheckpointPath.getParent();
+        if (checkpointDirectory == null || !Files.isDirectory(checkpointDirectory)) {
+            lastResult = "Checkpointの保存先ディレクトリが見つからない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Checkpoint parent directory does not exist: checkpoint={} parent={}",
+                    activeCheckpointPath,
+                    checkpointDirectory
+            );
+            return;
+        }
+
+        Path trainingDirectory = workerScriptPath.getParent();
         Path toolsDirectory = trainingDirectory == null ? null : trainingDirectory.getParent();
         if (toolsDirectory == null) {
-            MaidMind.LOGGER.error("[Learning] Cannot resolve tools directory from worker script: {}", workerScript);
+            lastResult = "Worker Scriptからtoolsディレクトリを解決できない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Cannot resolve tools directory from worker script: {}",
+                    workerScriptPath
+            );
             return;
         }
 
         experiencePath = CombatSequenceExperienceStorage.getStoragePath();
+        if (experiencePath == null) {
+            lastResult = "経験データの保存先が初期化されていない";
+            MaidMind.LOGGER.error("[Learning] Combat sequence storage has not been initialized");
+            return;
+        }
+
         trainingSnapshotPath = experiencePath.resolveSibling("combat_action_sequences.training.jsonl");
         schemaPath = experiencePath.resolveSibling("combat_feature_schema.json");
         datasetPath = experiencePath.resolveSibling("combat_sequence_dataset.npz");
@@ -87,20 +155,54 @@ public final class LearningTrainingManager {
         episodicMemoryCheckpointPath = experiencePath.resolveSibling("episodic_memory_query_online.pt");
         episodicMemoryBankPath = experiencePath.resolveSibling("episodic_memory_bank_query_online.npz");
         episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling("episodic_memory_online_reranking.csv");
-        activeCheckpointPath = checkpoint;
         lastTrainingSampleCount = 0L;
         lastAttemptedSampleCount = 0L;
         tickCounter = 0;
 
-        MaidMind.LOGGER.info(
-                "[Learning] Training manager initialized: experiences={} converter={} trainer={} checkpoint={}",
-                experiencePath, converterScript, trainerScript, activeCheckpointPath
+        java.util.List<Path> requiredScripts = java.util.List.of(
+                converterScript,
+                trainerScript,
+                policyTrainerScript
         );
+        java.util.List<Path> missingScripts = requiredScripts.stream()
+                .filter(path -> !Files.isRegularFile(path))
+                .toList();
+        if (!missingScripts.isEmpty()) {
+            lastResult = "学習スクリプトが見つからない";
+            MaidMind.LOGGER.error(
+                    "[Learning] Required training scripts are missing. Check the configured worker path and repository layout: worker={} missing={}",
+                    workerScriptPath,
+                    missingScripts
+            );
+            return;
+        }
+
         MaidMind.LOGGER.info(
-                "[Learning][EpisodicMemory] Background trainer configured: trainer={} evaluator={} checkpoint={} bank={} evaluation={}",
-                episodicMemoryTrainerScript, episodicMemoryEvaluatorScript,
-                episodicMemoryCheckpointPath, episodicMemoryBankPath, episodicMemoryEvaluationCsvPath
+                "[Learning] Training manager initialized: experiences={} worker={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={}",
+                experiencePath,
+                workerScriptPath,
+                converterScript,
+                trainerScript,
+                policyTrainerScript,
+                activeCheckpointPath
         );
+        if (!Files.isRegularFile(episodicMemoryTrainerScript)
+                || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
+            MaidMind.LOGGER.warn(
+                    "[Learning][EpisodicMemory] Optional episodic-memory scripts are unavailable: trainer={} evaluator={}",
+                    episodicMemoryTrainerScript,
+                    episodicMemoryEvaluatorScript
+            );
+        } else {
+            MaidMind.LOGGER.info(
+                    "[Learning][EpisodicMemory] Background trainer configured: trainer={} evaluator={} checkpoint={} bank={} evaluation={}",
+                    episodicMemoryTrainerScript,
+                    episodicMemoryEvaluatorScript,
+                    episodicMemoryCheckpointPath,
+                    episodicMemoryBankPath,
+                    episodicMemoryEvaluationCsvPath
+            );
+        }
     }
 
     public void tick(MinecraftServer minecraftServer) {
@@ -450,15 +552,22 @@ public final class LearningTrainingManager {
         boolean commonPathsAvailable = MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
                 && experiencePath != null && Files.isRegularFile(experiencePath)
                 && schemaPath != null && Files.isRegularFile(schemaPath)
+                && workerScriptPath != null && workerScriptPath.isAbsolute()
+                && Files.isRegularFile(workerScriptPath)
                 && converterScript != null && Files.isRegularFile(converterScript)
                 && trainerScript != null && Files.isRegularFile(trainerScript)
                 && policyTrainerScript != null && Files.isRegularFile(policyTrainerScript)
-                && activeCheckpointPath != null;
+                && activeCheckpointPath != null && activeCheckpointPath.isAbsolute()
+                && !Files.isDirectory(activeCheckpointPath)
+                && activeCheckpointPath.getParent() != null
+                && Files.isDirectory(activeCheckpointPath.getParent());
         if (!commonPathsAvailable) {
             MaidMind.LOGGER.error(
-                    "[Learning] Training paths are unavailable: experiences={} schema={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={}",
-                    experiencePath, schemaPath, converterScript, trainerScript,
-                    policyTrainerScript, activeCheckpointPath
+                    "[Learning] Training paths are unavailable: experiences={} schema={} worker={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={} checkpointParentExists={}",
+                    experiencePath, schemaPath, workerScriptPath, converterScript, trainerScript,
+                    policyTrainerScript, activeCheckpointPath,
+                    activeCheckpointPath != null && activeCheckpointPath.getParent() != null
+                            && Files.isDirectory(activeCheckpointPath.getParent())
             );
             lastResult = "学習ファイルが見つからない";
             return false;
