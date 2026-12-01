@@ -19,3 +19,10 @@
 - Run `py -m unittest discover -s tools/dataset -p "test_*.py"` for dataset changes.
 - Run `py -m unittest discover -s tools/training -p "test_*.py"` for training/inference changes.
 - Keep GitHub Actions CI aligned with these commands.
+
+## Combat policy evaluation
+- Keep offline teacher-forced action-prediction metrics clearly distinguished from closed-loop Minecraft combat performance.
+- Evaluation datasets must be independently collected and schema-compatible; never describe training-set metrics as held-out performance.
+- Preserve checkpoint and episodic-memory pairing when evaluating memory-conditioned policies.
+- Run `py -m unittest discover -s tools/training -p "test_*.py"` after evaluator changes.
+
