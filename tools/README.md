@@ -297,3 +297,18 @@ Compare held-out reward prediction, retrieved reward, top-decile Precision@5, po
 ### Evaluate reward-based reranking
 
 The live-observation evaluator automatically prints a `reward_reranking` sweep. It considers the top 20/50/100 state-similar training memories and reranks them using historical reward percentile weights 0, 0.25, 0.5, 1, and 2. Weight 0 provides the candidate-pool state-only baseline. In addition to overall retrieved reward, positive-reward rate, top-decile Precision@K, action-histogram cosine, and retained state similarity, the sweep reports candidate-pool top-decile recall, separate high-reward/ordinary-query metrics, and deltas against the state-only baseline for each candidate size. Pass `--reranking-csv "run/saves/New World/maidmind/episodic_memory_reranking_two_head.csv"` to export every configuration and metric to a UTF-8-BOM CSV for spreadsheet analysis and graphing. MaidMind CSV results under `run/saves/*/maidmind/` are intentionally tracked by Git; commit the CSV after each experiment so retrieval changes can be compared against the exact model/data revision. For example: `git add "run/saves/New World/maidmind/episodic_memory_reranking_two_head.csv"` followed by `git commit -m "results: record episodic memory reranking evaluation"`. Increasing reward alone is insufficient if behavioral relevance collapses. This is evaluation-only and does not alter the model or runtime behavior.
+
+
+#### Expanded two-stage retrieval sweep
+
+The reranking sweep now defaults to wider state-similarity candidate pools (100, 250, 500, and 1,000) and a finer historical-reward weight grid (0.0, 0.5, 0.75, 1.0, 1.25, 1.5, and 2.0). Override either grid with `--reranking-candidate-sizes` or `--reranking-reward-weights`.
+
+Candidate generation is evaluated separately from final top-K reranking. The CSV reports candidate-pool top-decile recall, candidate-pool top-decile precision, the random-bank precision expectation, and precision lift. This distinguishes a weak state-similarity candidate generator from a reranker that simply reorders the candidates it receives.
+
+Example:
+
+```powershell
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto --reranking-csv "run/saves/New World/maidmind/episodic_memory_reranking_two_head_expanded.csv"
+```
+
+The expanded sweep remains an offline evaluation. Action-histogram similarity is an evaluation metric only; it is not available as a live query-time reranking input.
