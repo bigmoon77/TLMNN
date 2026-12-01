@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  forge-build:
+    name: Forge build (Java 17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build
+        run: ./gradlew --no-daemon build
+
+  python-tests:
+    name: Python dataset and training tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tools/training/requirements.txt
+
+      - name: Install training dependencies
+        run: python -m pip install -r tools/training/requirements.txt
+
+      - name: Test dataset conversion
+        run: python -m unittest discover -s tools/dataset -p "test_*.py"
+
+      - name: Test training and inference
+        run: python -m unittest discover -s tools/training -p "test_*.py"
