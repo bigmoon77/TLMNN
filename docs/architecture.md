@@ -416,3 +416,10 @@ The evaluator and inference worker select the model architecture from the checkp
 ### Reward-based reranking diagnostics for live episodic retrieval
 
 The live-observation evaluator additionally tests a two-stage retrieval experiment. It first forms candidate pools from state-encoder cosine similarity (20, 50, and 100 candidates), then reranks within each pool using historical reward percentile. The combined score is per-query standardized state similarity plus a configurable reward-percentile weight. This is an offline diagnostic only: it reports overall retrieved reward, positive-reward rate, top-decile Precision@K, action-histogram cosine, retained state similarity, candidate-pool top-decile recall, and separate metrics for high-reward versus ordinary validation queries. Every metric also has a delta against the zero-reward-weight state-only baseline for the same candidate size. The optional `--reranking-csv` argument exports the complete sweep as a UTF-8-BOM CSV for later analysis and graphing. A zero reward weight is the state-only candidate-pool baseline. The sweep does not change the trained encoder, exported bank, or Minecraft runtime.
+
+
+#### Expanded episodic retrieval candidate diagnostics
+
+The reward-reranking experiment now separates candidate-generation quality from final ranking quality. The default candidate pools are 100, 250, 500, and 1,000 nearest states, followed by a finer historical-reward weight sweep from 0.0 through 2.0. Evaluation records both candidate-pool top-decile recall and precision, compares candidate precision with the memory-bank random expectation, and reports precision lift. This reveals whether high-reward experiences are absent from the state-similarity candidate pool before reranking begins.
+
+The CSV remains an offline diagnostic. Action-histogram cosine is measured against held-out actions for evaluation and must not be used as a live reranking feature because the action histogram of a live query is not known before the action is selected. No runtime policy or memory retrieval behavior is changed by this sweep.
