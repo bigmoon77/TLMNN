@@ -48,7 +48,7 @@
 
 - Learning mode and maid respawn mode are independent world-level settings.
 - `MaidMindWorldData` stores both mode IDs in Minecraft overworld SavedData, persisted as `data/maidmind_settings.dat` inside the world save.
-- The server loads the saved values during `ServerStartedEvent`, before player login. Missing or invalid values fall back to `inference_only` and `disabled` respectively.
+- The server loads the saved values during `ServerStartedEvent`, before player login. A missing learning-mode value defaults to `continuous` for first-run bootstrap; an invalid saved value falls back to `inference_only`. Respawn defaults to `disabled`.
 - Command changes update the controller and mark SavedData dirty for normal world autosave/save.
 - The settings are shared across players in the world, consistent with the operator-only commands. They survive player logout, server restart, and world reload.
 
