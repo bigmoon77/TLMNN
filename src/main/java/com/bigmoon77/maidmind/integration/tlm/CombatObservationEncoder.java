@@ -101,7 +101,8 @@ public final class CombatObservationEncoder {
                 terrainHeadBlockIds,
                 inventorySlots,
                 inventoryItemIds,
-                inventoryCounts
+                inventoryCounts,
+                observation.gameTime()
         );
     }
 
@@ -117,7 +118,8 @@ public final class CombatObservationEncoder {
             List<String> terrainHeadBlockIds,
             List<Integer> inventorySlots,
             List<String> inventoryItemIds,
-            List<Integer> inventoryCounts
+            List<Integer> inventoryCounts,
+            long gameTime
     ) {
         public EncodedCombatObservation {
             featureNames = List.copyOf(featureNames);
