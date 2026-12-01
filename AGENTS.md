@@ -14,6 +14,9 @@
 - Prefer explicit types and descriptive names. Keep methods focused and document non-obvious lifecycle or synchronization behavior.
 - Add or update automated tests when changing data validation, path resolution, or Python process behavior.
 
+
+- Persist world-level gameplay command settings through Minecraft SavedData; load them before player login and document their default/fallback behavior.
+
 ## Validation
 - Run `./gradlew build` for Java/Forge changes.
 - Run `py -m unittest discover -s tools/dataset -p "test_*.py"` for dataset changes.
