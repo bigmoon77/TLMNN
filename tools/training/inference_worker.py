@@ -24,9 +24,7 @@ from unified_combat_policy import (
     MAX_ENTITY_TARGETS,
     UnifiedCombatPolicy,
 )
-from episodic_memory import (
-    EpisodicMemoryIndex, ObservationQueryEncoder, ObservationQueryTwoHeadEncoder,
-)
+from memory_conditioning import EpisodicMemoryRuntime
 
 
 class InferenceError(ValueError):
@@ -65,10 +63,7 @@ class UnifiedPolicyInference:
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.model.to(self.device)
         self.model.eval()
-        self.episodic_query_encoder: ObservationQueryEncoder | ObservationQueryTwoHeadEncoder | None = None
-        self.episodic_query_mean: np.ndarray | None = None
-        self.episodic_query_std: np.ndarray | None = None
-        self.episodic_memory: EpisodicMemoryIndex | None = None
+        self.episodic_memory_runtime: EpisodicMemoryRuntime | None = None
         if (episodic_query_checkpoint_path is None) != (episodic_memory_path is None):
             raise InferenceError(
                 "episodic query checkpoint and memory bank must be configured together"
@@ -78,72 +73,33 @@ class UnifiedPolicyInference:
                 episodic_query_checkpoint_path,
                 episodic_memory_path,
             )
+        if int(self.model_config.get("memory_size", 0)) > 0
+                and self.episodic_memory_runtime is None:
+            raise InferenceError(
+                "memory-conditioned policy requires episodic query checkpoint and memory bank"
+            )
 
     def _load_episodic_memory(
         self,
         query_checkpoint_path: Path,
         memory_path: Path,
     ) -> None:
-        query_checkpoint = torch.load(
-            query_checkpoint_path,
-            map_location=self.device,
-            weights_only=True,
-        )
-        if int(query_checkpoint.get("format_version", 0)) < 2:
-            raise InferenceError("episodic query encoder must use reward-aware format version 2")
-        if query_checkpoint.get("schema_fingerprint") != self.schema_fingerprint:
-            raise InferenceError("episodic query encoder schema fingerprint mismatch")
-        observation_size = int(query_checkpoint["observation_size"])
-        if observation_size != int(self.model_config["input_size"]):
-            raise InferenceError("episodic query encoder observation size mismatch")
-        with np.load(memory_path, allow_pickle=False) as memory:
-            memory_fingerprint = str(np.asarray(memory["schema_fingerprint"]).item())
-            if memory_fingerprint != self.schema_fingerprint:
-                raise InferenceError("episodic memory bank schema fingerprint mismatch")
-            vectors = memory["vectors"].astype(np.float32)
-            maid_uuids = memory["maid_uuids"].astype(str)
-            game_times = memory["game_times"].astype(np.int64)
-            rewards = memory["rewards"].astype(np.float32)
-            sample_indices = memory["sample_indices"].astype(np.int64)
-        training_indices = np.asarray(
-            query_checkpoint["training_indices"], dtype=np.int64
-        )
-        if not np.array_equal(sample_indices, training_indices):
-            raise InferenceError("episodic memory bank does not match query encoder training split")
-        if vectors.shape != (training_indices.size, int(query_checkpoint["latent_size"])):
-            raise InferenceError("episodic memory bank dimensions do not match query encoder")
-        query_encoder_class = (
-            ObservationQueryTwoHeadEncoder
-            if int(query_checkpoint.get("format_version", 0)) >= 4
-            else ObservationQueryEncoder
-        )
-        query_encoder = query_encoder_class(
-            observation_size=observation_size,
-            latent_size=int(query_checkpoint["latent_size"]),
-        ).to(self.device)
-        query_encoder.load_state_dict(query_checkpoint["model_state_dict"], strict=True)
-        query_encoder.eval()
-        self.episodic_query_encoder = query_encoder
-        self.episodic_query_mean = np.asarray(
-            query_checkpoint["normalization_mean"], dtype=np.float32
-        )
-        self.episodic_query_std = np.asarray(
-            query_checkpoint["normalization_std"], dtype=np.float32
-        )
-        if (
-            self.episodic_query_mean.shape != (observation_size,)
-            or self.episodic_query_std.shape != (observation_size,)
-            or not np.isfinite(self.episodic_query_mean).all()
-            or not np.isfinite(self.episodic_query_std).all()
-            or np.any(self.episodic_query_std <= 0.0)
-        ):
-            raise InferenceError("episodic query encoder normalization metadata is invalid")
-        self.episodic_memory = EpisodicMemoryIndex(
-            vectors,
-            maid_uuids,
-            game_times,
-            rewards,
-        )
+        try:
+            self.episodic_memory_runtime = EpisodicMemoryRuntime(
+                query_checkpoint_path,
+                memory_path,
+                self.schema_fingerprint,
+                int(self.model_config["input_size"]),
+                self.device,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError) as exception:
+            raise InferenceError(f"could not load episodic memory: {exception}") from exception
+
+        expected_memory_size = int(self.model_config.get("memory_size", 0))
+        if expected_memory_size > 0 and expected_memory_size != self.episodic_memory_runtime.latent_size:
+            raise InferenceError(
+                "policy episodic-memory size does not match query encoder latent size"
+            )
 
     @staticmethod
     def _make_vocabulary(values: list[str]) -> dict[str, int]:
@@ -240,6 +196,25 @@ class UnifiedPolicyInference:
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         inference_started = time.perf_counter()
+        retrieved_memories: list[dict[str, Any]] = []
+        memory_context_tensor: torch.Tensor | None = None
+        if self.episodic_memory_runtime is not None:
+            game_time = observation.get("gameTime")
+            if isinstance(game_time, bool) or not isinstance(game_time, int):
+                raise InferenceError("gameTime must be an integer when episodic memory is enabled")
+            query_vector = self.episodic_memory_runtime.encode(
+                np.asarray(values, dtype=np.float32)[None, :]
+            )[0]
+            memory_context, retrieved_memories = self.episodic_memory_runtime.retrieve(
+                query_vector,
+                game_time,
+                top_k=5,
+            )
+            if int(self.model_config.get("memory_size", 0)) > 0:
+                memory_context_tensor = torch.from_numpy(
+                    memory_context[None, :]
+                ).to(self.device)
+
         with torch.inference_mode():
             actions = self.model.generate(
                 states_tensor,
@@ -248,35 +223,10 @@ class UnifiedPolicyInference:
                 item_tensor,
                 count_tensor,
                 stochastic=observation.get("stochastic", False) is True,
+                episodic_memory=memory_context_tensor,
             )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
-        retrieved_memories: list[dict[str, Any]] = []
-        if (
-            self.episodic_query_encoder is not None
-            and self.episodic_query_mean is not None
-            and self.episodic_query_std is not None
-            and self.episodic_memory is not None
-        ):
-            current_state = np.asarray(values, dtype=np.float32)
-            normalized_state = (
-                current_state - self.episodic_query_mean
-            ) / self.episodic_query_std
-            if not np.isfinite(normalized_state).all():
-                raise InferenceError("normalized episodic query contains non-finite values")
-            query_tensor = torch.from_numpy(normalized_state[None, :]).to(self.device)
-            with torch.inference_mode():
-                query_vector = self.episodic_query_encoder(query_tensor)[0].cpu().numpy()
-            retrieved_memories = [
-                {
-                    "index": item.index,
-                    "similarity": item.similarity,
-                    "maidUuid": item.maid_uuid,
-                    "gameTime": item.game_time,
-                    "reward": item.reward,
-                }
-                for item in self.episodic_memory.query(query_vector, top_k=5)
-            ]
         inference_time_ms = (time.perf_counter() - inference_started) * 1000.0
         return {
             "ok": True,
@@ -325,10 +275,10 @@ def main() -> int:
         "schemaVersion": inference.schema_version,
         "schemaFingerprint": inference.schema_fingerprint,
         "device": str(inference.device),
-        "episodicMemoryEnabled": inference.episodic_memory is not None,
+        "episodicMemoryEnabled": inference.episodic_memory_runtime is not None,
         "episodicMemoryEntries": (
-            int(inference.episodic_memory.vectors.shape[0])
-            if inference.episodic_memory is not None else 0
+            inference.episodic_memory_runtime.entry_count
+            if inference.episodic_memory_runtime is not None else 0
         ),
     }), flush=True)
 
