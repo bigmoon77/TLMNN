@@ -434,8 +434,6 @@ def main() -> int:
         action_histograms[validation_indices],
         action_histograms[training_indices],
         args.top_k,
-        candidate_sizes=tuple(args.reranking_candidate_sizes),
-        reward_weights=tuple(args.reranking_reward_weights),
     )
     training_reward_distribution = compute_reward_distribution(bank_rewards)
     validation_reward_distribution = compute_reward_distribution(rewards[validation_indices])
@@ -452,6 +450,8 @@ def main() -> int:
         action_histograms[validation_indices],
         action_histograms[training_indices],
         args.top_k,
+        candidate_sizes=tuple(args.reranking_candidate_sizes),
+        reward_weights=tuple(args.reranking_reward_weights),
     )
     if args.reranking_csv is not None:
         write_reward_reranking_csv(reranking_results, args.reranking_csv)
