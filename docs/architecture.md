@@ -277,7 +277,8 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Set the server config key `enable_tlm_sequence_demonstrations=true` to record TLM's existing melee navigation path and attack target as ordered demonstration labels.
 - Keep `enable_initial_combat_policy=false`. The demonstration recorder intentionally disables itself when the legacy heuristic baseline is enabled.
 - This collector only observes TLM behavior; it does not issue movement or attack commands and does not become part of the deployed policy.
-- It records the remaining path inside the local 17×17 grid, followed by the observed attack target when the route is complete (or the target is already in melee range). A sequence is closed after a 20-tick reward window.
+- It records every valid adjacent waypoint that remains inside the local 17×17 grid, even when the full TLM path extends beyond that grid. The observed attack target is appended whenever it is present in the observation and the active attack task permits the attack; recording no longer depends on the entire path fitting inside the grid. If a visible attack target is present but the task cannot currently attack and no movement waypoint was recorded, the teacher emits a short five-tick WAIT token. A sequence is closed after a 20-tick reward window.
+- Dataset conversion reports per-action token counts, token ratios, and the number of sequences containing each action. Review this distribution before training so missing attack/wait supervision is visible.
 - The resulting records are written to `maidmind/combat_action_sequences.jsonl` and can be converted with `tools/dataset/prepare_sequence_dataset.py`.
 
 ### Python inference worker boundary
