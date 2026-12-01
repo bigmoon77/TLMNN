@@ -92,6 +92,14 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward added for each second a maid remains alive.")
                     .defineInRange("reward_survival_per_second", 0.01, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_ARROW_CONSUMED_PENALTY =
+            BUILDER.comment("Reward adjustment for each arrow consumed during a combat sequence. Negative values discourage waste.")
+                    .defineInRange("reward_arrow_consumed_penalty", -0.05, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FIREWORK_CONSUMED_PENALTY =
+            BUILDER.comment("Reward adjustment for each firework rocket consumed during a combat sequence. Negative values discourage waste.")
+                    .defineInRange("reward_firework_consumed_penalty", -0.10, -1000.0, 1000.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
             BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")
                     .defineInRange("reward_formation_owner_target_distance", 6.0, 0.0, 64.0);
