@@ -32,3 +32,10 @@
 - Once a policy checkpoint exists, later policy updates use the configured reinforcement trainer.
 - Episodic-memory training is a separate optional background stage. Its failure must not discard or block the policy-training candidate.
 - Candidate activation must preserve the currently running policy until the candidate worker passes startup and schema validation.
+
+## Combat policy evaluation
+- Offline checkpoint evaluation uses a separate held-out sequence dataset and teacher-forced decoder inputs.
+- Reports include action-token accuracy, full sequence exact match including arguments, per-action argument accuracy, confusion matrix, sequence loss, and recorded reward distribution.
+- These metrics measure recorded-action prediction quality, not closed-loop gameplay success.
+- Actual combat effectiveness requires a controlled Minecraft arena benchmark with repeated fixed-condition trials and outcome metrics such as win/loss, death, elapsed ticks, damage dealt, and damage received.
+
