@@ -25,8 +25,8 @@ public final class MaidMindTlmEvents {
 
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
-        LearningModeController.reset();
-        MaidRespawnModeController.reset();
+        LearningModeController.initialize(event.getServer());
+        MaidRespawnModeController.initialize(event.getServer());
         MaidRespawnController.INSTANCE.clear();
         CombatExperienceStorage.load(event.getServer());
         CombatSequenceExperienceStorage.initialize(event.getServer());
@@ -38,6 +38,8 @@ public final class MaidMindTlmEvents {
     public void onServerStopping(ServerStoppingEvent event) {
         LearningTrainingManager.INSTANCE.stop();
         MaidRespawnController.INSTANCE.clear();
+        LearningModeController.clear();
+        MaidRespawnModeController.clear();
         UnifiedCombatInferenceRuntime.INSTANCE.stop();
         CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
