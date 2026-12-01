@@ -44,11 +44,19 @@ public final class MaidMindConfig {
                     .define("unified_policy_python", "python");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_WORKER_SCRIPT =
-            BUILDER.comment("Absolute path to tools/training/inference_worker.py.")
+            BUILDER.comment(
+                            "Absolute path to the repository's tools/training/inference_worker.py.",
+                            "The training scripts are resolved relative to this file: ../dataset/prepare_sequence_dataset.py and sibling training scripts.",
+                            "This path must point to an existing file; relative paths are rejected."
+                    )
                     .define("unified_policy_worker_script", "");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
-            BUILDER.comment("Absolute path to the trained unified combat policy checkpoint.")
+            BUILDER.comment(
+                            "Absolute path to the unified combat policy checkpoint file.",
+                            "The file may be absent before the first training run, but its parent directory must already exist.",
+                            "Relative paths and directory paths are rejected."
+                    )
                     .define("unified_policy_checkpoint", "");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT =
