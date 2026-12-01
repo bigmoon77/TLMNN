@@ -73,11 +73,6 @@ public final class MaidRespawnController {
         while (iterator.hasNext()) {
             PendingRespawn pending = iterator.next();
 
-            if (MaidRespawnModeController.getMode() != MaidRespawnMode.AUTOMATIC) {
-                iterator.remove();
-                continue;
-            }
-
             if (pending.delayTicks > 0) {
                 pending.delayTicks--;
                 continue;
