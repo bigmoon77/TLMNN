@@ -18,6 +18,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from unified_combat_policy import (
     ATTACK_TARGET,
     END_SEQUENCE,
@@ -130,6 +131,7 @@ def _sequence_log_probability(
         move_grid_z=batch["move_grid_z"],
         target_indices=batch["target_indices"],
         wait_ticks=batch["wait_ticks"],
+        episodic_memory=batch.get("episodic_memory"),
     )
     action_types = batch["action_types"]
     valid = batch["action_mask"]
@@ -173,9 +175,37 @@ def train(args: argparse.Namespace) -> None:
     if device_name == "auto":
         device_name = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device_name)
-    data = {key: value.to(device) for key, value in data.items()}
 
     model_config = checkpoint["model_config"]
+    memory_size = int(model_config.get("memory_size", 0))
+    if memory_size > 0:
+        if args.episodic_query_checkpoint is None or args.episodic_memory is None:
+            raise ValueError(
+                "memory-conditioned policy training requires episodic query checkpoint and memory bank"
+            )
+        runtime = EpisodicMemoryRuntime(
+            args.episodic_query_checkpoint,
+            args.episodic_memory,
+            str(checkpoint["schema_fingerprint"]),
+            int(model_config["input_size"]),
+            device,
+        )
+        if runtime.latent_size != memory_size:
+            raise ValueError("episodic memory latent size does not match policy checkpoint")
+        with np.load(args.dataset, allow_pickle=False) as raw_dataset:
+            game_times = np.asarray(raw_dataset["game_times"], dtype=np.int64)
+        memory_features = compute_memory_features(
+            data["states"].numpy(),
+            game_times,
+            runtime,
+        )
+        data["episodic_memory"] = torch.from_numpy(memory_features)
+    elif args.episodic_query_checkpoint is not None or args.episodic_memory is not None:
+        raise ValueError(
+            "episodic memory paths were supplied, but the policy checkpoint is not memory-conditioned"
+        )
+
+    data = {key: value.to(device) for key, value in data.items()}
     model = UnifiedCombatPolicy(**model_config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
     optimizer = torch.optim.AdamW(
@@ -267,6 +297,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    parser.add_argument("--episodic-query-checkpoint", type=Path)
+    parser.add_argument("--episodic-memory", type=Path)
     return parser
 
 
