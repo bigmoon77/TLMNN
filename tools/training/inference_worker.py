@@ -278,6 +278,7 @@ def main() -> int:
         "schemaFingerprint": inference.schema_fingerprint,
         "device": str(inference.device),
         "episodicMemoryEnabled": inference.episodic_memory_runtime is not None,
+        "episodicMemoryConditioningEnabled": int(inference.model_config.get("memory_size", 0)) > 0,
         "episodicMemoryEntries": (
             inference.episodic_memory_runtime.entry_count
             if inference.episodic_memory_runtime is not None else 0
