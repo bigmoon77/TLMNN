@@ -48,7 +48,8 @@ public final class MaidRespawnCommand {
         MaidRespawnMode mode = MaidRespawnModeController.getMode();
         source.sendSuccess(
                 () -> Component.literal("現在のメイド復活モード: " + mode.getDisplayName() + " (" + mode.id() + ")。"
-                        + getDescription(mode)),
+                        + getDescription(mode)
+                        + " このワールドに保存しました。"),
                 false
         );
         return 1;
