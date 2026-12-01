@@ -200,11 +200,6 @@ def train(args: argparse.Namespace) -> None:
             runtime,
         )
         data["episodic_memory"] = torch.from_numpy(memory_features)
-    elif args.episodic_query_checkpoint is not None or args.episodic_memory is not None:
-        raise ValueError(
-            "episodic memory paths were supplied, but the policy checkpoint is not memory-conditioned"
-        )
-
     data = {key: value.to(device) for key, value in data.items()}
     model = UnifiedCombatPolicy(**model_config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
