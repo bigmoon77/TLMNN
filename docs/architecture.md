@@ -471,7 +471,7 @@ The CSV remains an offline diagnostic. Action-histogram cosine is measured again
 The unified policy runtime and background trainer share two required server-config paths:
 
 - `unified_policy_worker_script`: absolute path to the repository's `tools/training/inference_worker.py`.
-- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. The file may not exist before initial behavior-cloning training, but its parent directory must already exist.
+- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. The file may not exist before initial behavior-cloning training; the learning manager creates its parent directory during server startup and verifies that it is writable.
 
 Relative paths are rejected. The worker script must be an existing regular file. The checkpoint path must identify a file, not a directory. Configure both values in `maidmind-server.toml`; an empty value disables policy-worker startup and prevents background policy training from resolving its scripts.
 
