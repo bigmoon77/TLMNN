@@ -134,7 +134,7 @@ public final class CombatFeatureSchema {
 
     /** Default baseline schema. Keep its version/order stable after training starts. */
     public static CombatFeatureSchema defaultSchema() {
-        return builder(4)
+        return builder(5)
                 .maxEntities(CombatObservation.MAX_OBSERVED_ENTITIES)
                 .terrainRadius(8)
                 .addMaid("health_ratio", observation -> observation.maid().maxHealth() <= 0.0f
@@ -165,10 +165,14 @@ public final class CombatFeatureSchema {
                         1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
                 .addMaid("firework_rocket_count", observation -> observation.maid().fireworkRocketCount(),
                         1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
-                .addMaid("holding_bow", observation -> observation.maid().holdingBow() ? 1.0 : 0.0,
+                .addMaid("ranged_ammo_count", observation -> observation.maid().rangedAmmoCount(),
+                        1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
+                .addMaid("holding_ranged_weapon", observation -> observation.maid().holdingRangedWeapon() ? 1.0 : 0.0,
                         1.0, 0.0, 0.0, 1.0, 0.0)
-                .addMaid("holding_crossbow", observation -> observation.maid().holdingCrossbow() ? 1.0 : 0.0,
-                        1.0, 0.0, 0.0, 1.0, 0.0)
+                .addMaid("ranged_weapon_range", observation -> observation.maid().rangedWeaponRange(),
+                        1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
+                .addMaid("ranged_weapon_cooldown", observation -> observation.maid().rangedWeaponCooldown(),
+                        1.0 / 40.0, 0.0, 0.0, 1.0, 0.0)
                 .addEntity("relative_x", value -> value.relativeX() / 64.0)
                 .addEntity("relative_y", value -> value.relativeY() / 64.0)
                 .addEntity("relative_z", value -> value.relativeZ() / 64.0)
