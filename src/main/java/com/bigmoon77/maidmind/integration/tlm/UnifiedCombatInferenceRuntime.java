@@ -67,15 +67,6 @@ public final class UnifiedCombatInferenceRuntime {
         String episodicQueryValue =
                 MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().trim();
         String episodicMemoryValue = MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
-        if (workerValue.isEmpty() || checkpointValue.isEmpty()) {
-            MaidMind.LOGGER.error(
-                    "[UnifiedPolicy] Required paths are empty: unified_policy_worker_script='{}' unified_policy_checkpoint='{}'. Set both to absolute file paths in maidmind-server.toml.",
-                    workerValue,
-                    checkpointValue
-            );
-            return;
-        }
-
         if (episodicQueryValue.isEmpty() != episodicMemoryValue.isEmpty()) {
             MaidMind.LOGGER.error(
                     "[UnifiedPolicy] Episodic query checkpoint and memory bank must both be configured"
@@ -88,14 +79,28 @@ public final class UnifiedCombatInferenceRuntime {
         Path episodicQueryPath = null;
         Path episodicBankPath = null;
         try {
-            workerPath = Path.of(workerValue);
-            checkpointPath = Path.of(checkpointValue);
+            workerPath = UnifiedPolicyPaths.resolveWorkerScript(workerValue);
+            checkpointPath = UnifiedPolicyPaths.resolveCheckpointPath(
+                    checkpointValue,
+                    CombatSequenceExperienceStorage.getStoragePath()
+            );
             if (!episodicQueryValue.isEmpty()) {
                 episodicQueryPath = Path.of(episodicQueryValue);
                 episodicBankPath = Path.of(episodicMemoryValue);
             }
         } catch (InvalidPathException exception) {
             MaidMind.LOGGER.error("[UnifiedPolicy] Invalid path in server config", exception);
+            return;
+        }
+
+        if (workerPath == null || checkpointPath == null) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Could not resolve worker/checkpoint paths: workerConfigured='{}' workerDiscovered='{}' checkpointConfigured='{}' experiencePath={}",
+                    workerValue,
+                    UnifiedPolicyPaths.discoverWorkerScript(),
+                    checkpointValue,
+                    CombatSequenceExperienceStorage.getStoragePath()
+            );
             return;
         }
 
