@@ -89,7 +89,8 @@ public final class LearningModeCommand {
         LearningModeController.setMode(mode);
         source.sendSuccess(
                 () -> Component.literal("学習モードを「" + mode.getDisplayName() + " (" + mode.id() + ")」に変更しました。"
-                        + LearningModeController.getModeDescription(mode)),
+                        + LearningModeController.getModeDescription(mode)
+                        + " このワールドに保存しました。"),
                 true
         );
         return 1;
