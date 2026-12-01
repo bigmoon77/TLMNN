@@ -12,7 +12,7 @@ public final class MaidMindWorldData extends SavedData {
     private static final String LEARNING_MODE_KEY = "learning_mode";
     private static final String RESPAWN_MODE_KEY = "respawn_mode";
 
-    private LearningMode learningMode = LearningMode.INFERENCE_ONLY;
+    private LearningMode learningMode = LearningMode.CONTINUOUS;
     private MaidRespawnMode respawnMode = MaidRespawnMode.DISABLED;
 
     public MaidMindWorldData() {
@@ -35,12 +35,12 @@ public final class MaidMindWorldData extends SavedData {
 
     private static LearningMode readLearningMode(String id) {
         if (id.isBlank()) {
-            return LearningMode.INFERENCE_ONLY;
+            return LearningMode.CONTINUOUS;
         }
         try {
             return LearningMode.fromId(id);
         } catch (IllegalArgumentException exception) {
-            return LearningMode.INFERENCE_ONLY;
+            return LearningMode.CONTINUOUS;
         }
     }
 
