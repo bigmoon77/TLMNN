@@ -125,8 +125,9 @@ public final class UnifiedCombatInferenceRuntime {
                         status.device()
                 );
                 MaidMind.LOGGER.info(
-                        "[UnifiedPolicy] Episodic memory: enabled={} entries={}",
+                        "[UnifiedPolicy] Episodic memory: enabled={} conditioningEnabled={} entries={}",
                         status.episodicMemoryEnabled(),
+                        status.episodicMemoryConditioningEnabled(),
                         status.episodicMemoryEntries()
                 );
             });
