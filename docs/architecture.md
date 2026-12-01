@@ -522,6 +522,14 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - The first successful inference-worker startup in each server session is announced once in the in-game chat, including first-run activation after initial training. Each background policy-training run also announces its start and completion/failure; chat messages are scheduled onto the logical server thread.
 - Initial behavior-cloning training flushes batch progress approximately five times per epoch and logs each epoch's duration, total elapsed time, and estimated remaining time. These lines are forwarded into the Minecraft background-training log so a long first run remains observable.
 
+## Ranged combat and ammunition accounting
+
+The observation vector now exposes arrow count, firework-rocket count, and held bow/crossbow flags. The sequence executor can fire one arrow from either held weapon when a visible target is within range. Bow shots use full draw strength; crossbow shots use a fixed projectile speed and a short reload cooldown. The existing melee attack path remains the fallback when ranged firing cannot be performed.
+
+Ammunition costs are accumulated from net inventory decreases between the initial and final observations of each completed policy or demonstration sequence. Arrow and firework penalties are independently configurable (`reward_arrow_consumed_penalty` and `reward_firework_consumed_penalty`). Inventory increases do not create a penalty. The numeric feature schema is version 4; old schema fingerprints and checkpoints are incompatible with the expanded input vector and must not be mixed with new samples.
+
+Current limitations: crossbow firework rockets, multishot, and the native crossbow loading animation are not implemented.
+
 ## Unified combat movement speed limits
 
 - The unified policy outputs waypoint coordinates and action tokens; it does not provide a free-form movement velocity.
