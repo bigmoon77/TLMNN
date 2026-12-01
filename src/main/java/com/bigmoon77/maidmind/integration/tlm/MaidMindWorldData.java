@@ -40,7 +40,7 @@ public final class MaidMindWorldData extends SavedData {
         try {
             return LearningMode.fromId(id);
         } catch (IllegalArgumentException exception) {
-            return LearningMode.CONTINUOUS;
+            return LearningMode.INFERENCE_ONLY;
         }
     }
 
