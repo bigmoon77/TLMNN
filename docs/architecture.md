@@ -258,6 +258,8 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - One Transformer encoder fuses the environment tokens. One autoregressive Transformer decoder generates the mixed action sequence.
 - Action-type, terrain-cell, attack-target, and wait-duration projections are heads over the same decoder representation. They are not separate networks or independent policies.
 - The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. MOVE_TO_CELL uses one 289-class terrain-cell head, avoiding inconsistent independently predicted x/z coordinates. Inference masks non-standable cells, non-adjacent waypoints, missing/allied/dead attack targets, and END_SEQUENCE is supervised as the stop token.
+- Action-type loss uses bounded inverse-frequency weights (square-root inverse frequency by default, maximum pre-normalization weight 5) so rare attack/wait tokens contribute to training without allowing an unbounded minority-class multiplier. Dataset action counts and the resulting weights are logged and stored in the checkpoint.
+- Behavior-cloning validation groups all samples at the same world game time and separates combat episodes at configurable game-time gaps (1,200 ticks by default). If the dataset contains only one continuous episode, it falls back to a chronological timestamp holdout; if it contains only one timestamp, validation is unavailable.
 - Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
 - The checkpoint stores the numeric schema fingerprint and enemy, terrain-block, and equipment vocabularies. Any Java inference bridge must validate these before accepting a model.
 
@@ -277,7 +279,8 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - Set the server config key `enable_tlm_sequence_demonstrations=true` to record TLM's existing melee navigation path and attack target as ordered demonstration labels.
 - Keep `enable_initial_combat_policy=false`. The demonstration recorder intentionally disables itself when the legacy heuristic baseline is enabled.
 - This collector only observes TLM behavior; it does not issue movement or attack commands and does not become part of the deployed policy.
-- It records the remaining path inside the local 17×17 grid, followed by the observed attack target when the route is complete (or the target is already in melee range). A sequence is closed after a 20-tick reward window.
+- It records every valid adjacent waypoint that remains inside the local 17×17 grid, even when the full TLM path extends beyond that grid. The observed attack target is appended whenever it is present in the observation and the active attack task permits the attack; recording no longer depends on the entire path fitting inside the grid. If a visible attack target is present but the task cannot currently attack and no movement waypoint was recorded, the teacher emits a short five-tick WAIT token. A sequence is closed after a 20-tick reward window.
+- Dataset conversion reports per-action token counts, token ratios, and the number of sequences containing each action. Review this distribution before training so missing attack/wait supervision is visible.
 - The resulting records are written to `maidmind/combat_action_sequences.jsonl` and can be converted with `tools/dataset/prepare_sequence_dataset.py`.
 
 ### Python inference worker boundary

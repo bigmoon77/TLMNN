@@ -43,6 +43,7 @@ class SequenceDataset(Dataset):
             self.action_mask = data["action_mask"].astype(np.bool_)
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
+            self.game_times = data["game_times"].astype(np.int64)
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
@@ -68,6 +69,7 @@ class SequenceDataset(Dataset):
             "action_mask": (sample_count, MAX_STEPS),
             "rewards": (sample_count,),
             "terminals": (sample_count,),
+            "game_times": (sample_count,),
         }
         for name, expected in expected_shapes.items():
             actual = getattr(self, name).shape
@@ -421,11 +423,18 @@ class UnifiedCombatPolicy(nn.Module):
         }
 
     @staticmethod
-    def sequence_loss(outputs: dict[str, Tensor], batch: dict[str, Tensor]) -> Tensor:
+    def sequence_loss(
+        outputs: dict[str, Tensor],
+        batch: dict[str, Tensor],
+        action_class_weights: Tensor | None = None,
+    ) -> Tensor:
         valid = batch["action_mask"]
         action_types = batch["action_types"]
         action_loss = _masked_cross_entropy(
-            outputs["action_types"], action_types, valid
+            outputs["action_types"],
+            action_types,
+            valid,
+            action_class_weights,
         )
         move_mask = valid & (action_types == MOVE_TO_CELL)
         move_cell_targets = (
@@ -642,7 +651,12 @@ def _action_name_to_id(name: str | int) -> int:
     }[name]
 
 
-def _masked_cross_entropy(logits: Tensor, targets: Tensor, mask: Tensor) -> Tensor:
+def _masked_cross_entropy(
+    logits: Tensor,
+    targets: Tensor,
+    mask: Tensor,
+    class_weights: Tensor | None = None,
+) -> Tensor:
     if not torch.any(mask):
         return logits.sum() * 0.0
 
@@ -657,6 +671,7 @@ def _masked_cross_entropy(logits: Tensor, targets: Tensor, mask: Tensor) -> Tens
         logits.reshape(-1, logits.shape[-1]),
         safe_targets.reshape(-1),
         reduction="none",
+        weight=class_weights,
     ).reshape_as(mask)
     return losses[mask].mean()
 
@@ -670,6 +685,7 @@ def train_epoch(
     loader: DataLoader,
     optimizer: torch.optim.Optimizer,
     device: torch.device,
+    action_class_weights: Tensor | None = None,
 ) -> float:
     model.train()
     total_loss = 0.0
@@ -690,7 +706,7 @@ def train_epoch(
             batch["wait_ticks"],
             batch.get("episodic_memory"),
         )
-        loss = model.sequence_loss(outputs, batch)
+        loss = model.sequence_loss(outputs, batch, action_class_weights)
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
@@ -704,6 +720,7 @@ def evaluate(
     model: UnifiedCombatPolicy,
     loader: DataLoader,
     device: torch.device,
+    action_class_weights: Tensor | None = None,
 ) -> float:
     model.eval()
     total_loss = 0.0
@@ -723,10 +740,102 @@ def evaluate(
             batch["wait_ticks"],
             batch.get("episodic_memory"),
         )
-        loss = model.sequence_loss(outputs, batch)
+        loss = model.sequence_loss(outputs, batch, action_class_weights)
         total_loss += float(loss.item()) * batch["states"].shape[0]
         sample_count += batch["states"].shape[0]
     return total_loss / max(1, sample_count)
+
+
+def split_by_combat_episode(
+    game_times: np.ndarray,
+    validation_ratio: float,
+    seed: int,
+    episode_gap_ticks: int,
+) -> tuple[list[int], list[int], str, int]:
+    if game_times.ndim != 1 or game_times.size == 0:
+        raise ValueError("game_times must be a non-empty one-dimensional array")
+    if episode_gap_ticks < 1:
+        raise ValueError("episode_gap_ticks must be positive")
+
+    ordered_times = np.unique(game_times)
+    episode_by_time: dict[int, int] = {}
+    episode_id = -1
+    previous_time: int | None = None
+    for game_time in ordered_times.tolist():
+        if previous_time is None or game_time - previous_time > episode_gap_ticks:
+            episode_id += 1
+        episode_by_time[int(game_time)] = episode_id
+        previous_time = int(game_time)
+
+    episode_ids = np.asarray(
+        [episode_by_time[int(game_time)] for game_time in game_times],
+        dtype=np.int64,
+    )
+    episode_count = episode_id + 1
+    if validation_ratio <= 0.0:
+        return list(range(game_times.size)), [], "disabled", episode_count
+
+    generator = np.random.default_rng(seed)
+    if episode_count >= 2:
+        shuffled_episodes = generator.permutation(episode_count)
+        validation_count = min(
+            max(1, int(round(episode_count * validation_ratio))),
+            episode_count - 1,
+        )
+        validation_episodes = set(
+            shuffled_episodes[:validation_count].tolist()
+        )
+        validation_mask = np.asarray(
+            [episode in validation_episodes for episode in episode_ids],
+            dtype=np.bool_,
+        )
+        mode = "episode"
+    elif ordered_times.size >= 2:
+        validation_time_count = min(
+            max(1, int(round(ordered_times.size * validation_ratio))),
+            ordered_times.size - 1,
+        )
+        validation_start = ordered_times[-validation_time_count]
+        validation_mask = game_times >= validation_start
+        mode = "chronological_fallback"
+    else:
+        return list(range(game_times.size)), [], "unavailable_single_timestamp", episode_count
+
+    training_indices = np.flatnonzero(~validation_mask).tolist()
+    validation_indices = np.flatnonzero(validation_mask).tolist()
+    if not training_indices or not validation_indices:
+        raise RuntimeError("combat-episode split produced an empty partition")
+    return training_indices, validation_indices, mode, episode_count
+
+
+def _build_action_class_weights(
+    action_types: np.ndarray,
+    action_mask: np.ndarray,
+    power: float,
+    maximum: float,
+    device: torch.device,
+) -> tuple[Tensor, np.ndarray]:
+    if power < 0.0:
+        raise ValueError("action class weight power must be non-negative")
+    if maximum < 1.0:
+        raise ValueError("maximum action class weight must be at least 1")
+
+    counts = np.bincount(
+        action_types[action_mask].astype(np.int64),
+        minlength=4,
+    )[:4]
+    weights = np.ones(4, dtype=np.float32)
+    present = counts > 0
+    if power > 0.0 and np.any(present):
+        weights[present] = np.power(
+            counts[present].sum() / counts[present],
+            power,
+        )
+        weights = np.minimum(weights, maximum)
+        average_weight = np.average(weights[present], weights=counts[present])
+        if average_weight > 0.0:
+            weights[present] /= average_weight
+    return torch.tensor(weights, dtype=torch.float32, device=device), counts
 
 
 def train(args: argparse.Namespace) -> None:
@@ -746,6 +855,10 @@ def train(args: argparse.Namespace) -> None:
         device_name = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device_name)
 
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+
     model = UnifiedCombatPolicy(
         input_size=dataset.states.shape[1],
         maid_feature_count=maid_feature_count,
@@ -759,18 +872,50 @@ def train(args: argparse.Namespace) -> None:
         decoder_layers=args.decoder_layers,
     ).to(device)
 
-    torch.manual_seed(args.seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(args.seed)
-    generator = torch.Generator().manual_seed(args.seed)
-    indices = torch.randperm(len(dataset), generator=generator).tolist()
-    validation_count = int(len(indices) * args.validation_ratio)
-    if args.validation_ratio > 0.0 and len(indices) > 1:
-        validation_count = min(max(1, validation_count), len(indices) - 1)
-    else:
-        validation_count = 0
-    validation_indices = indices[:validation_count]
-    training_indices = indices[validation_count:]
+    training_indices, validation_indices, split_mode, episode_count = (
+        split_by_combat_episode(
+            dataset.game_times,
+            args.validation_ratio,
+            args.seed,
+            args.episode_gap_ticks,
+        )
+    )
+    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
+    full_action_counts = np.bincount(
+        dataset.action_types[dataset.action_mask].astype(np.int64),
+        minlength=len(action_names),
+    )[:len(action_names)]
+    action_class_weights, training_action_counts = _build_action_class_weights(
+        dataset.action_types[training_indices],
+        dataset.action_mask[training_indices],
+        args.action_class_weight_power,
+        args.max_action_class_weight,
+        device,
+    )
+    print(
+        "dataset_action_distribution "
+        + json.dumps(
+            {
+                name: {
+                    "count": int(full_action_counts[index]),
+                    "ratio": float(
+                        full_action_counts[index] / max(1, int(full_action_counts.sum()))
+                    ),
+                }
+                for index, name in enumerate(action_names)
+            },
+            sort_keys=True,
+        ),
+        flush=True,
+    )
+    print(
+        f"validation_split={split_mode} episodes={episode_count} "
+        f"training_samples={len(training_indices)} "
+        f"validation_samples={len(validation_indices)} "
+        f"training_action_counts={training_action_counts.tolist()} "
+        f"action_class_weights={action_class_weights.detach().cpu().tolist()}",
+        flush=True,
+    )
 
     training_loader = DataLoader(
         Subset(dataset, training_indices),
@@ -792,9 +937,20 @@ def train(args: argparse.Namespace) -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
-        training_loss = train_epoch(model, training_loader, optimizer, device)
+        training_loss = train_epoch(
+            model,
+            training_loader,
+            optimizer,
+            device,
+            action_class_weights,
+        )
         validation_loss = (
-            evaluate(model, validation_loader, device)
+            evaluate(
+                model,
+                validation_loader,
+                device,
+                action_class_weights,
+            )
             if validation_loader is not None
             else training_loss
         )
@@ -833,6 +989,11 @@ def train(args: argparse.Namespace) -> None:
                         "END_SEQUENCE",
                     ],
                     "best_validation_loss": best_validation_loss,
+                    "action_class_counts": training_action_counts.tolist(),
+                    "action_class_weights": action_class_weights.detach().cpu().tolist(),
+                    "validation_split_mode": split_mode,
+                    "validation_episode_count": episode_count,
+                    "episode_gap_ticks": args.episode_gap_ticks,
                 },
                 args.output,
             )
@@ -854,6 +1015,24 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=0.0003)
     parser.add_argument("--weight-decay", type=float, default=0.0001)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
+    parser.add_argument(
+        "--episode-gap-ticks",
+        type=int,
+        default=1200,
+        help="Game-time gap that separates independent combat episodes",
+    )
+    parser.add_argument(
+        "--action-class-weight-power",
+        type=float,
+        default=0.5,
+        help="Inverse-frequency weighting power; set 0 to disable",
+    )
+    parser.add_argument(
+        "--max-action-class-weight",
+        type=float,
+        default=5.0,
+        help="Maximum pre-normalization weight for a rare action class",
+    )
     parser.add_argument("--model-width", type=int, default=192)
     parser.add_argument("--attention-heads", type=int, default=4)
     parser.add_argument("--encoder-layers", type=int, default=3)
@@ -869,6 +1048,12 @@ def main() -> None:
         raise ValueError("epochs and batch-size must be positive")
     if not 0.0 <= args.validation_ratio < 1.0:
         raise ValueError("validation-ratio must be in [0, 1)")
+    if args.episode_gap_ticks < 1:
+        raise ValueError("episode-gap-ticks must be positive")
+    if args.action_class_weight_power < 0.0:
+        raise ValueError("action-class-weight-power must be non-negative")
+    if args.max_action_class_weight < 1.0:
+        raise ValueError("max-action-class-weight must be at least 1")
     train(args)
 
 

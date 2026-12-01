@@ -100,7 +100,7 @@ py tools/training/unified_combat_policy.py --dataset "run/saves/New World/maidmi
 
 The model encodes maid state, 32 entity slots, the 17×17 terrain grid and categorical block layers, enemy types, and inventory items into one shared environment memory. A single autoregressive Transformer decoder generates the ordered token sequence. Action-type, terrain-cell, target, and wait projections are output heads from that same decoder representation; they are not independent policies.
 
-Training initially uses sequence-level behavior cloning. The reward and terminal arrays are retained for reward-driven reinforcement learning. The checkpoint includes model dimensions, feature fingerprint, and categorical vocabularies. The same checkpoint format is consumed by the Java-managed inference worker.
+Training initially uses sequence-level behavior cloning. The reward and terminal arrays are retained for reward-driven reinforcement learning. Action-type loss uses bounded inverse-frequency weights (square-root inverse frequency by default, capped at 5 before normalization), and logs the action histogram and effective weights. Validation groups samples into combat episodes using world game-time gaps (`--episode-gap-ticks`, default 1,200); a single continuous episode falls back to a chronological timestamp holdout. The checkpoint includes model dimensions, feature fingerprint, categorical vocabularies, action counts/weights, and validation split metadata. The same checkpoint format is consumed by the Java-managed inference worker.
 
 Run the optional model shape/gradient test after installing the training dependencies:
 

@@ -29,6 +29,8 @@
 
 ## Initial and continued learning
 - If the active policy checkpoint is absent, the first deployable policy is initialized with supervised behavior cloning from collected action-sequence demonstrations.
+- Behavior-cloning action-type loss uses bounded inverse-frequency weighting. Training logs the action histogram and class weights so rare attack/wait labels remain visible.
+- Validation samples are split by combat episodes inferred from world game-time gaps, keeping records from the same timestamp together. A single continuous episode falls back to a chronological timestamp holdout; a single-timestamp dataset cannot provide validation.
 - Once a policy checkpoint exists, later policy updates use the configured reinforcement trainer.
 - Episodic-memory training is a separate optional background stage. Its failure must not discard or block the policy-training candidate.
 - Candidate activation must preserve the currently running policy until the candidate worker passes startup and schema validation.

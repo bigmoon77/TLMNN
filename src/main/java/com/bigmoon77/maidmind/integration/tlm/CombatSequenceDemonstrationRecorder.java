@@ -130,7 +130,6 @@ public final class CombatSequenceDemonstrationRecorder {
             CombatObservation observation
     ) {
         List<CombatActionSequence.ActionStep> actions = new ArrayList<>();
-        boolean pathComplete = true;
         Path path = maid.getNavigation().getPath();
 
         if (path != null && !path.isDone()) {
@@ -139,7 +138,6 @@ public final class CombatSequenceDemonstrationRecorder {
             int startIndex = path.getNextNodeIndex();
             for (int nodeIndex = startIndex; nodeIndex < path.getNodeCount(); nodeIndex++) {
                 if (actions.size() >= CombatActionSequence.MAX_STEPS - 2) {
-                    pathComplete = false;
                     break;
                 }
 
@@ -154,20 +152,17 @@ public final class CombatSequenceDemonstrationRecorder {
                         || gridX > CombatActionSequence.GRID_RADIUS
                         || gridZ < -CombatActionSequence.GRID_RADIUS
                         || gridZ > CombatActionSequence.GRID_RADIUS) {
-                    pathComplete = false;
                     break;
                 }
 
                 int deltaX = Math.abs(gridX - previousX);
                 int deltaZ = Math.abs(gridZ - previousZ);
                 if (deltaX > 1 || deltaZ > 1 || (deltaX == 0 && deltaZ == 0)) {
-                    pathComplete = false;
                     break;
                 }
 
                 TerrainObservation.Cell cell = observation.terrain().cellAt(gridX, gridZ);
                 if (cell == null || !cell.hasGround() || !cell.standable()) {
-                    pathComplete = false;
                     break;
                 }
 
@@ -180,15 +175,17 @@ public final class CombatSequenceDemonstrationRecorder {
         Optional<LivingEntity> attackTarget = maid.getBrain().getMemory(
                 MemoryModuleType.ATTACK_TARGET
         );
-        boolean hasCompletePath = path != null && !path.isDone()
-                && pathComplete && !actions.isEmpty();
         if (attackTarget.isPresent()
-                && (hasCompletePath || maid.isWithinMeleeAttackRange(attackTarget.get()))
-                && maid.getTask() instanceof IAttackTask attackTask
-                && attackTask.canAttack(maid, attackTarget.get())) {
-            int targetIndex = findEntitySlot(observation, attackTarget.get().getUUID());
+                && attackTarget.get().isAlive()
+                && maid.getTask() instanceof IAttackTask attackTask) {
+            LivingEntity target = attackTarget.get();
+            int targetIndex = findEntitySlot(observation, target.getUUID());
             if (targetIndex >= 0) {
-                actions.add(CombatActionSequence.ActionStep.attackTarget(targetIndex));
+                if (attackTask.canAttack(maid, target)) {
+                    actions.add(CombatActionSequence.ActionStep.attackTarget(targetIndex));
+                } else if (actions.isEmpty()) {
+                    actions.add(CombatActionSequence.ActionStep.waitTicks(5));
+                }
             }
         }
 

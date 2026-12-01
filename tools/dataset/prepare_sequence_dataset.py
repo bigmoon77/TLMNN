@@ -393,6 +393,27 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         maid_uuids.append(record["maid_uuid"])
         game_times[row] = record["game_time"]
 
+    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
+    action_token_counts = np.bincount(
+        action_types[action_mask].astype(np.int64),
+        minlength=len(action_names),
+    )
+    total_action_tokens = int(action_token_counts.sum())
+    action_distribution = {
+        name: {
+            "count": int(action_token_counts[index]),
+            "ratio": (
+                float(action_token_counts[index] / total_action_tokens)
+                if total_action_tokens else 0.0
+            ),
+            "sequence_count": sum(
+                any(action[0] == index for action in record["actions"])
+                for record in records
+            ),
+        }
+        for index, name in enumerate(action_names)
+    }
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         output_path,
@@ -438,6 +459,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "terrain_block_vocabulary_size": len(terrain_block_vocabulary) + 1,
         "equipment_vocabulary_size": len(vocabulary) + 1,
         "counts": counts,
+        "action_distribution": action_distribution,
+        "total_action_tokens": total_action_tokens,
         "errors": errors,
         "arrays": {
             "states": list(states.shape),
