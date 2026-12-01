@@ -3,6 +3,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.command.LearningModeCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidTombstoneEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -71,6 +72,15 @@ public final class MaidMindTlmEvents {
         CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
         CombatSequenceDemonstrationRecorder.INSTANCE.cancel(maid);
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
+    }
+
+    @SubscribeEvent
+    public void onMaidTombstone(MaidTombstoneEvent event) {
+        if (MaidRespawnController.INSTANCE.hasPendingRespawn(event.getMaid().getUUID())) {
+            // The maid's complete inventory is already stored in the respawn NBT.
+            // Cancel TLM's tombstone to prevent duplicating those items.
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
