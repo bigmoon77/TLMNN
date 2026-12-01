@@ -8,7 +8,7 @@
 
 ## Implementation rules
 - Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
-- Validate external paths and process prerequisites before starting background work. Never turn an empty path into the current working directory and continue silently.
+- Resolve an empty inference-worker setting by discovering tools/training/inference_worker.py from the process working directory and its parents. Resolve an empty checkpoint setting to the current world's maidmind/unified_combat_policy.pt. Explicit configured paths must remain absolute and valid.
 - Treat the configured inference worker as the anchor for companion Python script paths. Validate every required script as a regular file.
 - Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion.
 - Keep Java compatible with the repository's Java 17 toolchain.
