@@ -71,6 +71,17 @@ class ObservationQueryEvaluationTests(unittest.TestCase):
             if not np.isnan(value)
         ]).all())
 
+    def test_reward_reranking_rejects_top_k_larger_than_bank(self):
+        with self.assertRaisesRegex(ValueError, "top_k cannot exceed"):
+            compute_reward_reranking_sweep(
+                np.ones((2, 3), dtype=np.float32),
+                np.asarray([0.0, 1.0, 2.0]),
+                np.asarray([1.0, -1.0]),
+                np.ones((2, 2), dtype=np.float32),
+                np.ones((3, 2), dtype=np.float32),
+                top_k=4,
+            )
+
     def test_reward_reranking_csv_preserves_all_metrics(self):
         results = [{
             "candidate_size": 20,
