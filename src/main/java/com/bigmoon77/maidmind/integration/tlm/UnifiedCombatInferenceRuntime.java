@@ -286,12 +286,6 @@ public final class UnifiedCombatInferenceRuntime {
                         // Server shutdown owns cleanup; never mutate server-thread state here.
                     }
                 });
-                if (firstInferenceAnnounced.compareAndSet(false, true)) {
-                    LearningChatNotifier.broadcast(
-                            minecraftServer,
-                            "初回推論を開始しました。device=" + workerStatus.device()
-                    );
-                }
             } catch (RuntimeException exception) {
                 inFlightMaids.remove(maidUuid);
                 MaidMind.LOGGER.warn(
@@ -325,6 +319,23 @@ public final class UnifiedCombatInferenceRuntime {
                     unwrap(exception)
             );
             return;
+        }
+
+        // Announce only after a real inference response exists and a player can receive the chat message.
+        MinecraftServer activeServer = server;
+        if (activeServer.getPlayerList().getPlayerCount() > 0
+                && firstInferenceAnnounced.compareAndSet(false, true)) {
+            String device = workerStatus == null ? "unknown" : workerStatus.device();
+            LearningChatNotifier.broadcast(
+                    activeServer,
+                    "初回推論が正常に実行されました。device=" + device
+            );
+            MaidMind.LOGGER.info(
+                    "[UnifiedPolicy] First successful inference announced: maid={} gameTime={} device={}",
+                    maidUuid,
+                    observationGameTime,
+                    device
+            );
         }
 
         CombatActionSequence sequence = inferenceResult.sequence();
