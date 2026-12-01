@@ -28,6 +28,8 @@ run/saves/*/*
 !run/saves/*/maidmind/
 run/saves/*/maidmind/*
 !run/saves/*/maidmind/**
+# Track reproducible MaidMind evaluation results
+!run/saves/*/maidmind/*.csv
 
 logs/
 crash-reports/
