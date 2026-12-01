@@ -1,5 +1,6 @@
 package com.bigmoon77.maidmind.config;
 
+import com.bigmoon77.maidmind.integration.tlm.UnifiedPolicyPaths;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -49,12 +50,12 @@ public final class MaidMindConfig {
                             "The training scripts are resolved relative to this file: ../dataset/prepare_sequence_dataset.py and sibling training scripts.",
                             "This path must point to an existing file; relative paths are rejected."
                     )
-                    .define("unified_policy_worker_script", "");
+                    .define("unified_policy_worker_script", UnifiedPolicyPaths.discoverWorkerScript());
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
             BUILDER.comment(
-                            "Absolute path to the unified combat policy checkpoint file.",
-                            "The file may be absent before the first training run; its parent directory is created during server startup if needed.",
+                            "World-specific unified combat policy checkpoint. Leave empty to use the current world's maidmind/unified_combat_policy.pt automatically.",
+                            "The file is created by the first successful bootstrap training run when it does not exist.",
                             "Relative paths and directory paths are rejected."
                     )
                     .define("unified_policy_checkpoint", "");
