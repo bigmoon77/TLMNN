@@ -42,7 +42,7 @@ This tool only prepares and validates samples. It does not train or modify a mod
 
 ## First policy initialization and subsequent learning
 
-When the configured unified-policy checkpoint does not exist, the mod initializes it from recorded complete action sequences. In continuous mode, the default trigger is 64 newly recorded sequences; in batch mode, use `/maidmind learning train` after collecting at least two sequences. The initial behavior-cloning epoch count is controlled by the server config key `learning_initialization_epochs` (default: 50).
+When the configured unified-policy checkpoint does not exist, the mod initializes it from recorded complete action sequences. Before a first model exists, enable the server config key `enable_tlm_sequence_demonstrations=true` so the existing TLM melee AI supplies teacher sequences; this recorder observes paths and targets without issuing commands. In continuous mode, the default trigger is 64 newly recorded sequences; in batch mode, use `/maidmind learning train` after collecting at least two sequences. The initial behavior-cloning epoch count is controlled by the server config key `learning_initialization_epochs` (default: 50).
 
 The initial candidate is trained with `unified_combat_policy.py`. Once its inference worker starts successfully, the candidate is promoted to the configured checkpoint path. Later training runs use `reinforcement_trainer.py` to update the existing model with sequence rewards.
 

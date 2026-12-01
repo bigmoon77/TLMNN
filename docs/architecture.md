@@ -265,6 +265,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 ### Initial checkpoint bootstrap
 
 - A fresh world may have no `unified_combat_policy.pt`. In this state the inference runtime stays idle while sequence collection continues.
+- The first sequences must come from a teacher source because the neural policy cannot generate actions before its first checkpoint. Enable `enable_tlm_sequence_demonstrations=true` to record the existing TLM melee navigation and attack behavior without taking control away from TLM.
 - Continuous learning waits for the configured number of new complete sequence experiences; batch mode waits for `/maidmind learning train`.
 - When the checkpoint is absent or empty, the training manager uses the behavior-cloning trainer in `tools/training/unified_combat_policy.py` to create a first candidate from the converted sequence dataset. The initialization epoch count is configurable through `learning_initialization_epochs`.
 - When a valid checkpoint already exists, subsequent updates continue to use `reinforcement_trainer.py` and REINFORCE.

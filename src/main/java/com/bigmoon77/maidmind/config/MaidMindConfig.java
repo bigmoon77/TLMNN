@@ -20,7 +20,8 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.BooleanValue ENABLE_TLM_SEQUENCE_DEMONSTRATIONS =
             BUILDER.comment(
                             "Records optional Touhou Little Maid melee path/attack demonstrations for unified-policy training.",
-                            "This only records labels; it does not replace or split the deployed neural policy."
+                            "This only records labels; it does not replace or split the deployed neural policy.",
+                            "Enable this while bootstrapping a first policy when no trained checkpoint exists."
                     )
                     .define("enable_tlm_sequence_demonstrations", false);
 
