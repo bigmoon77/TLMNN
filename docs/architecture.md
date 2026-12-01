@@ -512,6 +512,14 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - The settings are shared by all players in that world, matching the existing operator-only command permissions; they are not stored per-player.
 
 
+## Automatic policy paths and first-run bootstrap
+
+- The inference worker path is discovered by walking upward from the process working directory for `tools/training/inference_worker.py`; an explicit absolute server-config path overrides discovery.
+- An empty checkpoint setting resolves to `<world-save>/maidmind/unified_combat_policy.pt`. Each world therefore owns its checkpoint alongside its sequence experience data.
+- A new world starts in `continuous` learning mode. Existing worlds keep their persisted mode.
+- Until the first non-empty checkpoint exists, TLM melee path/attack demonstrations are collected automatically so the initial behavior-cloning run has sequence data. After the first checkpoint is activated, automatic bootstrap demonstrations stop unless the optional demonstration setting is enabled.
+- The trainer creates the checkpoint parent directory and performs initial behavior cloning after the configured sequence threshold is reached. The inference worker starts after the candidate checkpoint passes worker/schema validation and is safely activated.
+
 ## Unified combat movement speed limits
 
 - The unified policy outputs waypoint coordinates and action tokens; it does not provide a free-form movement velocity.
