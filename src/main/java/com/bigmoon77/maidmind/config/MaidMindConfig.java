@@ -22,7 +22,7 @@ public final class MaidMindConfig {
             BUILDER.comment(
                             "Records optional Touhou Little Maid melee path/attack demonstrations for unified-policy training.",
                             "This only records labels; it does not replace or split the deployed neural policy.",
-                            "Enable this while bootstrapping a first policy when no trained checkpoint exists."
+                            "Demonstrations are collected automatically while the first checkpoint is being bootstrapped."
                     )
                     .define("enable_tlm_sequence_demonstrations", false);
 
