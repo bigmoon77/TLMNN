@@ -51,6 +51,14 @@ def main() -> int:
     parser.add_argument("--contrastive-weight", type=float, default=0.1)
     parser.add_argument("--contrastive-temperature", type=float, default=0.1)
     parser.add_argument("--target-temperature", type=float, default=0.2)
+    parser.add_argument(
+        "--state-similarity-weight", type=float, default=0.75,
+        help="weight of state similarity in retrieval targets; the remainder uses reward similarity",
+    )
+    parser.add_argument(
+        "--reward-similarity-scale", type=float, default=0.25,
+        help="distance scale for transformed-reward similarity in retrieval targets",
+    )
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
@@ -59,6 +67,10 @@ def main() -> int:
         parser.error("epochs and learning-rate must be positive; batch-size must be at least 2")
     if args.reward_weight < 0.0 or args.contrastive_weight < 0.0:
         parser.error("loss weights must be non-negative")
+    if not 0.0 <= args.state_similarity_weight <= 1.0:
+        parser.error("--state-similarity-weight must be between zero and one")
+    if args.reward_similarity_scale <= 0.0:
+        parser.error("--reward-similarity-scale must be positive")
     if not 0.0 < args.validation_fraction < 0.5:
         parser.error("--validation-fraction must be between zero and 0.5")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -113,7 +125,9 @@ def main() -> int:
         f"validation={validation_indices.size} observation_size={states.shape[1]} "
         f"latent_size={model.latent_size} epochs={args.epochs} device={device} "
         f"objective=independent_state_retrieval_reward_prediction "
-        f"reward_transform=log_tanh reward_transform_scale={reward_transform_scale:.6f}",
+        f"reward_transform=log_tanh reward_transform_scale={reward_transform_scale:.6f} "
+        f"state_similarity_weight={args.state_similarity_weight:.3f} "
+        f"reward_similarity_scale={args.reward_similarity_scale:.3f}",
         flush=True,
     )
 
@@ -138,7 +152,8 @@ def main() -> int:
                     reward_batch,
                     temperature=args.contrastive_temperature,
                     target_temperature=args.target_temperature,
-                    state_weight=1.0,
+                    reward_scale=args.reward_similarity_scale,
+                    state_weight=args.state_similarity_weight,
                 )
             else:
                 contrastive_loss = latent.new_zeros(())
@@ -198,8 +213,9 @@ def main() -> int:
                 "contrastive_weight": args.contrastive_weight,
                 "contrastive_temperature": args.contrastive_temperature,
                 "target_temperature": args.target_temperature,
-                "objective": "state_only_contrastive_plus_independent_reward_head",
-                "state_similarity_weight": 1.0,
+                "reward_similarity_scale": args.reward_similarity_scale,
+                "objective": "state_reward_semantic_contrastive_plus_independent_reward_head",
+                "state_similarity_weight": args.state_similarity_weight,
                 "reward_transform": "signed_log1p_tanh",
                 "reward_transform_scale": reward_transform_scale,
             },
