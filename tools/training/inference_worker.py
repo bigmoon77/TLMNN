@@ -73,8 +73,10 @@ class UnifiedPolicyInference:
                 episodic_query_checkpoint_path,
                 episodic_memory_path,
             )
-        if int(self.model_config.get("memory_size", 0)) > 0
-                and self.episodic_memory_runtime is None:
+        if (
+            int(self.model_config.get("memory_size", 0)) > 0
+            and self.episodic_memory_runtime is None
+        ):
             raise InferenceError(
                 "memory-conditioned policy requires episodic query checkpoint and memory bank"
             )
