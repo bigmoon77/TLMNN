@@ -64,6 +64,23 @@ public final class LearningTrainingManager {
         phase = "待機中";
         lastResult = "未実行";
         lastEpisodicMemoryResult = "未実行";
+        experiencePath = null;
+        trainingSnapshotPath = null;
+        schemaPath = null;
+        datasetPath = null;
+        converterScript = null;
+        trainerScript = null;
+        policyTrainerScript = null;
+        episodicMemoryTrainerScript = null;
+        episodicMemoryEvaluatorScript = null;
+        episodicMemoryCheckpointPath = null;
+        episodicMemoryBankPath = null;
+        episodicMemoryEvaluationCsvPath = null;
+        workerScriptPath = null;
+        activeCheckpointPath = null;
+        lastTrainingSampleCount = 0L;
+        lastAttemptedSampleCount = 0L;
+        tickCounter = 0;
         if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             lastResult = "統合方策は無効";
             MaidMind.LOGGER.info("[Learning] Unified combat policy is disabled; path validation and training setup are skipped");
