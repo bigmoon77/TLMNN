@@ -391,7 +391,12 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 - Train with `tools/training/train_observation_query_encoder.py`, exporting both a query checkpoint and a matching memory bank. The checkpoint format version is 3; the evaluator and runtime retain compatibility with version 2 checkpoints.
 - The persistent Python unified-policy worker accepts optional `--episodic-query-checkpoint` and `--episodic-memory` arguments. It validates schema fingerprints, input/latent dimensions, and exact training split indices, then retrieves the five nearest experiences from the current observation.
 - Forge server config exposes matching optional paths: `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory`. Both must be configured together. Empty values preserve the existing inference behavior.
-- The Java process protocol carries retrieved experience metadata back to the server runtime. The first integration stage logs retrieved experience metadata for diagnosis; it does not feed or alter the unified policy's action sequence. Policy conditioning on retrieved memories requires a subsequent architecture/training change and separate evaluation.
+- The Java process protocol includes the observation game time. Retrieval excludes every bank entry with `game_time >= current_game_time`, preventing same-tick and future experience leakage.
+- `tools/training/memory_conditioning.py` builds one 64-dimensional context by softmax-weighting the five nearest historical latent vectors (cosine similarity, temperature 0.1). An empty history produces a zero vector.
+- A memory-conditioned policy checkpoint declares `model_config.memory_size=64`. The policy projects the retrieved context into one additional Transformer encoder token, so the decoder can attend to episodic context while generating the complete action sequence. Legacy checkpoints omit this field and retain their original behavior.
+- `tools/training/train_memory_conditioned_policy.py` fine-tunes an existing policy checkpoint with chronological memory contexts. It reuses the query checkpoint's per-maid train/validation split and only exposes bank entries from strictly earlier game times for every sample.
+- The inference worker passes the retrieved context into the policy only when the checkpoint is memory-conditioned. It still returns retrieved metadata for diagnostics. A memory-conditioned checkpoint requires both configured query-checkpoint and memory-bank paths.
+- `reinforcement_trainer.py` also reconstructs the same historical contexts when updating a memory-conditioned checkpoint. The Forge training manager passes the configured query and bank paths to this stage.
 
 
 ### Independent state-retrieval and reward-prediction heads
@@ -410,9 +415,17 @@ Evaluate with the standard held-out evaluator:
 py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto
 ```
 
-The evaluator and inference worker select the model architecture from the checkpoint format and retain compatibility with format versions 2 and 3. Runtime retrieval remains diagnostic and must stay disabled until held-out retrieval improves over the random-bank baseline.
+The evaluator and inference worker select the query encoder architecture from checkpoint format versions 2, 3, and 4. The two-head format is the current live-query model.
 
 
+
+The two-head checkpoint and bank can be connected to the combat policy with a separate fine-tuning step. Keep the original policy checkpoint unchanged and write the memory-conditioned candidate to a new path:
+
+```powershell
+py tools/training/train_memory_conditioned_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --episodic-query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --episodic-memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --output "run/saves/New World/maidmind/unified_combat_policy_memory.pt" --device auto
+```
+
+After validating the candidate, configure `unified_policy_checkpoint` to the new policy and set `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory` to the exact query checkpoint and bank used for fine-tuning. Do not pair a memory-conditioned policy with a different query encoder or bank: the runtime validates schema, latent size, and split identity. The original non-memory checkpoint remains usable by setting `unified_policy_checkpoint` back to its original file.
 
 ### Reward-aware candidate-generation experiment
 
