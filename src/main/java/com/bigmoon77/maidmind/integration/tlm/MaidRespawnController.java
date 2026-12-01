@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -48,13 +49,12 @@ public final class MaidRespawnController {
 
         CompoundTag savedData = new CompoundTag();
         maid.saveWithoutId(savedData);
-        removeTombstoneInventory(savedData);
-
         PendingRespawn pendingRespawn = new PendingRespawn(
                 serverLevel,
                 savedData,
                 maid.blockPosition(),
-                maid.getUUID()
+                maid.getUUID(),
+                maid.getOwnerUUID()
         );
         pendingRespawns.add(pendingRespawn);
 
@@ -106,19 +106,45 @@ public final class MaidRespawnController {
     }
 
     /**
-     * TLM transfers a dead owned maid's equipment and inventories into its
-     * tombstone. Remove those serialized fields from the respawn copy so that
-     * the tombstone remains the sole owner of those items.
+     * Suppresses the TLM tombstone created for a maid that has a pending
+     * automatic respawn. The maid's original NBT snapshot retains its inventory.
      */
-    private void removeTombstoneInventory(CompoundTag savedData) {
-        savedData.remove("ArmorItems");
-        savedData.remove("HandItems");
-        savedData.remove("MaidInventory");
-        savedData.remove("MaidBaubleInventory");
-        savedData.remove("MaidHideInventory");
-        savedData.remove("MaidTaskInventory");
-        savedData.remove("MaidBackpackData");
+    public boolean suppressTombstone(EntityTombstone tombstone) {
+        if (!(tombstone.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+
+        PendingRespawn nearestPending = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (PendingRespawn pending : pendingRespawns) {
+            if (pending.level != serverLevel || !pending.ownerUuid.equals(tombstone.getOwnerId())) {
+                continue;
+            }
+
+            double dx = pending.origin.getX() + 0.5 - tombstone.getX();
+            double dz = pending.origin.getZ() + 0.5 - tombstone.getZ();
+            double horizontalDistance = dx * dx + dz * dz;
+            if (horizontalDistance <= 4.0 && horizontalDistance < nearestDistance) {
+                nearestPending = pending;
+                nearestDistance = horizontalDistance;
+            }
+        }
+
+        if (nearestPending == null) {
+            return false;
+        }
+
+        // TLM registers the tombstone before adding it to the level.
+        // Discarding it removes that world-data entry as well.
+        tombstone.discard();
+        MaidMind.LOGGER.info(
+                "[リスポーン] 自動復活対象の墓生成を抑止しました: owner={} tombstone={}",
+                tombstone.getOwnerId(),
+                tombstone.getUUID()
+        );
+        return true;
     }
+
     private boolean tryRespawn(PendingRespawn pending) {
         BlockPos spawnPos = findSafeSpawnPosition(pending.level, pending.origin);
         if (spawnPos == null) {
@@ -215,14 +241,16 @@ public final class MaidRespawnController {
         private final CompoundTag savedData;
         private final BlockPos origin;
         private final java.util.UUID maidUuid;
+        private final java.util.UUID ownerUuid;
         private int delayTicks = INITIAL_DELAY_TICKS;
         private int attempts;
 
-        private PendingRespawn(ServerLevel level, CompoundTag savedData, BlockPos origin, java.util.UUID maidUuid) {
+        private PendingRespawn(ServerLevel level, CompoundTag savedData, BlockPos origin, java.util.UUID maidUuid, java.util.UUID ownerUuid) {
             this.level = level;
             this.savedData = savedData.copy();
             this.origin = origin.immutable();
             this.maidUuid = maidUuid;
+            this.ownerUuid = ownerUuid;
         }
     }
 }
