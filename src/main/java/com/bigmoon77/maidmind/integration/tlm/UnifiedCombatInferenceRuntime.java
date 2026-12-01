@@ -150,15 +150,18 @@ public final class UnifiedCombatInferenceRuntime {
             return;
         }
         tryStartCheckpointSwap();
-        if (policyProcess == null || !workerReady || checkpointSwapStarting
-                || minecraftServer != server
-                || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
-            return;
-        }
+
+        // Accepted gameplay sequences must keep progressing even if inference
+        // is unavailable or new inference is temporarily disabled.
         for (EntityMaid activeMaid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(activeMaid.getUUID())) {
                 UnifiedCombatSequenceExecutor.INSTANCE.tick(activeMaid);
             }
+        }
+
+        if (policyProcess == null || !workerReady || checkpointSwapStarting
+                || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
+            return;
         }
         reportMetricsIfDue();
         int intervalTicks = MaidMindConfig.UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS.get();
