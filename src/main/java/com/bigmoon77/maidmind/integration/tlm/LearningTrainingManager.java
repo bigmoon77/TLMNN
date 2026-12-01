@@ -441,6 +441,9 @@ public final class LearningTrainingManager {
                     sampleCount, fileSize(candidatePath), elapsedMillis(startedNanos)
             );
         } catch (Exception exception) {
+            if (!trainingSucceeded) {
+                activationQueued.set(false);
+            }
             if (stopping || server == null) {
                 lastResult = "サーバー終了により中断";
                 phase = "中断";
