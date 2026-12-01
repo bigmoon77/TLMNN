@@ -259,14 +259,23 @@ Only enable runtime retrieval after retrieved reward and action similarity outpe
 
 ### Connect episodic retrieval to the Minecraft inference worker
 
-The persistent Python worker can optionally load the observation query checkpoint and latent bank alongside the unified combat policy. It computes the current-observation query, retrieves the five nearest episodes, and returns their maid UUID, game time, reward, and similarity with the policy response. Java validates and logs the results on the server thread. Retrieval is diagnostic in this first integration stage: it does not modify or override the unified policy's action sequence.
+The persistent Python worker loads the current-observation query checkpoint and matching latent bank alongside the unified combat policy. It retrieves up to five similar episodes and constructs a 64-dimensional context from their latent vectors. Retrieval is restricted to entries with `game_time < current_game_time`, so same-tick and future experiences are excluded.
 
-Set both optional server config entries to non-empty paths to enable retrieval:
+A legacy policy checkpoint (without `model_config.memory_size`) continues to run without memory conditioning and only reports retrieval diagnostics. A memory-conditioned checkpoint declares `memory_size=64`; the retrieved context is projected into an additional Transformer encoder token and can influence the generated movement/attack sequence.
 
-- `unified_policy_episodic_query_checkpoint`: the `episodic_memory_query_reward.pt` file.
-- `unified_policy_episodic_memory`: the matching `episodic_memory_bank_query_reward.npz` file.
+First create a memory-conditioned policy checkpoint from the existing policy and two-head memory artifacts:
 
-Leave both empty to run the existing policy without episodic retrieval. The worker validates schema fingerprints, observation width, latent width, and exact training-bank indices before becoming ready.
+```powershell
+py tools/training/train_memory_conditioned_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --episodic-query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --episodic-memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --output "run/saves/New World/maidmind/unified_combat_policy_memory.pt" --device auto
+```
+
+After validating the output, configure:
+
+- `unified_policy_checkpoint`: the new `unified_combat_policy_memory.pt`.
+- `unified_policy_episodic_query_checkpoint`: the exact `episodic_memory_query_two_head.pt` used during fine-tuning.
+- `unified_policy_episodic_memory`: its matching `episodic_memory_bank_query_two_head.npz`.
+
+The worker validates schema fingerprints, observation width, latent width, and exact training-bank indices before becoming ready. A memory-conditioned policy refuses to start if either memory artifact is missing or incompatible.
 
 
 ### Evaluate live-observation episodic-memory retrieval
@@ -291,7 +300,7 @@ py tools/training/train_observation_query_encoder.py --dataset "run/saves/New Wo
 py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto
 ```
 
-Compare held-out reward prediction, retrieved reward, top-decile Precision@5, positive-reward rate, and action-histogram cosine against the random-bank baseline. Keep runtime retrieval disabled until retrieval quality is consistently better than random.
+Compare held-out reward prediction, retrieved reward, top-decile Precision@5, positive-reward rate, and action-histogram cosine against the random-bank baseline. The two-head encoder is the current candidate for memory-conditioned policy training; the separate policy fine-tuning step below is required before retrieved context can influence action generation.
 
 
 
