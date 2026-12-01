@@ -22,8 +22,8 @@ The setting is server-session state and resets to `disabled` when the server sta
 ## Respawn flow
 
 1. On `LivingDeathEvent`, the controller checks that automatic respawn is enabled and that the maid has an owner UUID.
-2. The complete maid entity data is copied to NBT before TLM processes its death removal.
-3. TLM's `MaidTombstoneEvent` is cancelled for that maid because the saved NBT already contains the inventory and equipment. This prevents the normal tombstone from duplicating those items.
+2. The maid entity data is copied to NBT before TLM processes its death removal. Inventory, baubles, equipment, and backpack data are removed from this copy because TLM transfers them into its normal tombstone.
+3. TLM creates its normal tombstone. The respawn copy omits inventory, baubles, equipment, and backpack data, so the tombstone remains the sole owner of those items.
 4. After a 20-tick delay, the server searches nearby loaded chunks for a position with sturdy ground, two blocks of collision-free headroom, no fluid, and no known hazardous blocks.
 5. A new `EntityMaid` is created and loaded from the saved NBT. Its health is restored to maximum, its velocity is cleared, and it is added to the original dimension.
 6. The new entity is registered by the normal entity-join event and becomes visible to the observation and inference systems.
@@ -35,5 +35,5 @@ The search checks up to 24 candidate columns per tick and continues retrying whe
 - Only owned/tamed maids are automatically recreated. Unowned maids retain normal TLM death behavior.
 - The respawn mode is not persisted between server sessions.
 - A queued respawn is held in server memory. Stopping the server during the short delay before respawn can discard that pending operation; avoid stopping the server immediately after a maid dies in automatic mode.
-- The recreated maid receives a new entity UUID. Owner UUID and TLM entity data are restored from NBT, but external systems that key data by the old entity UUID may treat it as a new entity.
+- The recreated maid receives a new entity UUID. Owner UUID and non-inventory TLM entity data are restored from NBT, but external systems that key data by the old entity UUID may treat it as a new entity.
 - The safe-position search is intentionally limited to loaded chunks and nearby vertical space. It avoids common hazards, but cannot guarantee safety from every modded block or future environmental change.
