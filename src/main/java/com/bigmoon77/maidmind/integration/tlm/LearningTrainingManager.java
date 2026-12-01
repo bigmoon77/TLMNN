@@ -37,12 +37,18 @@ public final class LearningTrainingManager {
     private Path datasetPath;
     private Path converterScript;
     private Path trainerScript;
+    private Path episodicMemoryTrainerScript;
+    private Path episodicMemoryEvaluatorScript;
+    private Path episodicMemoryCheckpointPath;
+    private Path episodicMemoryBankPath;
+    private Path episodicMemoryEvaluationCsvPath;
     private Path activeCheckpointPath;
     private long lastTrainingSampleCount;
     private long lastAttemptedSampleCount;
     private int tickCounter;
     private volatile Process trainingProcess;
     private volatile String lastResult = "未実行";
+    private volatile String lastEpisodicMemoryResult = "未実行";
     private volatile String phase = "待機中";
     private volatile boolean stopping;
 
@@ -73,6 +79,11 @@ public final class LearningTrainingManager {
         datasetPath = experiencePath.resolveSibling("combat_sequence_dataset.npz");
         converterScript = toolsDirectory.resolve("dataset").resolve("prepare_sequence_dataset.py");
         trainerScript = trainingDirectory.resolve("reinforcement_trainer.py");
+        episodicMemoryTrainerScript = trainingDirectory.resolve("train_observation_query_encoder.py");
+        episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
+        episodicMemoryCheckpointPath = experiencePath.resolveSibling("episodic_memory_query_online.pt");
+        episodicMemoryBankPath = experiencePath.resolveSibling("episodic_memory_bank_query_online.npz");
+        episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling("episodic_memory_online_reranking.csv");
         activeCheckpointPath = checkpoint;
         lastTrainingSampleCount = 0L;
         lastAttemptedSampleCount = 0L;
@@ -81,6 +92,11 @@ public final class LearningTrainingManager {
         MaidMind.LOGGER.info(
                 "[Learning] Training manager initialized: experiences={} converter={} trainer={} checkpoint={}",
                 experiencePath, converterScript, trainerScript, activeCheckpointPath
+        );
+        MaidMind.LOGGER.info(
+                "[Learning][EpisodicMemory] Background trainer configured: trainer={} evaluator={} checkpoint={} bank={} evaluation={}",
+                episodicMemoryTrainerScript, episodicMemoryEvaluatorScript,
+                episodicMemoryCheckpointPath, episodicMemoryBankPath, episodicMemoryEvaluationCsvPath
         );
     }
 
@@ -169,6 +185,8 @@ public final class LearningTrainingManager {
                     fileSize(datasetPath)
             );
 
+            runEpisodicMemoryTraining(sampleCount);
+
             phase = "REINFORCE学習";
             Files.deleteIfExists(candidatePath);
             runCommand(
@@ -235,6 +253,80 @@ public final class LearningTrainingManager {
             MaidMind.LOGGER.info(
                     "[Learning] Training worker finished: phase={} samples={} elapsedMs={} experienceBytes={}",
                     phase, sampleCount, elapsedMillis(startedNanos), fileSize(experiencePath)
+            );
+        }
+    }
+
+    private void runEpisodicMemoryTraining(long sampleCount) {
+        if (!Files.isRegularFile(episodicMemoryTrainerScript)
+                || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
+            lastEpisodicMemoryResult = "学習スクリプトが見つからない";
+            MaidMind.LOGGER.warn(
+                    "[Learning][EpisodicMemory] Trainer or evaluator script is unavailable: trainer={} evaluator={}",
+                    episodicMemoryTrainerScript, episodicMemoryEvaluatorScript
+            );
+            return;
+        }
+
+        long startedNanos = System.nanoTime();
+        try {
+            phase = "経験検索モデル学習";
+            Files.deleteIfExists(episodicMemoryCheckpointPath);
+            Files.deleteIfExists(episodicMemoryBankPath);
+            Files.deleteIfExists(episodicMemoryEvaluationCsvPath);
+            runCommand(
+                    "episodic_memory_training",
+                    MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
+                    episodicMemoryTrainerScript.toString(),
+                    "--dataset", datasetPath.toString(),
+                    "--output", episodicMemoryCheckpointPath.toString(),
+                    "--memory-output", episodicMemoryBankPath.toString(),
+                    "--epochs", Integer.toString(MaidMindConfig.LEARNING_EPISODIC_MEMORY_EPOCHS.get()),
+                    "--state-similarity-weight", "1.0",
+                    "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+            );
+            if (!Files.isRegularFile(episodicMemoryCheckpointPath)
+                    || Files.size(episodicMemoryCheckpointPath) == 0L
+                    || !Files.isRegularFile(episodicMemoryBankPath)
+                    || Files.size(episodicMemoryBankPath) == 0L) {
+                throw new IOException("Episodic-memory training did not produce both checkpoint and bank");
+            }
+
+            phase = "経験検索モデル評価";
+            runCommand(
+                    "episodic_memory_evaluation",
+                    MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
+                    episodicMemoryEvaluatorScript.toString(),
+                    "--dataset", datasetPath.toString(),
+                    "--query-checkpoint", episodicMemoryCheckpointPath.toString(),
+                    "--memory", episodicMemoryBankPath.toString(),
+                    "--top-k", "5",
+                    "--reranking-csv", episodicMemoryEvaluationCsvPath.toString(),
+                    "--reranking-candidate-sizes", "100", "250", "500", "1000",
+                    "--reranking-reward-weights", "0.0", "0.5", "1.0", "1.5", "2.0",
+                    "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+            );
+            if (!Files.isRegularFile(episodicMemoryEvaluationCsvPath)
+                    || Files.size(episodicMemoryEvaluationCsvPath) == 0L) {
+                throw new IOException("Episodic-memory evaluation did not produce its reranking report");
+            }
+
+            lastEpisodicMemoryResult = "評価完了: samples=" + sampleCount
+                    + ", checkpoint=" + episodicMemoryCheckpointPath.getFileName()
+                    + ", report=" + episodicMemoryEvaluationCsvPath.getFileName();
+            MaidMind.LOGGER.info(
+                    "[Learning][EpisodicMemory] Candidate trained and evaluated: samples={} checkpointBytes={} bankBytes={} reportBytes={} elapsedMs={}",
+                    sampleCount,
+                    fileSize(episodicMemoryCheckpointPath),
+                    fileSize(episodicMemoryBankPath),
+                    fileSize(episodicMemoryEvaluationCsvPath),
+                    elapsedMillis(startedNanos)
+            );
+        } catch (Exception exception) {
+            lastEpisodicMemoryResult = "失敗: " + exception.getMessage();
+            MaidMind.LOGGER.warn(
+                    "[Learning][EpisodicMemory] Background training/evaluation failed; policy training will continue",
+                    exception
             );
         }
     }
@@ -327,7 +419,8 @@ public final class LearningTrainingManager {
                 + ", phase=" + phase
                 + ", samples=" + countExperiences()
                 + ", experienceBytes=" + fileSize(experiencePath)
-                + ", lastResult=" + lastResult;
+                + ", lastResult=" + lastResult
+                + ", episodicMemory=" + lastEpisodicMemoryResult;
     }
 
     private static long fileSize(Path path) {
