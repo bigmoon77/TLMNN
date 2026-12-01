@@ -57,6 +57,14 @@
 
 
 
+## Ranged combat and finite ammunition
+- The unified policy observation includes arrow count, firework-rocket count, and whether a bow or crossbow is held, in addition to the existing item-slot inventory representation.
+- `ATTACK_TARGET` fires one vanilla arrow when a bow or crossbow is held, ammunition exists in the maid inventory, the target is visible, and it is within the weapon-specific range. Bow shots use full draw strength; crossbow shots use crossbow projectile speed and a reload cooldown.
+- If ranged firing is unavailable, the executor retains its existing melee fallback and approach behavior.
+- Arrow and firework consumption costs are configurable and measured from net inventory-count changes between sequence observations. Positive count changes are not penalized.
+- The feature schema version is incremented because the numeric observation vector changed. Old checkpoints and sequence samples with the previous fingerprint must not be mixed with new training data.
+- Crossbow firework rockets, multishot, and the native loading animation are not yet implemented.
+
 ## Unified combat movement speed
 - The unified policy emits movement destinations, not an unrestricted velocity or speed value.
 - `UnifiedCombatSequenceExecutor` caps the TLM `MoveControl` speed modifier at `1.0`, using the maid's normal `Attributes.MOVEMENT_SPEED` as the base.
