@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.MinecraftServer;
 
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -68,7 +69,9 @@ public final class UnifiedCombatInferenceRuntime {
         String episodicMemoryValue = MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
         if (workerValue.isEmpty() || checkpointValue.isEmpty()) {
             MaidMind.LOGGER.error(
-                    "[UnifiedPolicy] Worker script and checkpoint paths must be configured"
+                    "[UnifiedPolicy] Required paths are empty: unified_policy_worker_script='{}' unified_policy_checkpoint='{}'. Set both to absolute file paths in maidmind-server.toml.",
+                    workerValue,
+                    checkpointValue
             );
             return;
         }
@@ -79,15 +82,72 @@ public final class UnifiedCombatInferenceRuntime {
             );
             return;
         }
-        episodicQueryCheckpointPath = episodicQueryValue.isEmpty()
-                ? null : Path.of(episodicQueryValue).toAbsolutePath().normalize();
-        episodicMemoryPath = episodicMemoryValue.isEmpty()
-                ? null : Path.of(episodicMemoryValue).toAbsolutePath().normalize();
 
-        Path workerPath = Path.of(workerValue).toAbsolutePath().normalize();
-        Path checkpointPath = Path.of(checkpointValue).toAbsolutePath().normalize();
+        Path workerPath;
+        Path checkpointPath;
+        Path episodicQueryPath = null;
+        Path episodicBankPath = null;
+        try {
+            workerPath = Path.of(workerValue);
+            checkpointPath = Path.of(checkpointValue);
+            if (!episodicQueryValue.isEmpty()) {
+                episodicQueryPath = Path.of(episodicQueryValue);
+                episodicBankPath = Path.of(episodicMemoryValue);
+            }
+        } catch (InvalidPathException exception) {
+            MaidMind.LOGGER.error("[UnifiedPolicy] Invalid path in server config", exception);
+            return;
+        }
+
+        if (!workerPath.isAbsolute() || !checkpointPath.isAbsolute()
+                || (episodicQueryPath != null && !episodicQueryPath.isAbsolute())
+                || (episodicBankPath != null && !episodicBankPath.isAbsolute())) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Worker, checkpoint, and episodic-memory paths must be absolute: worker={} checkpoint={} episodicQuery={} episodicMemory={}",
+                    workerPath,
+                    checkpointPath,
+                    episodicQueryPath,
+                    episodicBankPath
+            );
+            return;
+        }
+
+        workerPath = workerPath.normalize();
+        checkpointPath = checkpointPath.normalize();
+        episodicQueryCheckpointPath = episodicQueryPath == null ? null : episodicQueryPath.normalize();
+        episodicMemoryPath = episodicBankPath == null ? null : episodicBankPath.normalize();
+
         if (!Files.isRegularFile(workerPath)) {
-            MaidMind.LOGGER.error("[UnifiedPolicy] Inference worker script does not exist: {}", workerPath);
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Inference worker script does not exist or is not a file: {}",
+                    workerPath
+            );
+            return;
+        }
+        if (Files.isDirectory(checkpointPath)) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Checkpoint path points to a directory, not a file: {}",
+                    checkpointPath
+            );
+            return;
+        }
+        Path checkpointDirectory = checkpointPath.getParent();
+        if (checkpointDirectory == null || !Files.isDirectory(checkpointDirectory)) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Checkpoint parent directory does not exist: checkpoint={} parent={}",
+                    checkpointPath,
+                    checkpointDirectory
+            );
+            return;
+        }
+        if (episodicQueryCheckpointPath != null
+                && (!Files.isRegularFile(episodicQueryCheckpointPath)
+                || !Files.isRegularFile(episodicMemoryPath))) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Episodic-memory files are missing: queryCheckpoint={} memoryBank={}",
+                    episodicQueryCheckpointPath,
+                    episodicMemoryPath
+            );
             return;
         }
         if (!Files.isRegularFile(checkpointPath)) {
