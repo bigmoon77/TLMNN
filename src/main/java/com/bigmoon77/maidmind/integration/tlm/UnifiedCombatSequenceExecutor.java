@@ -43,8 +43,7 @@ public final class UnifiedCombatSequenceExecutor {
     private static final double MAX_MOVEMENT_SPEED_MODIFIER = 1.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.36;
     private static final double ATTACK_RANGE_SQUARED = 6.25;
-    private static final double BOW_RANGE_SQUARED = 1024.0;
-    private static final double CROSSBOW_RANGE_SQUARED = 1600.0;
+
     private static final int MAX_MOVE_TICKS = 200;
 
     private final Map<UUID, Execution> executions = new HashMap<>();
@@ -59,6 +58,10 @@ public final class UnifiedCombatSequenceExecutor {
 
     public int getActiveExecutionCount() {
         return executions.size();
+    }
+
+    public int getRemainingRangedCooldown(UUID maidUuid) {
+        return Math.max(0, rangedCooldowns.getOrDefault(maidUuid, 0));
     }
 
     /**
@@ -259,14 +262,14 @@ public final class UnifiedCombatSequenceExecutor {
 
         RangedWeapon rangedWeapon = findRangedWeapon(maid);
         if (rangedWeapon != null) {
-            double rangeSquared = rangedWeapon.crossbow() ? CROSSBOW_RANGE_SQUARED : BOW_RANGE_SQUARED;
-            if (maid.distanceToSqr(target) <= rangeSquared && maid.hasLineOfSight(target)) {
-                if (rangedCooldowns.containsKey(maid.getUUID())) {
+            if (maid.distanceToSqr(target) <= rangedWeapon.rangeSquared()
+                    && maid.hasLineOfSight(target)) {
+                if (getRemainingRangedCooldown(maid.getUUID()) > 0) {
                     maid.getMoveControl().setWantedPosition(maid.getX(), maid.getY(), maid.getZ(), 0.0);
                     return;
                 }
                 if (fireArrow(maid, target, rangedWeapon)) {
-                    rangedCooldowns.put(maid.getUUID(), rangedWeapon.crossbow() ? 25 : 20);
+                    rangedCooldowns.put(maid.getUUID(), rangedWeapon.cooldownTicks());
                     advance(execution);
                     return;
                 }
@@ -294,18 +297,19 @@ public final class UnifiedCombatSequenceExecutor {
 
     private RangedWeapon findRangedWeapon(EntityMaid maid) {
         ItemStack mainHand = maid.getMainHandItem();
-        if (mainHand.getItem() instanceof BowItem) {
-            return new RangedWeapon(InteractionHand.MAIN_HAND, mainHand, false);
+        RangedWeapon mainHandWeapon = createRangedWeapon(InteractionHand.MAIN_HAND, mainHand);
+        if (mainHandWeapon != null) {
+            return mainHandWeapon;
         }
-        if (mainHand.getItem() instanceof CrossbowItem) {
-            return new RangedWeapon(InteractionHand.MAIN_HAND, mainHand, true);
+        return createRangedWeapon(InteractionHand.OFF_HAND, maid.getOffhandItem());
+    }
+
+    private RangedWeapon createRangedWeapon(InteractionHand hand, ItemStack stack) {
+        if (stack.getItem() instanceof BowItem) {
+            return new RangedWeapon(hand, stack, 32.0 * 32.0, 20, 3.0F, true);
         }
-        ItemStack offHand = maid.getOffhandItem();
-        if (offHand.getItem() instanceof BowItem) {
-            return new RangedWeapon(InteractionHand.OFF_HAND, offHand, false);
-        }
-        if (offHand.getItem() instanceof CrossbowItem) {
-            return new RangedWeapon(InteractionHand.OFF_HAND, offHand, true);
+        if (stack.getItem() instanceof CrossbowItem) {
+            return new RangedWeapon(hand, stack, 40.0 * 40.0, 25, 3.15F, false);
         }
         return null;
     }
@@ -332,13 +336,13 @@ public final class UnifiedCombatSequenceExecutor {
         projectile.setOwner(maid);
         net.minecraft.world.phys.Vec3 aim = target.getBoundingBox().getCenter()
                 .subtract(maid.getEyePosition());
-        float velocity = rangedWeapon.crossbow() ? 3.15F : BowItem.getPowerForTime(20) * 3.0F;
+        float velocity = rangedWeapon.projectileVelocity();
         projectile.shoot(aim.x, aim.y, aim.z, velocity, 1.0F);
         if (!maid.level().addFreshEntity(projectile)) {
             return false;
         }
 
-        boolean infinity = !rangedWeapon.crossbow() && ammunition.is(Items.ARROW)
+        boolean infinity = rangedWeapon.infinityAllowed() && ammunition.is(Items.ARROW)
                 && EnchantmentHelper.getItemEnchantmentLevel(
                         Enchantments.INFINITY_ARROWS, rangedWeapon.stack()
                 ) > 0;
@@ -353,7 +357,14 @@ public final class UnifiedCombatSequenceExecutor {
         return true;
     }
 
-    private record RangedWeapon(InteractionHand hand, ItemStack stack, boolean crossbow) {
+    private record RangedWeapon(
+            InteractionHand hand,
+            ItemStack stack,
+            double rangeSquared,
+            int cooldownTicks,
+            float projectileVelocity,
+            boolean infinityAllowed
+    ) {
     }
 
     private boolean isLiveWaypointSafe(
