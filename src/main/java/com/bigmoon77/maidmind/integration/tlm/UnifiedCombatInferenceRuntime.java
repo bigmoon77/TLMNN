@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Owns the unified policy process and schedules non-blocking inference only for
@@ -26,6 +27,7 @@ public final class UnifiedCombatInferenceRuntime {
     private static final int METRICS_INTERVAL_TICKS = 100;
 
     private final Set<UUID> inFlightMaids = new HashSet<>();
+    private final AtomicBoolean firstInferenceAnnounced = new AtomicBoolean(false);
     private volatile UnifiedPolicyProcess policyProcess;
     private volatile UnifiedPolicyProcess candidateProcess;
     private volatile Path pendingCheckpointPath;
@@ -50,6 +52,7 @@ public final class UnifiedCombatInferenceRuntime {
     public void start(MinecraftServer minecraftServer) {
         stop();
         server = minecraftServer;
+        firstInferenceAnnounced.set(false);
         workerReady = false;
         workerStatus = null;
         checkpointSwapStarting = false;
@@ -195,6 +198,13 @@ public final class UnifiedCombatInferenceRuntime {
                 }
                 workerStatus = status;
                 workerReady = true;
+                if (server == minecraftServer
+                        && firstInferenceAnnounced.compareAndSet(false, true)) {
+                    LearningChatNotifier.broadcast(
+                            minecraftServer,
+                            "初回推論を開始しました。device=" + status.device()
+                    );
+                }
                 MaidMind.LOGGER.info(
                         "[UnifiedPolicy] Worker ready: schemaVersion={} fingerprint={} device={}",
                         status.schemaVersion(),
@@ -448,6 +458,12 @@ public final class UnifiedCombatInferenceRuntime {
             workerStatus = status;
             checkpointSwapStarting = false;
             workerReady = true;
+            if (firstInferenceAnnounced.compareAndSet(false, true)) {
+                LearningChatNotifier.broadcast(
+                        server,
+                        "初回推論を開始しました。device=" + status.device()
+                );
+            }
             if (previousProcess != null) {
                 previousProcess.close();
             }
