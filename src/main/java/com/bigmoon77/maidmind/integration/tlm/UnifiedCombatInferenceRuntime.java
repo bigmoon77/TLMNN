@@ -283,7 +283,7 @@ public final class UnifiedCombatInferenceRuntime {
 
     public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
         if (checkpointPath == null || !Files.isRegularFile(checkpointPath)
-                || server == null
+                || server == null || (policyProcess != null && !workerReady)
                 || pendingCheckpointPath != null || checkpointSwapStarting) {
             return false;
         }
