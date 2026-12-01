@@ -262,6 +262,15 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - The checkpoint stores the numeric schema fingerprint and enemy, terrain-block, and equipment vocabularies. Any Java inference bridge must validate these before accepting a model.
 
 
+### Initial checkpoint bootstrap
+
+- A fresh world may have no `unified_combat_policy.pt`. In this state the inference runtime stays idle while sequence collection continues.
+- Continuous learning waits for the configured number of new complete sequence experiences; batch mode waits for `/maidmind learning train`.
+- When the checkpoint is absent or empty, the training manager uses the behavior-cloning trainer in `tools/training/unified_combat_policy.py` to create a first candidate from the converted sequence dataset. The initialization epoch count is configurable through `learning_initialization_epochs`.
+- When a valid checkpoint already exists, subsequent updates continue to use `reinforcement_trainer.py` and REINFORCE.
+- Candidate activation starts a new inference worker even when no previous worker exists. The checkpoint is persisted only after the candidate worker reports ready; schema checks remain active when replacing an existing worker.
+- The first policy is therefore seeded by recorded complete action sequences. It is not trained from an empty dataset: at least two valid sequences are required by the dataset/trainer pipeline, and the normal continuous threshold is 64 new sequences.
+
 ### Optional demonstration collection
 
 - Set the server config key `enable_tlm_sequence_demonstrations=true` to record TLM's existing melee navigation path and attack target as ordered demonstration labels.

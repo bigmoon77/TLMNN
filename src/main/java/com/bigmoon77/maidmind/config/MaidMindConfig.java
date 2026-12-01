@@ -113,6 +113,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("learning_continuous_sample_threshold", 64, 2, 4096);
 
+    public static final ForgeConfigSpec.IntValue LEARNING_INITIALIZATION_EPOCHS =
+            BUILDER.comment(
+                            "Supervised behavior-cloning epochs used only when the unified policy checkpoint does not exist.",
+                            "This creates the first deployable policy from recorded complete action sequences."
+                    )
+                    .defineInRange("learning_initialization_epochs", 50, 1, 500);
+
     public static final ForgeConfigSpec.IntValue LEARNING_TRAINING_EPOCHS =
             BUILDER.comment("REINFORCE update epochs per training run.")
                     .defineInRange("learning_training_epochs", 4, 1, 32);

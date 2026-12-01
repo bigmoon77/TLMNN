@@ -86,14 +86,24 @@ public final class UnifiedCombatInferenceRuntime {
 
         Path workerPath = Path.of(workerValue).toAbsolutePath().normalize();
         Path checkpointPath = Path.of(checkpointValue).toAbsolutePath().normalize();
-        if (!Files.isRegularFile(workerPath) || !Files.isRegularFile(checkpointPath)
-                || (episodicQueryCheckpointPath != null
-                && (!Files.isRegularFile(episodicQueryCheckpointPath)
-                || !Files.isRegularFile(episodicMemoryPath)))) {
-            MaidMind.LOGGER.error(
-                    "[UnifiedPolicy] Worker or checkpoint file does not exist: worker={} checkpoint={}",
-                    workerPath,
+        if (!Files.isRegularFile(workerPath)) {
+            MaidMind.LOGGER.error("[UnifiedPolicy] Inference worker script does not exist: {}", workerPath);
+            return;
+        }
+        if (!Files.isRegularFile(checkpointPath)) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] No initial checkpoint exists yet: {}. The learning manager will create one after enough sequence experiences are collected.",
                     checkpointPath
+            );
+            return;
+        }
+        if (episodicQueryCheckpointPath != null
+                && (!Files.isRegularFile(episodicQueryCheckpointPath)
+                || !Files.isRegularFile(episodicMemoryPath))) {
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Episodic-memory files are missing: queryCheckpoint={} memoryBank={}",
+                    episodicQueryCheckpointPath,
+                    episodicMemoryPath
             );
             return;
         }
@@ -273,7 +283,7 @@ public final class UnifiedCombatInferenceRuntime {
 
     public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
         if (checkpointPath == null || !Files.isRegularFile(checkpointPath)
-                || server == null || policyProcess == null || !workerReady
+                || server == null
                 || pendingCheckpointPath != null || checkpointSwapStarting) {
             return false;
         }
@@ -312,7 +322,7 @@ public final class UnifiedCombatInferenceRuntime {
             candidateProcess = candidate;
         } catch (RuntimeException exception) {
             checkpointSwapStarting = false;
-            workerReady = true;
+            workerReady = policyProcess != null;
             MaidMind.LOGGER.error("[UnifiedPolicy] Could not configure candidate worker", exception);
             return;
         }
@@ -327,7 +337,7 @@ public final class UnifiedCombatInferenceRuntime {
                 candidate.close();
                 candidateProcess = null;
                 checkpointSwapStarting = false;
-                workerReady = true;
+                workerReady = policyProcess != null;
                 MaidMind.LOGGER.error(
                         "[UnifiedPolicy] Candidate checkpoint rejected; keeping current model",
                         unwrap(exception)
@@ -342,7 +352,7 @@ public final class UnifiedCombatInferenceRuntime {
                 candidate.close();
                 candidateProcess = null;
                 checkpointSwapStarting = false;
-                workerReady = true;
+                workerReady = policyProcess != null;
                 MaidMind.LOGGER.error(
                         "[UnifiedPolicy] Candidate schema mismatch; keeping current model"
                 );

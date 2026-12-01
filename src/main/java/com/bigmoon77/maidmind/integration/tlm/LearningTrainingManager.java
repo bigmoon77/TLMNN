@@ -37,6 +37,7 @@ public final class LearningTrainingManager {
     private Path datasetPath;
     private Path converterScript;
     private Path trainerScript;
+    private Path policyTrainerScript;
     private Path episodicMemoryTrainerScript;
     private Path episodicMemoryEvaluatorScript;
     private Path episodicMemoryCheckpointPath;
@@ -80,6 +81,7 @@ public final class LearningTrainingManager {
         datasetPath = experiencePath.resolveSibling("combat_sequence_dataset.npz");
         converterScript = toolsDirectory.resolve("dataset").resolve("prepare_sequence_dataset.py");
         trainerScript = trainingDirectory.resolve("reinforcement_trainer.py");
+        policyTrainerScript = trainingDirectory.resolve("unified_combat_policy.py");
         episodicMemoryTrainerScript = trainingDirectory.resolve("train_observation_query_encoder.py");
         episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
         episodicMemoryCheckpointPath = experiencePath.resolveSibling("episodic_memory_query_online.pt");
@@ -191,39 +193,60 @@ public final class LearningTrainingManager {
                 throw new IOException("Minecraft server stopped during episodic-memory training");
             }
 
-            phase = "REINFORCE学習";
             Files.deleteIfExists(candidatePath);
-            java.util.List<String> reinforcementArguments = new java.util.ArrayList<>(
-                    java.util.List.of(
-                            trainerScript.toString(),
-                            "--dataset", datasetPath.toString(),
-                            "--checkpoint", activeCheckpointPath.toString(),
-                            "--output", candidatePath.toString(),
-                            "--epochs", Integer.toString(MaidMindConfig.LEARNING_TRAINING_EPOCHS.get()),
-                            "--batch-size", Integer.toString(MaidMindConfig.LEARNING_TRAINING_BATCH_SIZE.get()),
-                            "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
-                    )
-            );
-            String episodicQueryPath =
-                    MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().trim();
-            String episodicMemoryPath =
-                    MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
-            if (episodicQueryPath.isEmpty() != episodicMemoryPath.isEmpty()) {
-                throw new IOException(
-                        "Episodic query checkpoint and memory bank must be configured together"
+            boolean hasActiveCheckpoint = Files.isRegularFile(activeCheckpointPath)
+                    && Files.size(activeCheckpointPath) > 0L;
+            if (!hasActiveCheckpoint) {
+                phase = "初期方策学習";
+                MaidMind.LOGGER.info(
+                        "[Learning] Initializing unified policy from recorded sequences: samples={} epochs={}",
+                        sampleCount,
+                        MaidMindConfig.LEARNING_INITIALIZATION_EPOCHS.get()
+                );
+                runCommand(
+                        "initial_policy_training",
+                        MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
+                        policyTrainerScript.toString(),
+                        "--dataset", datasetPath.toString(),
+                        "--output", candidatePath.toString(),
+                        "--epochs", Integer.toString(MaidMindConfig.LEARNING_INITIALIZATION_EPOCHS.get()),
+                        "--batch-size", Integer.toString(MaidMindConfig.LEARNING_TRAINING_BATCH_SIZE.get()),
+                        "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+                );
+            } else {
+                phase = "REINFORCE学習";
+                java.util.List<String> reinforcementArguments = new java.util.ArrayList<>(
+                        java.util.List.of(
+                                trainerScript.toString(),
+                                "--dataset", datasetPath.toString(),
+                                "--checkpoint", activeCheckpointPath.toString(),
+                                "--output", candidatePath.toString(),
+                                "--epochs", Integer.toString(MaidMindConfig.LEARNING_TRAINING_EPOCHS.get()),
+                                "--batch-size", Integer.toString(MaidMindConfig.LEARNING_TRAINING_BATCH_SIZE.get()),
+                                "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+                        )
+                );
+                String episodicQueryPath =
+                        MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().trim();
+                String episodicMemoryPath =
+                        MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
+                if (episodicQueryPath.isEmpty() != episodicMemoryPath.isEmpty()) {
+                    throw new IOException(
+                            "Episodic query checkpoint and memory bank must be configured together"
+                    );
+                }
+                if (!episodicQueryPath.isEmpty()) {
+                    reinforcementArguments.add("--episodic-query-checkpoint");
+                    reinforcementArguments.add(episodicQueryPath);
+                    reinforcementArguments.add("--episodic-memory");
+                    reinforcementArguments.add(episodicMemoryPath);
+                }
+                runCommand(
+                        "reinforcement_training",
+                        MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
+                        reinforcementArguments.toArray(String[]::new)
                 );
             }
-            if (!episodicQueryPath.isEmpty()) {
-                reinforcementArguments.add("--episodic-query-checkpoint");
-                reinforcementArguments.add(episodicQueryPath);
-                reinforcementArguments.add("--episodic-memory");
-                reinforcementArguments.add(episodicMemoryPath);
-            }
-            runCommand(
-                    "reinforcement_training",
-                    MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
-                    reinforcementArguments.toArray(String[]::new)
-            );
             if (!Files.isRegularFile(candidatePath) || Files.size(candidatePath) == 0L) {
                 throw new IOException("Training completed without producing a candidate checkpoint");
             }
@@ -240,9 +263,12 @@ public final class LearningTrainingManager {
             }
             trainingSucceeded = true;
             lastTrainingSampleCount = sampleCount;
-            lastResult = "候補モデルの切り替え待ち";
+            lastResult = hasActiveCheckpoint
+                    ? "候補モデルの切り替え待ち"
+                    : "初期モデルの起動待ち";
             MaidMind.LOGGER.info(
-                    "[Learning] Candidate ready: samples={} size={} bytes elapsedMs={}",
+                    "[Learning] Candidate ready: type={} samples={} size={} bytes elapsedMs={}",
+                    hasActiveCheckpoint ? "reinforcement_update" : "initialization",
                     sampleCount, fileSize(candidatePath), elapsedMillis(startedNanos)
             );
         } catch (Exception exception) {
@@ -418,18 +444,30 @@ public final class LearningTrainingManager {
     }
 
     private boolean validatePaths() {
-        if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
-                || experiencePath == null || !Files.isRegularFile(experiencePath)
-                || !Files.isRegularFile(schemaPath)
-                || !Files.isRegularFile(converterScript)
-                || !Files.isRegularFile(trainerScript)
-                || !Files.isRegularFile(activeCheckpointPath)) {
+        boolean checkpointExists = activeCheckpointPath != null
+                && Files.isRegularFile(activeCheckpointPath)
+                && fileSize(activeCheckpointPath) > 0L;
+        boolean commonPathsAvailable = MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
+                && experiencePath != null && Files.isRegularFile(experiencePath)
+                && schemaPath != null && Files.isRegularFile(schemaPath)
+                && converterScript != null && Files.isRegularFile(converterScript)
+                && trainerScript != null && Files.isRegularFile(trainerScript)
+                && policyTrainerScript != null && Files.isRegularFile(policyTrainerScript)
+                && activeCheckpointPath != null;
+        if (!commonPathsAvailable) {
             MaidMind.LOGGER.error(
-                    "[Learning] Training paths are unavailable: experiences={} schema={} converter={} trainer={} checkpoint={}",
-                    experiencePath, schemaPath, converterScript, trainerScript, activeCheckpointPath
+                    "[Learning] Training paths are unavailable: experiences={} schema={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={}",
+                    experiencePath, schemaPath, converterScript, trainerScript,
+                    policyTrainerScript, activeCheckpointPath
             );
             lastResult = "学習ファイルが見つからない";
             return false;
+        }
+        if (!checkpointExists) {
+            MaidMind.LOGGER.info(
+                    "[Learning] No deployable policy checkpoint found; the next training run will initialize one from sequence demonstrations: {}",
+                    activeCheckpointPath
+            );
         }
         return true;
     }

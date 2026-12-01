@@ -40,6 +40,12 @@ Action IDs are stable: 0 = HOLD, 1 = APPROACH_TARGET, 2 = RETREAT_FROM_TARGET,
 This tool only prepares and validates samples. It does not train or modify a model.
 
 
+## First policy initialization and subsequent learning
+
+When the configured unified-policy checkpoint does not exist, the mod initializes it from recorded complete action sequences. In continuous mode, the default trigger is 64 newly recorded sequences; in batch mode, use `/maidmind learning train` after collecting at least two sequences. The initial behavior-cloning epoch count is controlled by the server config key `learning_initialization_epochs` (default: 50).
+
+The initial candidate is trained with `unified_combat_policy.py`. Once its inference worker starts successfully, the candidate is promoted to the configured checkpoint path. Later training runs use `reinforcement_trainer.py` to update the existing model with sequence rewards.
+
 ## Convert unified combat action sequences
 
 The unified-policy dataset is stored separately from the legacy single-action replay:
