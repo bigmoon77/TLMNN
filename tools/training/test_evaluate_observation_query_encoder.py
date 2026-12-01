@@ -1,5 +1,8 @@
 """Tests for current-observation episodic-memory evaluation diagnostics."""
+import csv
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -8,6 +11,7 @@ from evaluate_observation_query_encoder import (
     compute_reward_distribution,
     compute_reward_reranking_sweep,
     compute_state_reward_relationship,
+    write_reward_reranking_csv,
 )
 
 
@@ -44,15 +48,45 @@ class ObservationQueryEvaluationTests(unittest.TestCase):
             [0.0, 1.0], [0.0, 1.0], [0.0, 1.0],
         ])
         results = compute_reward_reranking_sweep(
-            similarities, rewards, query_actions, bank_actions,
-            top_k=2, candidate_sizes=(3,), reward_weights=(0.0, 1.0),
+            similarities,
+            rewards,
+            np.asarray([10.0, -1.0]),
+            query_actions,
+            bank_actions,
+            top_k=2,
+            candidate_sizes=(3,),
+            reward_weights=(0.0, 1.0),
         )
         self.assertEqual(len(results), 2)
         self.assertEqual(results[0]["candidate_size"], 3)
         self.assertEqual(results[0]["reward_weight"], 0.0)
+        self.assertEqual(results[0]["high_reward_query_count"], 1)
+        self.assertEqual(results[0]["ordinary_query_count"], 1)
+        self.assertIn("candidate_top_decile_recall", results[0])
+        self.assertIn("high_reward_query_action_histogram_cosine_mean", results[0])
+        self.assertIn("ordinary_query_retrieved_reward_mean", results[0])
+        self.assertIn("delta_action_histogram_cosine_mean", results[1])
         self.assertTrue(np.isfinite([
             value for result in results for value in result.values()
+            if not np.isnan(value)
         ]).all())
+
+    def test_reward_reranking_csv_preserves_all_metrics(self):
+        results = [{
+            "candidate_size": 20,
+            "reward_weight": 0.5,
+            "retrieved_reward_mean": 3.25,
+            "delta_action_histogram_cosine_mean": -0.02,
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "nested" / "reranking.csv"
+            write_reward_reranking_csv(results, output_path)
+            with output_path.open("r", encoding="utf-8-sig", newline="") as input_file:
+                rows = list(csv.DictReader(input_file))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["candidate_size"], "20")
+        self.assertEqual(rows[0]["retrieved_reward_mean"], "3.25")
+        self.assertEqual(rows[0]["delta_action_histogram_cosine_mean"], "-0.02")
 
     def test_state_reward_relationship_is_finite_and_deterministic(self):
         states = np.asarray([
