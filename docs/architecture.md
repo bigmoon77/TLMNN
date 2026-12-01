@@ -18,6 +18,10 @@ The combat policy is one unified neural network for all combat decisions.
 - World-scoped storage holds shared model parameters and training experience.
 - Hierarchical strategic/tactical networks are postponed; the single unified policy is an invariant, not a temporary baseline.
 
+## Noisy reinforcement-combat task
+
+The noisy_reinforcement_combat TLM task shares the unified inference worker, checkpoint, observation schema, action sequence executor, reward tracking, and world-scoped experience store with reinforcement_combat. Its only policy difference is configurable Gaussian perturbation of valid logits during inference. Noise is applied independently to action type, movement cell, target selection, and wait duration. Existing action masks and live-world sequence validation remain authoritative, so invalid targets and unsafe movement are still rejected. The noisy_combat_logit_noise_scale server setting defaults to 1.0; zero disables noise. No separate model or dataset is maintained.
+
 ## Runtime boundaries
 
 - Minecraft world/entity access is performed on the logical server thread.

@@ -41,6 +41,13 @@
 - The first successful inference response in each server session is announced once in the in-game chat. The announcement is emitted only after a response is received and at least one player is online; if no player is connected, later successful responses retry the announcement. This also covers a worker activated after initial checkpoint training.
 - Every background policy-training run announces its start and completion/failure in the in-game chat. Notifications are dispatched on the logical server thread; detailed diagnostics remain in the server log.
 
+## Noisy reinforcement-combat task
+- noisy_reinforcement_combat is a separate Touhou Little Maid attack task that uses the same unified checkpoint, observation schema, sequence executor, reward tracking, and world-scoped experience store as reinforcement_combat.
+- The noisy task perturbs each valid action-head logit with independent Gaussian noise before selecting the highest-scoring action. This affects action type, movement cell, target slot, and WAIT duration, allowing deliberate policy mutations even when the unperturbed argmax has become stable.
+- Invalid choices remain masked before noise is applied, and the existing Java sequence validator rechecks targets and movement cells against the live world before execution. Noise cannot bypass those safety checks.
+- noisy_combat_logit_noise_scale controls the Gaussian standard deviation (default 1.0, range 0.0-10.0); zero disables perturbation. The normal task retains deterministic inference except for the existing continuous-learning categorical sampling behavior.
+- No separate policy or dataset is created: noisy-task episodes feed the same reward-driven reinforcement updates so the policy can learn from the consequences of mutated behavior.
+
 ## Combat policy evaluation
 - Offline checkpoint evaluation uses a separate held-out sequence dataset and teacher-forced decoder inputs.
 - Reports include action-token accuracy, full sequence exact match including arguments, per-action argument accuracy, confusion matrix, sequence loss, and recorded reward distribution.

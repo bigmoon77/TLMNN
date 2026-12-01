@@ -89,14 +89,25 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
     public CompletableFuture<InferenceResult> submit(
             CombatObservationEncoder.EncodedCombatObservation observation
     ) {
-        return submit(observation, false);
+        return submit(observation, false, 0.0);
     }
 
     public CompletableFuture<InferenceResult> submit(
             CombatObservationEncoder.EncodedCombatObservation observation,
             boolean stochastic
     ) {
+        return submit(observation, stochastic, 0.0);
+    }
+
+    public CompletableFuture<InferenceResult> submit(
+            CombatObservationEncoder.EncodedCombatObservation observation,
+            boolean stochastic,
+            double noiseScale
+    ) {
         Objects.requireNonNull(observation, "observation");
+        if (!Double.isFinite(noiseScale) || noiseScale < 0.0) {
+            throw new IllegalArgumentException("noiseScale must be finite and non-negative");
+        }
         if (!started.get()) {
             throw new IllegalStateException("Inference process has not been started");
         }
@@ -105,6 +116,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         }
         JsonObject request = JsonParser.parseString(GSON.toJson(observation)).getAsJsonObject();
         request.addProperty("stochastic", stochastic);
+        request.addProperty("noiseScale", noiseScale);
         CompletableFuture<InferenceResult> result = new CompletableFuture<>();
         requests.add(new Request(
                 GSON.toJson(request),

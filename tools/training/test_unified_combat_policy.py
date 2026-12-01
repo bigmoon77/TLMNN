@@ -13,10 +13,31 @@ from unified_combat_policy import (
     UnifiedCombatPolicy,
     _build_action_class_weights,
     split_by_combat_episode,
+    _select_action_index,
 )
 
 
 class UnifiedCombatPolicyTests(unittest.TestCase):
+    def test_logit_noise_can_mutate_the_greedy_action(self):
+        logits = torch.tensor([[0.0, 0.0]])
+        selected_actions = set()
+        for seed in range(100):
+            torch.manual_seed(seed)
+            selected_actions.add(_select_action_index(logits, False, 4.0))
+
+        self.assertEqual(selected_actions, {0, 1})
+
+    def test_logit_noise_cannot_select_a_masked_action(self):
+        logits = torch.tensor([[0.0, -torch.inf]])
+        for seed in range(10):
+            torch.manual_seed(seed)
+            selected_action = _select_action_index(logits, False, 100.0)
+            self.assertEqual(selected_action, 0)
+
+    def test_logit_noise_rejects_invalid_scale(self):
+        with self.assertRaises(ValueError):
+            _select_action_index(torch.tensor([[0.0, 1.0]]), False, -0.1)
+
     def test_stochastic_generation_returns_a_well_formed_sequence(self):
         input_size = 17 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(

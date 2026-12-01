@@ -20,9 +20,14 @@ import java.util.function.Predicate;
  * Dedicated TLM task that delegates all movement and combat decisions to the
  * unified reinforcement-learning policy.
  */
-public final class UnifiedCombatTask implements IAttackTask {
+public final class UnifiedCombatTask implements UnifiedPolicyAttackTask {
     public static final ResourceLocation UID =
             new ResourceLocation(MaidMind.MOD_ID, "reinforcement_combat");
+
+    @Override
+    public double getExplorationNoiseScale() {
+        return 0.0;
+    }
 
     @Override
     public ResourceLocation getUid() {

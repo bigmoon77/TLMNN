@@ -272,8 +272,13 @@ public final class UnifiedCombatInferenceRuntime {
                 long captureEncodeElapsedNanos = System.nanoTime() - captureStartedNanos;
                 long submittedNanos = System.nanoTime();
                 inFlightMaids.add(maidUuid);
-                boolean stochastic = LearningModeController.getMode() == LearningMode.CONTINUOUS;
-                policyProcess.submit(encoded, stochastic).whenComplete((inferenceResult, exception) -> {
+                UnifiedPolicyAttackTask policyTask =
+                        (UnifiedPolicyAttackTask) maid.getTask();
+                double noiseScale = policyTask.getExplorationNoiseScale();
+                boolean stochastic = noiseScale == 0.0
+                        && LearningModeController.getMode() == LearningMode.CONTINUOUS;
+                policyProcess.submit(encoded, stochastic, noiseScale)
+                        .whenComplete((inferenceResult, exception) -> {
                     try {
                         minecraftServer.execute(() -> completeInference(
                                 maid,

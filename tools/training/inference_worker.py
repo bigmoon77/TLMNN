@@ -225,6 +225,16 @@ class UnifiedPolicyInference:
                     memory_context[None, :]
                 ).to(self.device)
 
+        noise_scale_value = observation.get("noiseScale", 0.0)
+        if (
+            isinstance(noise_scale_value, bool)
+            or not isinstance(noise_scale_value, (int, float))
+            or not math.isfinite(float(noise_scale_value))
+            or float(noise_scale_value) < 0.0
+        ):
+            raise InferenceError("noiseScale must be a finite non-negative number")
+        noise_scale = float(noise_scale_value)
+
         with torch.inference_mode():
             actions = self.model.generate(
                 states_tensor,
@@ -234,6 +244,7 @@ class UnifiedPolicyInference:
                 count_tensor,
                 stochastic=observation.get("stochastic", False) is True,
                 episodic_memory=memory_context_tensor,
+                noise_scale=noise_scale,
             )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
