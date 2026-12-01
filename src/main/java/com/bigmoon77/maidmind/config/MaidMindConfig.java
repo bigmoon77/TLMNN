@@ -30,7 +30,7 @@ public final class MaidMindConfig {
                             "Starts the unified Python neural policy used by maids assigned to the dedicated reinforcement-combat task.",
                             "The unified model generates and executes complete movement-and-combat sequences."
                     )
-                    .define("enable_unified_combat_policy", false);
+                    .define("enable_unified_combat_policy", true);
 
     public static final ForgeConfigSpec.IntValue UNIFIED_POLICY_INFERENCE_INTERVAL_TICKS =
             BUILDER.comment(
@@ -41,7 +41,7 @@ public final class MaidMindConfig {
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_PYTHON =
             BUILDER.comment("Python executable used by the unified policy worker.")
-                    .define("unified_policy_python", "python");
+                    .define("unified_policy_python", "py");
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_WORKER_SCRIPT =
             BUILDER.comment(
