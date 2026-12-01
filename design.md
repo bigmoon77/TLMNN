@@ -11,7 +11,7 @@
 ## Persistent data
 - Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
 - The sequence experience JSONL and feature schema are the source data for conversion and training.
-- The active policy checkpoint is configured separately and must remain compatible with the current schema.
+- The active policy checkpoint is configured separately and must remain compatible with the current schema. The automatic checkpoint filename includes the numeric feature-schema version, preserving older incompatible checkpoints.
 - Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
 
 ## Python tool layout
