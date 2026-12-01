@@ -18,7 +18,8 @@ import java.util.List;
  * Recreates owned maids from their saved entity data after a short delay.
  *
  * All methods are called on the logical server thread. The saved entity data
- * preserves TLM-specific maid configuration, equipment, inventory and owner.
+ * preserves TLM-specific maid configuration and owner. TLM transfers the
+ * equipment and inventories to its normal tombstone, avoiding item duplication.
  */
 public final class MaidRespawnController {
     public static final MaidRespawnController INSTANCE = new MaidRespawnController();
@@ -47,6 +48,7 @@ public final class MaidRespawnController {
 
         CompoundTag savedData = new CompoundTag();
         maid.saveWithoutId(savedData);
+        removeTombstoneInventory(savedData);
 
         PendingRespawn pendingRespawn = new PendingRespawn(
                 serverLevel,
@@ -103,6 +105,20 @@ public final class MaidRespawnController {
         pendingRespawns.clear();
     }
 
+    /**
+     * TLM transfers a dead owned maid's equipment and inventories into its
+     * tombstone. Remove those serialized fields from the respawn copy so that
+     * the tombstone remains the sole owner of those items.
+     */
+    private void removeTombstoneInventory(CompoundTag savedData) {
+        savedData.remove("ArmorItems");
+        savedData.remove("HandItems");
+        savedData.remove("MaidInventory");
+        savedData.remove("MaidBaubleInventory");
+        savedData.remove("MaidHideInventory");
+        savedData.remove("MaidTaskInventory");
+        savedData.remove("MaidBackpackData");
+    }
     private boolean tryRespawn(PendingRespawn pending) {
         BlockPos spawnPos = findSafeSpawnPosition(pending.level, pending.origin);
         if (spawnPos == null) {
