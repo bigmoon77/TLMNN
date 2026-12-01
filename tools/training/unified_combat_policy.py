@@ -43,6 +43,7 @@ class SequenceDataset(Dataset):
             self.action_mask = data["action_mask"].astype(np.bool_)
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
+            self.game_times = data["game_times"].astype(np.int64)
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
@@ -68,6 +69,7 @@ class SequenceDataset(Dataset):
             "action_mask": (sample_count, MAX_STEPS),
             "rewards": (sample_count,),
             "terminals": (sample_count,),
+            "game_times": (sample_count,),
         }
         for name, expected in expected_shapes.items():
             actual = getattr(self, name).shape
