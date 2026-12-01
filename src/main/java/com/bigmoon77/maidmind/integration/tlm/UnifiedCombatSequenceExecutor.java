@@ -163,15 +163,6 @@ public final class UnifiedCombatSequenceExecutor {
         }
     }
 
-    /**
-     * Returns the maximum normal TLM movement modifier allowed for NN control.
-     * MaidMoveControl remains responsible for applying the native swimming
-     * multiplier, so water movement retains TLM's 3x behavior.
-     */
-    private double getTlmMovementSpeedModifier() {
-        return Math.min(MAX_MOVEMENT_SPEED_MODIFIER, 1.0);
-    }
-
     private void tickMove(
             EntityMaid maid,
             Execution execution,
