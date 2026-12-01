@@ -544,3 +544,7 @@ Current limitations: crossbow firework rockets, multishot, and the native crossb
 - `UnifiedCombatSequenceExecutor` supplies a TLM `MoveControl` speed modifier capped at `1.0`. The maid's own `Attributes.MOVEMENT_SPEED` remains the base movement attribute.
 - Touhou Little Maid's `MaidMoveControl` remains in control of movement physics. Its native swimming path applies the 3x speed behavior, which is intentionally preserved for NN-controlled combat.
 - The speed cap is scoped to the unified combat executor. It does not modify normal maid tasks or globally change maid attributes.
+
+## Movement efficiency reward
+
+Each completed unified-policy sequence receives `reward_move_action_penalty` once per explicit `MOVE_TO_CELL` token (default `-0.005`). The value is configurable in the server TOML and is added to the sequence reward together with combat-event and formation rewards. The cost applies to policy-selected waypoint actions only; automatic movement used by `ATTACK_TARGET` to close distance is excluded so the policy can still pursue enemies. This reward-only change does not alter the observation schema, action vocabulary, or checkpoint compatibility. It affects newly recorded experiences and leaves existing world data untouched.

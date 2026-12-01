@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
@@ -485,8 +486,14 @@ public final class UnifiedCombatSequenceExecutor {
                 execution.observation,
                 nextObservation
         );
+        long movementActionCount = execution.sequence.steps().stream()
+                .filter(step -> step.actionType() == CombatActionSequence.ActionType.MOVE_TO_CELL)
+                .count();
+        double movementPenalty = movementActionCount
+                * MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
         double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward()
-                + formationReward;
+                + formationReward
+                + movementPenalty;
         try {
             CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
                     maid.getUUID(),
@@ -504,6 +511,10 @@ public final class UnifiedCombatSequenceExecutor {
             MaidMind.LOGGER.debug(
                     "[UnifiedPolicy] Formation reward: maid={} reward={}",
                     maid.getUUID(), formationReward
+            );
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Movement action cost: maid={} actions={} penalty={}",
+                    maid.getUUID(), movementActionCount, movementPenalty
             );
         } catch (RuntimeException exception) {
             MaidMind.LOGGER.error(

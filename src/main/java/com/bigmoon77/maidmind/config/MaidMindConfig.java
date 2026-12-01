@@ -112,6 +112,13 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward adjustment for each firework rocket consumed during a combat sequence. Negative values discourage waste.")
                     .defineInRange("reward_firework_consumed_penalty", -0.10, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_MOVE_ACTION_PENALTY =
+            BUILDER.comment(
+                            "Reward adjustment for each explicit MOVE_TO_CELL action in a completed combat sequence. Negative values discourage unnecessary repositioning.",
+                            "This does not penalize movement used by ATTACK_TARGET to approach an enemy."
+                    )
+                    .defineInRange("reward_move_action_penalty", -0.005, -1000.0, 1000.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
             BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")
                     .defineInRange("reward_formation_owner_target_distance", 6.0, 0.0, 64.0);
