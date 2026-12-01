@@ -134,8 +134,8 @@ public final class CombatFeatureSchema {
 
     /** Default baseline schema. Keep its version/order stable after training starts. */
     public static CombatFeatureSchema defaultSchema() {
-        return builder(2)
-                .maxEntities(32)
+        return builder(3)
+                .maxEntities(CombatObservation.MAX_OBSERVED_ENTITIES)
                 .terrainRadius(8)
                 .addMaid("health_ratio", observation -> observation.maid().maxHealth() <= 0.0f
                                 ? 0.0 : observation.maid().health() / observation.maid().maxHealth(),
@@ -161,15 +161,15 @@ public final class CombatFeatureSchema {
                 .addMaid("inventory_item_count", observation -> observation.maid().inventory().stream()
                         .mapToInt(MaidSnapshot.InventoryEntry::count).sum(),
                         1.0 / 64.0, 0.0, 0.0, 1.0, 0.0)
-                .addEntity("relative_x", value -> value.relativeX() / 32.0)
-                .addEntity("relative_y", value -> value.relativeY() / 32.0)
-                .addEntity("relative_z", value -> value.relativeZ() / 32.0)
+                .addEntity("relative_x", value -> value.relativeX() / 64.0)
+                .addEntity("relative_y", value -> value.relativeY() / 64.0)
+                .addEntity("relative_z", value -> value.relativeZ() / 64.0)
                 .addEntity("velocity_x", CombatObservation.EntityObservation::velocityX)
                 .addEntity("velocity_y", CombatObservation.EntityObservation::velocityY)
                 .addEntity("velocity_z", CombatObservation.EntityObservation::velocityZ)
                 .addEntity("health_ratio", value -> value.maxHealth() <= 0.0f
                         ? 0.0 : value.health() / value.maxHealth())
-                .addEntity("distance", value -> Math.sqrt(value.distanceSquared()) / 32.0)
+                .addEntity("distance", value -> Math.sqrt(value.distanceSquared()) / 64.0)
                 .addEntity("allied", value -> value.allied() ? 1.0 : 0.0)
                 .addEntity("on_ground", value -> value.onGround() ? 1.0 : 0.0)
                 .addEntity("line_of_sight", value -> value.lineOfSight() != null

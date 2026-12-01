@@ -24,8 +24,9 @@ public record CombatObservation(
         List<EntityObservation> nearbyEntities,
         TerrainObservation terrain
 ) {
-    public static final int DEFAULT_ENTITY_RADIUS = 16;
-    public static final int MAX_ENTITY_RADIUS = 32;
+    public static final int DEFAULT_ENTITY_RADIUS = 64;
+    public static final int MAX_ENTITY_RADIUS = 128;
+    public static final int MAX_OBSERVED_ENTITIES = 32;
 
     public CombatObservation {
         nearbyEntities = List.copyOf(nearbyEntities);
@@ -51,13 +52,14 @@ public record CombatObservation(
             );
         }
 
-        List<EntityObservation> entities = new ArrayList<>();
+        List<LivingEntity> candidates = new ArrayList<>();
         LivingEntity owner = maid.getOwner();
         if (owner != null && owner.isAlive() && !owner.isRemoved()
                 && owner.level() == maid.level()) {
-            entities.add(captureEntity(maid, owner, true));
+            candidates.add(owner);
         }
 
+        double radiusSquared = (double) entityRadius * entityRadius;
         AABB searchBounds = maid.getBoundingBox().inflate(entityRadius);
         for (LivingEntity target : maid.level().getEntitiesOfClass(
                 LivingEntity.class,
@@ -65,15 +67,19 @@ public record CombatObservation(
                 candidate -> candidate != maid
                         && candidate.isAlive()
                         && (owner == null || !candidate.getUUID().equals(owner.getUUID()))
+                        && maid.distanceToSqr(candidate) <= radiusSquared
         )) {
-            entities.add(captureEntity(maid, target, false));
+            candidates.add(target);
         }
 
-        entities.sort(Comparator
-                .comparingInt((EntityObservation entity) -> entity.owner() ? 0
-                        : entity.maid() ? 1 : entity.hostile() ? 2 : 3)
-                .thenComparingDouble(EntityObservation::distanceSquared)
-                .thenComparing(EntityObservation::uuid));
+        candidates.sort(Comparator
+                .comparingDouble((LivingEntity entity) -> maid.distanceToSqr(entity))
+                .thenComparing(LivingEntity::getUUID));
+
+        List<EntityObservation> entities = candidates.stream()
+                .limit(MAX_OBSERVED_ENTITIES)
+                .map(target -> captureEntity(maid, target, target == owner))
+                .toList();
 
         return new CombatObservation(
                 maid.level().getGameTime(),
