@@ -22,7 +22,7 @@
 
 ## Required server configuration
 - `unified_policy_worker_script`: absolute path to an existing `inference_worker.py`.
-- `unified_policy_checkpoint`: absolute file path for the active checkpoint. It may not exist before the first policy is trained, but its parent directory must exist.
+- `unified_policy_checkpoint`: absolute file path for the active checkpoint. It may not exist before the first policy is trained; the learning manager creates its parent directory during server startup and verifies that it is writable.
 - Relative paths, empty required values, and directory paths are invalid.
 - Episodic query checkpoint and memory bank are optional, but must be configured together and must both exist.
 - Missing required paths or scripts prevent policy training/inference startup and must produce explicit diagnostics.
