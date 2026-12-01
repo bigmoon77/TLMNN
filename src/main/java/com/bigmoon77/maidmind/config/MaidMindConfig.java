@@ -5,7 +5,7 @@ import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
 
 /**
- * Server-side runtime and data-collection settings for combat experiments.
+ * Server-side runtime, reward, and data-collection settings for combat experiments.
  */
 public final class MaidMindConfig {
     private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
@@ -61,6 +61,50 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_DEVICE =
             BUILDER.comment("Inference device: auto, cpu, or cuda.")
                     .define("unified_policy_device", "auto");
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_DAMAGE_DEALT_WEIGHT =
+            BUILDER.comment("Reward multiplier for each point of damage dealt by a maid.")
+                    .defineInRange("reward_damage_dealt_weight", 1.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_DAMAGE_RECEIVED_WEIGHT =
+            BUILDER.comment("Reward multiplier for each point of damage received by a maid. Negative values penalize damage.")
+                    .defineInRange("reward_damage_received_weight", -1.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_DEFEAT_BONUS =
+            BUILDER.comment("One-time reward when a maid defeats a living entity.")
+                    .defineInRange("reward_defeat_bonus", 5.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_DEATH_PENALTY =
+            BUILDER.comment("One-time reward when a maid dies. Use a negative value for a penalty.")
+                    .defineInRange("reward_death_penalty", -10.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SURVIVAL_PER_SECOND =
+            BUILDER.comment("Reward added for each second a maid remains alive.")
+                    .defineInRange("reward_survival_per_second", 0.01, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
+            BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")
+                    .defineInRange("reward_formation_owner_target_distance", 6.0, 0.0, 64.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_WEIGHT =
+            BUILDER.comment("Owner-follow formation reward per block of progress.")
+                    .defineInRange("reward_formation_owner_weight", 0.05, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_MAX_ABS =
+            BUILDER.comment("Maximum absolute owner-follow formation reward per completed sequence.")
+                    .defineInRange("reward_formation_owner_max_abs", 0.5, 0.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_ALLY_TARGET_DISTANCE =
+            BUILDER.comment("Nearest allied-maid distance in blocks at which the cohesion reward stops increasing.")
+                    .defineInRange("reward_formation_ally_target_distance", 4.0, 0.0, 64.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_ALLY_WEIGHT =
+            BUILDER.comment("Ally-cohesion reward per block of progress.")
+                    .defineInRange("reward_formation_ally_weight", 0.025, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_ALLY_MAX_ABS =
+            BUILDER.comment("Maximum absolute ally-cohesion reward per completed sequence.")
+                    .defineInRange("reward_formation_ally_max_abs", 0.25, 0.0, 1000.0);
 
     public static final ForgeConfigSpec.IntValue LEARNING_CONTINUOUS_SAMPLE_THRESHOLD =
             BUILDER.comment(
