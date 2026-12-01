@@ -26,7 +26,10 @@ public final class UnifiedCombatSequenceExecutor {
     public static final UnifiedCombatSequenceExecutor INSTANCE =
             new UnifiedCombatSequenceExecutor();
 
-    private static final double MOVEMENT_SPEED = 1.0;
+    // TLM interprets this as a multiplier for the maid's MOVEMENT_SPEED attribute.
+    // Keep NN control at or below the normal multiplier; MaidMoveControl applies
+    // TLM's native 3x movement behavior while swimming.
+    private static final double MAX_MOVEMENT_SPEED_MODIFIER = 1.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.36;
     private static final double ATTACK_RANGE_SQUARED = 6.25;
     private static final int MAX_MOVE_TICKS = 200;
@@ -160,6 +163,15 @@ public final class UnifiedCombatSequenceExecutor {
         }
     }
 
+    /**
+     * Returns the maximum normal TLM movement modifier allowed for NN control.
+     * MaidMoveControl remains responsible for applying the native swimming
+     * multiplier, so water movement retains TLM's 3x behavior.
+     */
+    private double getTlmMovementSpeedModifier() {
+        return Math.min(MAX_MOVEMENT_SPEED_MODIFIER, 1.0);
+    }
+
     private void tickMove(
             EntityMaid maid,
             Execution execution,
@@ -201,7 +213,7 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         maid.getMoveControl().setWantedPosition(
-                targetX, targetY, targetZ, MOVEMENT_SPEED
+                targetX, targetY, targetZ, getTlmMovementSpeedModifier()
         );
     }
 
@@ -246,7 +258,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         maid.getMoveControl().setWantedPosition(
-                target.getX(), target.getY(), target.getZ(), MOVEMENT_SPEED
+                target.getX(), target.getY(), target.getZ(), getTlmMovementSpeedModifier()
         );
     }
 
