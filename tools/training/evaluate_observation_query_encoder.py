@@ -112,6 +112,8 @@ def compute_reward_reranking_sweep(
         raise ValueError("query and bank action histograms must have matching feature widths")
     if matrix.shape[0] == 0 or rewards.size == 0 or top_k <= 0:
         raise ValueError("reranking requires non-empty queries and bank")
+    if top_k > rewards.size:
+        raise ValueError("top_k cannot exceed the memory bank size")
     if not np.isfinite(matrix).all() or not np.isfinite(rewards).all():
         raise ValueError("similarities and bank rewards must be finite")
     if not np.isfinite(query_reward_values).all():
@@ -241,6 +243,7 @@ def write_reward_reranking_csv(
         writer = csv.DictWriter(output_file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(results)
+
 
 def compute_state_reward_relationship(
     normalized_states: np.ndarray,
