@@ -58,6 +58,23 @@ public final class CombatRewardTracker {
         reward.totalReward += MaidMindConfig.REWARD_SURVIVAL_PER_SECOND.get();
     }
 
+    /** Applies a small cost for ammunition lost between two server-thread snapshots. */
+    public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
+        if (previous == null || current == null || !previous.uuid().equals(current.uuid())) {
+            return;
+        }
+        int consumedArrows = Math.max(0, previous.arrowCount() - current.arrowCount());
+        int consumedFireworks = Math.max(0, previous.fireworkRocketCount() - current.fireworkRocketCount());
+        if (consumedArrows == 0 && consumedFireworks == 0) {
+            return;
+        }
+        MutableReward reward = getOrCreate(previous.uuid());
+        reward.arrowsConsumed += consumedArrows;
+        reward.fireworksConsumed += consumedFireworks;
+        reward.totalReward += consumedArrows * MaidMindConfig.REWARD_ARROW_CONSUMED_PENALTY.get();
+        reward.totalReward += consumedFireworks * MaidMindConfig.REWARD_FIREWORK_CONSUMED_PENALTY.get();
+    }
+
     /**
      * Returns a stable, read-only snapshot of accumulated rewards.
      */
@@ -164,9 +181,11 @@ public final class CombatRewardTracker {
             float damageReceived,
             int defeats,
             int deaths,
-            long survivalSeconds
+            long survivalSeconds,
+            int arrowsConsumed,
+            int fireworksConsumed
     ) {
-        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0);
+        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0, 0, 0);
     }
 
     private static final class MutableReward {
@@ -176,6 +195,8 @@ public final class CombatRewardTracker {
         private int defeats;
         private int deaths;
         private long survivalSeconds;
+        private int arrowsConsumed;
+        private int fireworksConsumed;
 
         private CombatReward toImmutable() {
             return new CombatReward(
@@ -184,7 +205,9 @@ public final class CombatRewardTracker {
                     damageReceived,
                     defeats,
                     deaths,
-                    survivalSeconds
+                    survivalSeconds,
+                    arrowsConsumed,
+                    fireworksConsumed
             );
         }
     }
