@@ -204,7 +204,7 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
         maid.getMoveControl().setWantedPosition(
-                targetX, targetY, targetZ, getTlmMovementSpeedModifier()
+                targetX, targetY, targetZ, MAX_MOVEMENT_SPEED_MODIFIER
         );
     }
 
@@ -249,7 +249,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         maid.getMoveControl().setWantedPosition(
-                target.getX(), target.getY(), target.getZ(), getTlmMovementSpeedModifier()
+                target.getX(), target.getY(), target.getZ(), MAX_MOVEMENT_SPEED_MODIFIER
         );
     }
 
