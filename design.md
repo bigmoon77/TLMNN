@@ -21,13 +21,15 @@
 - The worker script path is the anchor used to resolve these companion paths.
 
 ## Required server configuration
-- `unified_policy_worker_script`: absolute path to an existing `inference_worker.py`.
-- `unified_policy_checkpoint`: absolute file path for the active checkpoint. It may not exist before the first policy is trained; the learning manager creates its parent directory during server startup and verifies that it is writable.
-- Relative paths, empty required values, and directory paths are invalid.
+- `unified_policy_worker_script`: absolute path to an existing `inference_worker.py`. A blank value is auto-discovered by searching upward from the process working directory for `tools/training/inference_worker.py`; the generated Forge config also receives this path when the repository is found.
+- `unified_policy_checkpoint`: absolute file path for the active checkpoint. A blank value resolves to the current world's `maidmind/unified_combat_policy.pt`, keeping models isolated per world. The learning manager creates its parent directory and verifies that it is writable.
+- Explicit relative paths and directory paths are invalid. Blank values use the automatic resolution rules above.
 - Episodic query checkpoint and memory bank are optional, but must be configured together and must both exist.
 - Missing required paths or scripts prevent policy training/inference startup and must produce explicit diagnostics.
 
 ## Initial and continued learning
+- A newly created world defaults to continuous learning. Existing worlds retain their saved learning mode.
+- While the world has no deployable checkpoint, TLM melee path/attack demonstrations are recorded automatically even when the optional demonstration toggle is off. This bootstrap collection stops once the first checkpoint exists; the explicit toggle can continue demonstration collection afterward.
 - If the active policy checkpoint is absent, the first deployable policy is initialized with supervised behavior cloning from collected action-sequence demonstrations.
 - Behavior-cloning action-type loss uses bounded inverse-frequency weighting. Training logs the action histogram and class weights so rare attack/wait labels remain visible.
 - Validation samples are split by combat episodes inferred from world game-time gaps, keeping records from the same timestamp together. A single continuous episode falls back to a chronological timestamp holdout; a single-timestamp dataset cannot provide validation.
