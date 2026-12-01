@@ -14,6 +14,7 @@ from episodic_memory import (
     denormalize_descriptors,
     normalize_descriptors,
     transform_reward_targets,
+    ACTION_TYPE_COUNT,
 )
 
 
@@ -24,8 +25,8 @@ def scalar_string(value: np.ndarray) -> str:
 def build_action_histograms(dataset: object) -> np.ndarray:
     action_types = np.asarray(dataset["action_types"], dtype=np.int64)
     action_mask = np.asarray(dataset["action_mask"], dtype=np.bool_)
-    histograms = np.zeros((action_types.shape[0], 4), dtype=np.float32)
-    for action_id in range(4):
+    histograms = np.zeros((action_types.shape[0], ACTION_TYPE_COUNT), dtype=np.float32)
+    for action_id in range(ACTION_TYPE_COUNT):
         histograms[:, action_id] = np.sum(
             (action_types == action_id) & action_mask, axis=1
         )

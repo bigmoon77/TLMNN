@@ -92,6 +92,18 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward added for each second a maid remains alive.")
                     .defineInRange("reward_survival_per_second", 0.01, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_BLOCK_BONUS =
+            BUILDER.comment("One-time reward for each successful shield block.")
+                    .defineInRange("reward_shield_block_bonus", 1.0, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_DURABILITY_PENALTY =
+            BUILDER.comment("Reward adjustment for each shield durability point consumed by a successful block. Negative values discourage unnecessary wear.")
+                    .defineInRange("reward_shield_durability_penalty", -0.02, -1000.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_BLOCKED_DAMAGE_WEIGHT =
+            BUILDER.comment("Additional reward multiplier per point of damage prevented by a shield.")
+                    .defineInRange("reward_shield_blocked_damage_weight", 0.1, -1000.0, 1000.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_ARROW_CONSUMED_PENALTY =
             BUILDER.comment("Reward adjustment for each arrow consumed during a combat sequence. Negative values discourage waste.")
                     .defineInRange("reward_arrow_consumed_penalty", -0.05, -1000.0, 1000.0);

@@ -11,6 +11,7 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.InteractionHand;
@@ -112,6 +113,9 @@ public final class UnifiedCombatSequenceExecutor {
                 }
                 previousX = step.gridX();
                 previousZ = step.gridZ();
+            } else if (step.actionType() == CombatActionSequence.ActionType.RAISE_SHIELD
+                    && findShieldHand(maid) == null) {
+                return false;
             } else if (step.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET) {
                 if (step.targetIndex() >= observedEntities.size()) {
                     return false;
@@ -175,6 +179,8 @@ public final class UnifiedCombatSequenceExecutor {
         switch (step.actionType()) {
             case MOVE_TO_CELL -> tickMove(maid, execution, step);
             case ATTACK_TARGET -> tickAttack(maid, execution, step, attackTask);
+            case RAISE_SHIELD -> tickRaiseShield(maid, execution);
+            case LOWER_SHIELD -> tickLowerShield(maid, execution);
             case WAIT -> {
                 maid.getNavigation().stop();
                 maid.getMoveControl().setWantedPosition(
@@ -186,6 +192,40 @@ public final class UnifiedCombatSequenceExecutor {
             }
             case END_SEQUENCE -> finish(maid, execution);
         }
+    }
+
+    private void tickRaiseShield(EntityMaid maid, Execution execution) {
+        InteractionHand hand = findShieldHand(maid);
+        if (hand == null) {
+            cancel(maid, "shield is no longer held");
+            return;
+        }
+        maid.getNavigation().stop();
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        if (!isShieldRaised(maid)) {
+            maid.startUsingItem(hand);
+        }
+        advance(execution);
+    }
+
+    private void tickLowerShield(EntityMaid maid, Execution execution) {
+        maid.stopUsingItem();
+        advance(execution);
+    }
+
+    private boolean isShieldRaised(EntityMaid maid) {
+        return maid.isUsingItem() && maid.getUseItem().getItem() instanceof ShieldItem;
+    }
+
+    private InteractionHand findShieldHand(EntityMaid maid) {
+        if (maid.getOffhandItem().getItem() instanceof ShieldItem) {
+            return InteractionHand.OFF_HAND;
+        }
+        if (maid.getMainHandItem().getItem() instanceof ShieldItem) {
+            return InteractionHand.MAIN_HAND;
+        }
+        return null;
     }
 
     private void tickMove(
@@ -256,6 +296,7 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
+        maid.stopUsingItem();
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
@@ -474,6 +515,7 @@ public final class UnifiedCombatSequenceExecutor {
 
     private void cancel(EntityMaid maid, String reason) {
         if (maid != null) {
+            maid.stopUsingItem();
             maid.getNavigation().stop();
             maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
             maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
@@ -488,6 +530,7 @@ public final class UnifiedCombatSequenceExecutor {
         Execution execution = executions.remove(maidUuid);
         if (execution != null) {
             execution.restoreOwnerFollowTeleport();
+            execution.maid.stopUsingItem();
             rangedCooldowns.remove(maidUuid);
             double discardedReward = CombatRewardTracker.INSTANCE.drain(maidUuid).totalReward();
             MaidMind.LOGGER.warn(
@@ -506,6 +549,7 @@ public final class UnifiedCombatSequenceExecutor {
     public void clear() {
         for (Execution execution : executions.values()) {
             execution.restoreOwnerFollowTeleport();
+            execution.maid.stopUsingItem();
         }
         executions.clear();
         rangedCooldowns.clear();

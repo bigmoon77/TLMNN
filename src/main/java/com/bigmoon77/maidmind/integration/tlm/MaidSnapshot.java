@@ -5,6 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ArrowItem;
@@ -40,6 +41,10 @@ public record MaidSnapshot(
         boolean holdingRangedWeapon,
         double rangedWeaponRange,
         int rangedWeaponCooldown,
+        boolean holdingShield,
+        boolean shieldRaised,
+        boolean shieldBlocking,
+        double shieldDurabilityRatio,
         List<InventoryEntry> inventory
 ) {
     public MaidSnapshot {
@@ -78,6 +83,15 @@ public record MaidSnapshot(
         int rangedAmmoCount = arrowCount + fireworkRocketCount;
         int rangedWeaponCooldown = UnifiedCombatSequenceExecutor.INSTANCE
                 .getRemainingRangedCooldown(maid.getUUID());
+        ItemStack shieldStack = mainHand.getItem() instanceof ShieldItem ? mainHand
+                : offHand.getItem() instanceof ShieldItem ? offHand : ItemStack.EMPTY;
+        boolean holdingShield = !shieldStack.isEmpty();
+        boolean shieldRaised = holdingShield && maid.isUsingItem()
+                && maid.getUseItem().getItem() instanceof ShieldItem;
+        boolean shieldBlocking = shieldRaised && maid.isBlocking();
+        double shieldDurabilityRatio = holdingShield && shieldStack.getMaxDamage() > 0
+                ? (double) (shieldStack.getMaxDamage() - shieldStack.getDamageValue()) / shieldStack.getMaxDamage()
+                : 0.0;
 
         return new MaidSnapshot(
                 maid.getUUID(),
@@ -99,6 +113,10 @@ public record MaidSnapshot(
                 holdingRangedWeapon,
                 rangedWeaponRange,
                 rangedWeaponCooldown,
+                holdingShield,
+                shieldRaised,
+                shieldBlocking,
+                shieldDurabilityRatio,
                 inventory
         );
     }

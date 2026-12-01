@@ -40,6 +40,19 @@ public final class CombatRewardTracker {
         reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_RECEIVED_WEIGHT.get();
     }
 
+    public void recordShieldBlock(UUID maidUuid, float blockedDamage, boolean shieldTakesDamage) {
+        if (blockedDamage <= 0.0F) return;
+        MutableReward reward = getOrCreate(maidUuid);
+        reward.shieldBlocks++;
+        reward.shieldBlockedDamage += blockedDamage;
+        if (shieldTakesDamage) {
+            reward.shieldDurabilityDamage++;
+            reward.totalReward += MaidMindConfig.REWARD_SHIELD_DURABILITY_PENALTY.get();
+        }
+        reward.totalReward += MaidMindConfig.REWARD_SHIELD_BLOCK_BONUS.get();
+        reward.totalReward += blockedDamage * MaidMindConfig.REWARD_SHIELD_BLOCKED_DAMAGE_WEIGHT.get();
+    }
+
     public void recordDefeat(UUID maidUuid) {
         MutableReward reward = getOrCreate(maidUuid);
         reward.defeats++;
@@ -183,9 +196,12 @@ public final class CombatRewardTracker {
             int deaths,
             long survivalSeconds,
             int arrowsConsumed,
-            int fireworksConsumed
+            int fireworksConsumed,
+            int shieldBlocks,
+            float shieldBlockedDamage,
+            int shieldDurabilityDamage
     ) {
-        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0, 0, 0);
+        public static final CombatReward EMPTY = new CombatReward(0.0, 0.0F, 0.0F, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     private static final class MutableReward {
@@ -197,6 +213,9 @@ public final class CombatRewardTracker {
         private long survivalSeconds;
         private int arrowsConsumed;
         private int fireworksConsumed;
+        private int shieldBlocks;
+        private float shieldBlockedDamage;
+        private int shieldDurabilityDamage;
 
         private CombatReward toImmutable() {
             return new CombatReward(
@@ -207,7 +226,10 @@ public final class CombatRewardTracker {
                     deaths,
                     survivalSeconds,
                     arrowsConsumed,
-                    fireworksConsumed
+                    fireworksConsumed,
+                    shieldBlocks,
+                    shieldBlockedDamage,
+                    shieldDurabilityDamage
             );
         }
     }

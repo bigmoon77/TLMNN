@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Convert unified combat action-sequence JSONL records into a NumPy dataset."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 SUPPORTED_RECORD_VERSIONS = {1, 2}
-ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3}
+ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3, "RAISE_SHIELD": 4, "LOWER_SHIELD": 5}
 MAX_STEPS = 32
 GRID_RADIUS = 8
 MAX_ENTITY_TARGETS = 32
@@ -215,6 +215,9 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         elif action_id == ACTION_TYPES["ATTACK_TARGET"]:
             if grid_x != 0 or grid_z != 0 or not (0 <= target_index < MAX_ENTITY_TARGETS) or duration != 0:
                 raise ValueError(f"actions[{index}] has invalid ATTACK_TARGET arguments")
+        elif action_id in (ACTION_TYPES["RAISE_SHIELD"], ACTION_TYPES["LOWER_SHIELD"]):
+            if grid_x != 0 or grid_z != 0 or target_index != -1 or duration != 0:
+                raise ValueError(f"actions[{index}] has invalid shield-action arguments")
         elif action_id == ACTION_TYPES["WAIT"]:
             if grid_x != 0 or grid_z != 0 or target_index != -1 or not (1 <= duration <= MAX_WAIT_TICKS):
                 raise ValueError(f"actions[{index}] has invalid WAIT arguments")
@@ -393,7 +396,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         maid_uuids.append(record["maid_uuid"])
         game_times[row] = record["game_time"]
 
-    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
+    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE", "RAISE_SHIELD", "LOWER_SHIELD")
     action_token_counts = np.bincount(
         action_types[action_mask].astype(np.int64),
         minlength=len(action_names),
