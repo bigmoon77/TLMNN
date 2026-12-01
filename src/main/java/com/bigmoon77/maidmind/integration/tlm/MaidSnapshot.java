@@ -5,6 +5,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraftforge.items.ItemStackHandler;
 
 import java.util.ArrayList;
@@ -31,6 +34,10 @@ public record MaidSnapshot(
         float yaw,
         float pitch,
         boolean onGround,
+        int arrowCount,
+        int fireworkRocketCount,
+        boolean holdingBow,
+        boolean holdingCrossbow,
         List<InventoryEntry> inventory
 ) {
     public MaidSnapshot {
@@ -41,6 +48,8 @@ public record MaidSnapshot(
         ItemStackHandler handler = maid.getMaidInv();
         List<InventoryEntry> inventory = new ArrayList<>(handler.getSlots());
 
+        int arrowCount = 0;
+        int fireworkRocketCount = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
             ResourceLocation itemId = stack.isEmpty()
@@ -48,6 +57,11 @@ public record MaidSnapshot(
                     : BuiltInRegistries.ITEM.getKey(stack.getItem());
 
             inventory.add(new InventoryEntry(slot, itemId, stack.getCount()));
+            if (stack.getItem() instanceof ArrowItem) {
+                arrowCount += stack.getCount();
+            } else if (stack.is(Items.FIREWORK_ROCKET)) {
+                fireworkRocketCount += stack.getCount();
+            }
         }
 
         return new MaidSnapshot(
@@ -64,6 +78,12 @@ public record MaidSnapshot(
                 maid.getYRot(),
                 maid.getXRot(),
                 maid.onGround(),
+                arrowCount,
+                fireworkRocketCount,
+                maid.getMainHandItem().getItem() instanceof BowItem
+                        || maid.getOffhandItem().getItem() instanceof BowItem,
+                maid.getMainHandItem().getItem() instanceof CrossbowItem
+                        || maid.getOffhandItem().getItem() instanceof CrossbowItem,
                 inventory
         );
     }
