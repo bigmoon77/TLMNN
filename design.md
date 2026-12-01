@@ -1,0 +1,34 @@
+# MaidMind Design
+
+## Runtime architecture
+- Minecraft 1.20.1 / Forge / Java 17.
+- The unified combat policy is a single neural policy that observes the maid and environment and generates complete movement-and-attack action sequences.
+- Minecraft entity and world access stays on the logical server thread.
+- Python inference, dataset conversion, and training run outside the server thread.
+- Training consumes immutable snapshots of world-scoped sequence experience data.
+- A candidate checkpoint is validated by a candidate worker and activated only at a safe synchronization point.
+
+## Persistent data
+- Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
+- The sequence experience JSONL and feature schema are the source data for conversion and training.
+- The active policy checkpoint is configured separately and must remain compatible with the current schema.
+- Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
+
+## Python tool layout
+- Inference worker: `tools/training/inference_worker.py`.
+- Policy trainers and episodic-memory scripts: sibling files under `tools/training/`.
+- Sequence dataset converter: `tools/dataset/prepare_sequence_dataset.py`.
+- The worker script path is the anchor used to resolve these companion paths.
+
+## Required server configuration
+- `unified_policy_worker_script`: absolute path to an existing `inference_worker.py`.
+- `unified_policy_checkpoint`: absolute file path for the active checkpoint. It may not exist before the first policy is trained, but its parent directory must exist.
+- Relative paths, empty required values, and directory paths are invalid.
+- Episodic query checkpoint and memory bank are optional, but must be configured together and must both exist.
+- Missing required paths or scripts prevent policy training/inference startup and must produce explicit diagnostics.
+
+## Initial and continued learning
+- If the active policy checkpoint is absent, the first deployable policy is initialized with supervised behavior cloning from collected action-sequence demonstrations.
+- Once a policy checkpoint exists, later policy updates use the configured reinforcement trainer.
+- Episodic-memory training is a separate optional background stage. Its failure must not discard or block the policy-training candidate.
+- Candidate activation must preserve the currently running policy until the candidate worker passes startup and schema validation.
