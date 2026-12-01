@@ -100,6 +100,22 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertIsNotNone(latent.grad)
         self.assertTrue(torch.isfinite(latent.grad).all())
 
+    def test_semantic_contrastive_loss_supports_state_reward_candidate_targets(self):
+        latent = torch.randn(12, 8, requires_grad=True)
+        states = torch.randn(12, 16)
+        rewards = torch.linspace(-1.0, 1.0, 12)
+        loss = semantic_contrastive_loss(
+            latent,
+            states,
+            rewards,
+            reward_scale=0.25,
+            state_weight=0.75,
+        )
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        self.assertIsNotNone(latent.grad)
+        self.assertTrue(torch.isfinite(latent.grad).all())
+
     def test_semantic_contrastive_loss_excludes_diagonal_targets(self):
         latent = torch.randn(8, 6, requires_grad=True)
         states = torch.randn(8, 10)
