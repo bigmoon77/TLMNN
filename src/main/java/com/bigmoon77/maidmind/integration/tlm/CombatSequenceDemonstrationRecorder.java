@@ -34,7 +34,12 @@ public final class CombatSequenceDemonstrationRecorder {
     }
 
     public void tick() {
-        if (!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()
+        boolean bootstrappingInitialPolicy = !UnifiedPolicyPaths.hasCheckpoint(
+                MaidMindConfig.UNIFIED_POLICY_CHECKPOINT.get(),
+                CombatSequenceExperienceStorage.getStoragePath()
+        );
+        if ((!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()
+                && !bootstrappingInitialPolicy)
                 || MaidMindConfig.ENABLE_INITIAL_COMBAT_POLICY.get()) {
             pendingSequences.clear();
             return;
