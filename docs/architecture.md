@@ -488,3 +488,12 @@ The first three are required for policy training. The two episodic-memory script
 At server startup, both the inference runtime and learning manager validate their configured paths. Errors identify the missing or invalid setting and the resolved file paths. The manager validates required scripts before accepting a training run, so an empty worker path cannot silently resolve to the Minecraft working directory or generate misleading paths such as a repository-level `dataset/` directory.
 
 For a development checkout, point `unified_policy_worker_script` at the absolute path ending in `TLMNN/tools/training/inference_worker.py`. Point `unified_policy_checkpoint` at a file under the active world's `maidmind/` data directory, for example `run/saves/<world>/maidmind/unified_combat_policy.pt` resolved to an absolute path on the server machine. Preserve the existing experience JSONL, schema, and checkpoint files when changing these settings.
+
+## Combat policy performance evaluation
+
+- `tools/training/evaluate_combat_policy.py` evaluates a saved unified-policy checkpoint against a separately collected sequence dataset.
+- It reports teacher-forced action-token accuracy, full-sequence exact match including action arguments, movement-cell accuracy, attack-target accuracy, wait-duration accuracy, sequence loss, action confusion, and the held-out dataset's recorded reward distribution.
+- Evaluation datasets must remain separate from policy training data. Use a reserved world with the matching feature schema and do not train on its recorded sequences.
+- This offline evaluator measures imitation/prediction quality only. It does not measure live combat win rate, survival, or damage efficiency. Those require a controlled in-game benchmark.
+- See [combat policy evaluation](combat_policy_evaluation.md) for the repeatable workflow.
+
