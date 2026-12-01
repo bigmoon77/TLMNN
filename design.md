@@ -50,3 +50,10 @@
 - Command changes update the controller and mark SavedData dirty for normal world autosave/save.
 - The settings are shared across players in the world, consistent with the operator-only commands. They survive player logout, server restart, and world reload.
 
+
+
+## Unified combat movement speed
+- The unified policy emits movement destinations, not an unrestricted velocity or speed value.
+- `UnifiedCombatSequenceExecutor` caps the TLM `MoveControl` speed modifier at `1.0`, using the maid's normal `Attributes.MOVEMENT_SPEED` as the base.
+- Swimming follows Touhou Little Maid's native `MaidMoveControl` behavior, including its 3x swimming speed. The policy does not replace that controller or remove the swimming multiplier.
+- This cap applies only to NN-controlled combat movement; normal TLM tasks retain their own movement behavior.
