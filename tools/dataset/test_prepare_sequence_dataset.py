@@ -163,6 +163,23 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             summary = convert_dataset(input_path, schema_path, output_path, strict=True)
 
             self.assertEqual(summary["counts"]["accepted"], 1)
+            self.assertEqual(summary["total_action_tokens"], 4)
+            self.assertEqual(
+                {
+                    name: item["count"]
+                    for name, item in summary["action_distribution"].items()
+                },
+                {
+                    "MOVE_TO_CELL": 1,
+                    "ATTACK_TARGET": 1,
+                    "WAIT": 1,
+                    "END_SEQUENCE": 1,
+                },
+            )
+            self.assertEqual(
+                summary["action_distribution"]["ATTACK_TARGET"]["sequence_count"],
+                1,
+            )
             with np.load(output_path, allow_pickle=False) as dataset:
                 self.assertEqual(dataset["states"].shape, (1, 2))
                 self.assertEqual(dataset["action_types"].shape, (1, 32))
