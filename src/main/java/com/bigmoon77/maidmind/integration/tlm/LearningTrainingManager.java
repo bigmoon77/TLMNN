@@ -299,6 +299,11 @@ public final class LearningTrainingManager {
 
         lastResult = "学習中";
         phase = "スナップショット作成";
+        LearningChatNotifier.broadcast(
+                server,
+                "学習を開始しました。mode=" + LearningModeController.getMode().id()
+                        + " experiences=" + sampleCount
+        );
         trainingExecutor.submit(() -> runTraining(sampleCount));
         MaidMind.LOGGER.info(
                 "[Learning] Reinforcement training started: mode={} samples={}",
@@ -449,6 +454,15 @@ public final class LearningTrainingManager {
             }
             trainingProcess = null;
             training.set(false);
+            if (!stopping && server != null) {
+                String completionMessage = trainingSucceeded
+                        ? "学習が完了しました。候補モデルを生成し、切り替え待ちです。"
+                        : "学習に失敗しました。詳細はサーバーログを確認してください。";
+                LearningChatNotifier.broadcast(
+                        server,
+                        completionMessage + " elapsedMs=" + elapsedMillis(startedNanos)
+                );
+            }
             MaidMind.LOGGER.info(
                     "[Learning] Training worker finished: phase={} samples={} elapsedMs={} experienceBytes={}",
                     phase, sampleCount, elapsedMillis(startedNanos), fileSize(experiencePath)

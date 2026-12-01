@@ -37,6 +37,8 @@
 - Once a policy checkpoint exists, later policy updates use the configured reinforcement trainer.
 - Episodic-memory training is a separate optional background stage. Its failure must not discard or block the policy-training candidate.
 - Candidate activation must preserve the currently running policy until the candidate worker passes startup and schema validation.
+- The first successful inference-worker startup in each server session is announced once in the in-game chat, including when the first worker becomes available only after initial checkpoint training.
+- Every background policy-training run announces its start and completion/failure in the in-game chat. Notifications are dispatched on the logical server thread; detailed diagnostics remain in the server log.
 
 ## Combat policy evaluation
 - Offline checkpoint evaluation uses a separate held-out sequence dataset and teacher-forced decoder inputs.
