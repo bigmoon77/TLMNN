@@ -489,6 +489,7 @@ public final class UnifiedCombatSequenceExecutor {
 
     public void onMaidUnloaded(UUID maidUuid) {
         cancel(maidUuid, "maid unloaded");
+        rangedCooldowns.remove(maidUuid);
     }
 
     public void clear() {
