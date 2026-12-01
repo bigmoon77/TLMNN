@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Owns the unified policy process and schedules non-blocking inference only for
@@ -32,6 +33,7 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile UnifiedPolicyProcess candidateProcess;
     private volatile Path pendingCheckpointPath;
     private volatile Runnable pendingCheckpointPromotion;
+    private volatile Consumer<Boolean> pendingCheckpointCompletion;
     private volatile boolean checkpointSwapStarting;
     private volatile MinecraftServer server;
     private volatile boolean workerReady;
@@ -58,6 +60,7 @@ public final class UnifiedCombatInferenceRuntime {
         checkpointSwapStarting = false;
         pendingCheckpointPath = null;
         pendingCheckpointPromotion = null;
+        pendingCheckpointCompletion = null;
         tickCounter = 0;
         resetMetrics();
 
@@ -368,7 +371,11 @@ public final class UnifiedCombatInferenceRuntime {
         }
     }
 
-    public synchronized boolean requestCheckpointSwap(Path checkpointPath, Runnable promotion) {
+    public synchronized boolean requestCheckpointSwap(
+            Path checkpointPath,
+            Runnable promotion,
+            Consumer<Boolean> completion
+    ) {
         if (checkpointPath == null || !Files.isRegularFile(checkpointPath)
                 || server == null || (policyProcess != null && !workerReady)
                 || pendingCheckpointPath != null || checkpointSwapStarting) {
@@ -376,6 +383,7 @@ public final class UnifiedCombatInferenceRuntime {
         }
         pendingCheckpointPath = checkpointPath.toAbsolutePath().normalize();
         pendingCheckpointPromotion = promotion;
+        pendingCheckpointCompletion = completion;
         MaidMind.LOGGER.info(
                 "[UnifiedPolicy] Candidate checkpoint queued for safe activation: {}",
                 pendingCheckpointPath
@@ -393,6 +401,8 @@ public final class UnifiedCombatInferenceRuntime {
         pendingCheckpointPath = null;
         Runnable promotion = pendingCheckpointPromotion;
         pendingCheckpointPromotion = null;
+        Consumer<Boolean> completion = pendingCheckpointCompletion;
+        pendingCheckpointCompletion = null;
         checkpointSwapStarting = true;
         workerReady = false;
 
@@ -416,6 +426,7 @@ public final class UnifiedCombatInferenceRuntime {
             checkpointSwapStarting = false;
             workerReady = policyProcess != null;
             MaidMind.LOGGER.error("[UnifiedPolicy] Could not configure candidate worker", exception);
+            finishCheckpointSwap(candidatePath, completion, false);
             return;
         }
 
@@ -423,6 +434,7 @@ public final class UnifiedCombatInferenceRuntime {
             synchronized (UnifiedCombatInferenceRuntime.this) {
             if (server == null || candidateProcess != candidate) {
                 candidate.close();
+                finishCheckpointSwap(candidatePath, completion, false);
                 return;
             }
             if (exception != null) {
@@ -434,6 +446,7 @@ public final class UnifiedCombatInferenceRuntime {
                         "[UnifiedPolicy] Candidate checkpoint rejected; keeping current model",
                         unwrap(exception)
                 );
+                finishCheckpointSwap(candidatePath, completion, false);
                 return;
             }
 
@@ -448,6 +461,7 @@ public final class UnifiedCombatInferenceRuntime {
                 MaidMind.LOGGER.error(
                         "[UnifiedPolicy] Candidate schema mismatch; keeping current model"
                 );
+                finishCheckpointSwap(candidatePath, completion, false);
                 return;
             }
 
@@ -477,8 +491,35 @@ public final class UnifiedCombatInferenceRuntime {
                     status.schemaFingerprint(),
                     status.device()
             );
+            finishCheckpointSwap(candidatePath, completion, true);
             }
         });
+    }
+
+    private void finishCheckpointSwap(
+            Path candidatePath,
+            Consumer<Boolean> completion,
+            boolean activated
+    ) {
+        try {
+            Files.deleteIfExists(candidatePath);
+        } catch (Exception exception) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] Could not remove candidate checkpoint: {}",
+                    candidatePath,
+                    exception
+            );
+        }
+        if (completion != null) {
+            try {
+                completion.accept(activated);
+            } catch (RuntimeException exception) {
+                MaidMind.LOGGER.error(
+                        "[UnifiedPolicy] Candidate checkpoint completion callback failed",
+                        exception
+                );
+            }
+        }
     }
 
     public void onMaidUnloaded(UUID maidUuid) {
@@ -491,8 +532,11 @@ public final class UnifiedCombatInferenceRuntime {
         UnifiedPolicyProcess pendingProcess = candidateProcess;
         policyProcess = null;
         candidateProcess = null;
+        Path queuedCheckpoint = pendingCheckpointPath;
+        Consumer<Boolean> queuedCompletion = pendingCheckpointCompletion;
         pendingCheckpointPath = null;
         pendingCheckpointPromotion = null;
+        pendingCheckpointCompletion = null;
         checkpointSwapStarting = false;
         server = null;
         workerReady = false;
@@ -509,6 +553,9 @@ public final class UnifiedCombatInferenceRuntime {
         }
         if (pendingProcess != null) {
             pendingProcess.close();
+        }
+        if (queuedCheckpoint != null) {
+            finishCheckpointSwap(queuedCheckpoint, queuedCompletion, false);
         }
     }
 
