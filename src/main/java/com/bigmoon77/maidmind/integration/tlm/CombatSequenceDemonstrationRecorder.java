@@ -158,13 +158,11 @@ public final class CombatSequenceDemonstrationRecorder {
                 int deltaX = Math.abs(gridX - previousX);
                 int deltaZ = Math.abs(gridZ - previousZ);
                 if (deltaX > 1 || deltaZ > 1 || (deltaX == 0 && deltaZ == 0)) {
-                    pathComplete = false;
                     break;
                 }
 
                 TerrainObservation.Cell cell = observation.terrain().cellAt(gridX, gridZ);
                 if (cell == null || !cell.hasGround() || !cell.standable()) {
-                    pathComplete = false;
                     break;
                 }
 
