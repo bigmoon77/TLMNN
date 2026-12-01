@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -315,10 +316,11 @@ public final class LearningTrainingManager {
 
     private void runTraining(long sampleCount) {
         Path candidatePath = activeCheckpointPath.resolveSibling(
-                activeCheckpointPath.getFileName() + ".candidate.pt"
+                activeCheckpointPath.getFileName() + "." + UUID.randomUUID() + ".candidate.pt"
         );
         long startedNanos = System.nanoTime();
         boolean trainingSucceeded = false;
+        AtomicBoolean activationQueued = new AtomicBoolean(false);
         try {
             phase = "スナップショット作成";
             CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
@@ -408,11 +410,24 @@ public final class LearningTrainingManager {
                 throw new IOException("Minecraft server stopped before candidate promotion");
             }
             phase = "モデル切り替え待ち";
+            activationQueued.set(true);
             boolean swapQueued = UnifiedCombatInferenceRuntime.INSTANCE.requestCheckpointSwap(
                     candidatePath,
-                    () -> promoteCandidate(candidatePath)
+                    () -> promoteCandidate(candidatePath),
+                    activated -> {
+                        if (!activated) {
+                            lastResult = "候補モデルの有効化に失敗";
+                            phase = "失敗";
+                            MaidMind.LOGGER.error(
+                                    "[Learning] Candidate checkpoint activation failed: {}",
+                                    candidatePath
+                            );
+                        }
+                        training.set(false);
+                    }
             );
             if (!swapQueued) {
+                activationQueued.set(false);
                 throw new IOException("Inference runtime rejected the candidate checkpoint swap");
             }
             trainingSucceeded = true;
@@ -453,7 +468,9 @@ public final class LearningTrainingManager {
                 MaidMind.LOGGER.warn("[Learning] Could not remove temporary training files", exception);
             }
             trainingProcess = null;
-            training.set(false);
+            if (!activationQueued.get()) {
+                training.set(false);
+            }
             if (!stopping && server != null) {
                 String completionMessage = trainingSucceeded
                         ? "学習が完了しました。候補モデルを生成し、切り替え待ちです。"
