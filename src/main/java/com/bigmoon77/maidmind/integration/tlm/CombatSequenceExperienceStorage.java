@@ -18,13 +18,13 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.StandardCopyOption;
 import java.util.stream.Stream;
 
 /**
@@ -119,11 +119,50 @@ public final class CombatSequenceExperienceStorage {
         return recordCount;
     }
 
-    public static synchronized void createTrainingSnapshot(Path destination) throws IOException {
-        if (storagePath == null || !Files.isRegularFile(storagePath)) {
-            throw new IOException("Sequence experience storage is not available");
+    public static void createTrainingSnapshot(Path destination) throws IOException {
+        Path source;
+        long snapshotSize;
+        synchronized (CombatSequenceExperienceStorage.class) {
+            source = storagePath;
+            if (source == null || !Files.isRegularFile(source)) {
+                throw new IOException("Sequence experience storage is not available");
+            }
+            snapshotSize = Files.size(source);
         }
-        Files.copy(storagePath, destination, StandardCopyOption.REPLACE_EXISTING);
+
+        Path destinationParent = destination.getParent();
+        if (destinationParent != null) {
+            Files.createDirectories(destinationParent);
+        }
+
+        try (
+                FileChannel sourceChannel = FileChannel.open(
+                        source,
+                        StandardOpenOption.READ
+                );
+                FileChannel destinationChannel = FileChannel.open(
+                        destination,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE,
+                        StandardOpenOption.TRUNCATE_EXISTING
+                )
+        ) {
+            long copiedBytes = 0L;
+            while (copiedBytes < snapshotSize) {
+                long transferredBytes = sourceChannel.transferTo(
+                        copiedBytes,
+                        snapshotSize - copiedBytes,
+                        destinationChannel
+                );
+                if (transferredBytes <= 0L) {
+                    throw new IOException(
+                            "Could not complete sequence training snapshot: copied="
+                                    + copiedBytes + " expected=" + snapshotSize
+                    );
+                }
+                copiedBytes += transferredBytes;
+            }
+        }
     }
 
     public static synchronized void close() {
