@@ -198,13 +198,6 @@ public final class UnifiedCombatInferenceRuntime {
                 }
                 workerStatus = status;
                 workerReady = true;
-                if (server == minecraftServer
-                        && firstInferenceAnnounced.compareAndSet(false, true)) {
-                    LearningChatNotifier.broadcast(
-                            minecraftServer,
-                            "初回推論を開始しました。device=" + status.device()
-                    );
-                }
                 MaidMind.LOGGER.info(
                         "[UnifiedPolicy] Worker ready: schemaVersion={} fingerprint={} device={}",
                         status.schemaVersion(),
@@ -293,6 +286,12 @@ public final class UnifiedCombatInferenceRuntime {
                         // Server shutdown owns cleanup; never mutate server-thread state here.
                     }
                 });
+                if (firstInferenceAnnounced.compareAndSet(false, true)) {
+                    LearningChatNotifier.broadcast(
+                            minecraftServer,
+                            "初回推論を開始しました。device=" + workerStatus.device()
+                    );
+                }
             } catch (RuntimeException exception) {
                 inFlightMaids.remove(maidUuid);
                 MaidMind.LOGGER.warn(
@@ -458,12 +457,6 @@ public final class UnifiedCombatInferenceRuntime {
             workerStatus = status;
             checkpointSwapStarting = false;
             workerReady = true;
-            if (firstInferenceAnnounced.compareAndSet(false, true)) {
-                LearningChatNotifier.broadcast(
-                        server,
-                        "初回推論を開始しました。device=" + status.device()
-                );
-            }
             if (previousProcess != null) {
                 previousProcess.close();
             }
