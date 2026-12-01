@@ -396,7 +396,7 @@ The default latent width is 64; use `--latent-size` to experiment. This is an ex
 
 ### Independent state-retrieval and reward-prediction heads
 
-The current-observation query encoder has a separate two-head experiment (checkpoint format version 4). The state encoder maps normalized observations into the 64-dimensional retrieval space and is trained only with current-state contrastive similarity. Its contrastive target uses state similarity exclusively. A second network reads the same normalized observation and predicts the transformed episode reward; it has independent parameters and receives no gradient from the retrieval objective. This prevents reward prediction loss from directly reshaping the retrieval embedding.
+The current-observation query encoder has a separate two-head experiment (checkpoint format version 4). The state encoder maps normalized observations into the 64-dimensional retrieval space. A second network reads the same normalized observation and predicts the transformed episode reward; it has independent parameters and receives no gradient from the retrieval objective. This prevents reward-prediction loss from directly reshaping the retrieval embedding. The original two-head checkpoint used state-only contrastive targets (`state_similarity_weight=1.0`) as the candidate-generation baseline.
 
 Train into separate files so earlier experiments remain available:
 
@@ -411,6 +411,14 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 ```
 
 The evaluator and inference worker select the model architecture from the checkpoint format and retain compatibility with format versions 2 and 3. Runtime retrieval remains diagnostic and must stay disabled until held-out retrieval improves over the random-bank baseline.
+
+
+
+### Reward-aware candidate-generation experiment
+
+The two-head trainer now supports a mixed state/reward semantic contrastive target for the retrieval embedding. Its default `state_similarity_weight=0.75` gives current-state similarity the larger contribution while allowing transformed-reward similarity to shape the embedding neighborhood. `reward_similarity_scale` controls how quickly transformed rewards become dissimilar. The independent reward-prediction head remains isolated from retrieval gradients.
+
+This experiment is intended to improve the first-stage candidate pool, not to replace reward reranking. Train separate checkpoints and banks, preserve the original state-only checkpoint, and compare held-out candidate top-decile recall/precision at pool sizes 100, 250, 500, and 1,000. Also monitor final Precision@5 and action-histogram cosine so gains in reward retrieval are not mistaken for behaviorally relevant retrieval. The experiment is offline and does not change runtime retrieval or action selection.
 
 
 ### Reward-based reranking diagnostics for live episodic retrieval
