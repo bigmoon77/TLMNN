@@ -1,0 +1,34 @@
+# Combat reward configuration
+
+MaidMind exposes combat reward magnitudes through the Forge server configuration.
+
+After starting a world once, edit:
+
+`<world>/serverconfig/maidmind-server.toml`
+
+The configuration is generated automatically from `MaidMindConfig`. Changes take effect after the server configuration is reloaded or the world/server is restarted. Existing accumulated experience is not rewritten when reward values change.
+
+## Parameters
+
+| Key | Default | Meaning |
+| --- | ---: | --- |
+| `reward_damage_dealt_weight` | `1.0` | Multiplier per point of damage dealt by a maid |
+| `reward_damage_received_weight` | `-1.0` | Multiplier per point of damage received |
+| `reward_defeat_bonus` | `5.0` | Bonus for defeating a living entity |
+| `reward_death_penalty` | `-10.0` | Reward added when a maid dies; negative values are penalties |
+| `reward_survival_per_second` | `0.01` | Reward added for each second the maid stays alive |
+| `reward_formation_owner_target_distance` | `6.0` | Owner distance in blocks treated as the formation target |
+| `reward_formation_owner_weight` | `0.05` | Owner-follow reward per block of progress |
+| `reward_formation_owner_max_abs` | `0.5` | Absolute cap for owner-follow reward per completed sequence |
+| `reward_formation_ally_target_distance` | `4.0` | Nearest allied-maid distance in blocks treated as the cohesion target |
+| `reward_formation_ally_weight` | `0.025` | Ally-cohesion reward per block of progress |
+| `reward_formation_ally_max_abs` | `0.25` | Absolute cap for ally-cohesion reward per completed sequence |
+
+Formation rewards are only calculated when no hostile entity is visible in either the previous or current observation. The owner and ally components are independently clamped, then added together.
+
+## Notes
+
+- Defaults preserve the reward values used before these settings were exposed.
+- Forge validates values against the ranges documented in the generated TOML comments.
+- Reward values are read when each reward is recorded. A config reload therefore affects subsequent reward events; already accumulated rewards keep their original values.
+- Item-pickup rewards are not part of this configuration because item-pickup reward logic has not been implemented.
