@@ -193,16 +193,36 @@ public final class LearningTrainingManager {
 
             phase = "REINFORCE学習";
             Files.deleteIfExists(candidatePath);
+            java.util.List<String> reinforcementArguments = new java.util.ArrayList<>(
+                    java.util.List.of(
+                            trainerScript.toString(),
+                            "--dataset", datasetPath.toString(),
+                            "--checkpoint", activeCheckpointPath.toString(),
+                            "--output", candidatePath.toString(),
+                            "--epochs", Integer.toString(MaidMindConfig.LEARNING_TRAINING_EPOCHS.get()),
+                            "--batch-size", Integer.toString(MaidMindConfig.LEARNING_TRAINING_BATCH_SIZE.get()),
+                            "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+                    )
+            );
+            String episodicQueryPath =
+                    MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().trim();
+            String episodicMemoryPath =
+                    MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().trim();
+            if (episodicQueryPath.isEmpty() != episodicMemoryPath.isEmpty()) {
+                throw new IOException(
+                        "Episodic query checkpoint and memory bank must be configured together"
+                );
+            }
+            if (!episodicQueryPath.isEmpty()) {
+                reinforcementArguments.add("--episodic-query-checkpoint");
+                reinforcementArguments.add(episodicQueryPath);
+                reinforcementArguments.add("--episodic-memory");
+                reinforcementArguments.add(episodicMemoryPath);
+            }
             runCommand(
                     "reinforcement_training",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
-                    trainerScript.toString(),
-                    "--dataset", datasetPath.toString(),
-                    "--checkpoint", activeCheckpointPath.toString(),
-                    "--output", candidatePath.toString(),
-                    "--epochs", Integer.toString(MaidMindConfig.LEARNING_TRAINING_EPOCHS.get()),
-                    "--batch-size", Integer.toString(MaidMindConfig.LEARNING_TRAINING_BATCH_SIZE.get()),
-                    "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
+                    reinforcementArguments.toArray(String[]::new)
             );
             if (!Files.isRegularFile(candidatePath) || Files.size(candidatePath) == 0L) {
                 throw new IOException("Training completed without producing a candidate checkpoint");
