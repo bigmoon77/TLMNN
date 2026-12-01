@@ -17,6 +17,8 @@ The configuration is generated automatically from `MaidMindConfig`. Changes take
 | `reward_defeat_bonus` | `5.0` | Bonus for defeating a living entity |
 | `reward_death_penalty` | `-10.0` | Reward added when a maid dies; negative values are penalties |
 | `reward_survival_per_second` | `0.01` | Reward added for each second the maid stays alive |
+| `reward_arrow_consumed_penalty` | `-0.05` | Reward adjustment per arrow consumed during a combat sequence |
+| `reward_firework_consumed_penalty` | `-0.10` | Reward adjustment per firework rocket consumed during a combat sequence |
 | `reward_formation_owner_target_distance` | `6.0` | Owner distance in blocks treated as the formation target |
 | `reward_formation_owner_weight` | `0.05` | Owner-follow reward per block of progress |
 | `reward_formation_owner_max_abs` | `0.5` | Absolute cap for owner-follow reward per completed sequence |
@@ -31,4 +33,6 @@ Formation rewards are only calculated when no hostile entity is visible in eithe
 - Defaults preserve the reward values used before these settings were exposed.
 - Forge validates values against the ranges documented in the generated TOML comments.
 - Reward values are read when each reward is recorded. A config reload therefore affects subsequent reward events; already accumulated rewards keep their original values.
+- Ammunition costs are calculated from the net decrease in the maid inventory between sequence start and completion. Pickups that offset consumption reduce the measured net cost.
+- Arrow and firework counts are recorded separately. The current ranged executor fires arrows; crossbow firework-rocket firing is not implemented yet.
 - Item-pickup rewards are not part of this configuration because item-pickup reward logic has not been implemented.
