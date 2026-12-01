@@ -1,0 +1,21 @@
+# Repository instructions
+
+## Project scope
+- This repository contains the MaidMind Forge 1.20.1 mod and its Python training/inference tools.
+- Preserve the single unified combat policy: one model generates ordered movement and attack sequences.
+- Keep Minecraft world/entity access on the logical server thread. Run dataset conversion, model training, and Python inference in background processes.
+
+## Implementation rules
+- Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
+- Validate external paths and process prerequisites before starting background work. Never turn an empty path into the current working directory and continue silently.
+- Treat the configured inference worker as the anchor for companion Python script paths. Validate every required script as a regular file.
+- Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion.
+- Keep Java compatible with the repository's Java 17 toolchain.
+- Prefer explicit types and descriptive names. Keep methods focused and document non-obvious lifecycle or synchronization behavior.
+- Add or update automated tests when changing data validation, path resolution, or Python process behavior.
+
+## Validation
+- Run `./gradlew build` for Java/Forge changes.
+- Run `py -m unittest discover -s tools/dataset -p "test_*.py"` for dataset changes.
+- Run `py -m unittest discover -s tools/training -p "test_*.py"` for training/inference changes.
+- Keep GitHub Actions CI aligned with these commands.
