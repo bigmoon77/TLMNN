@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +21,6 @@ from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from reinforcement_trainer import _load_dataset
 from unified_combat_policy import (
     ATTACK_TARGET,
-    END_SEQUENCE,
     MOVE_TO_CELL,
     WAIT,
     UnifiedCombatPolicy,
@@ -54,12 +52,14 @@ def _masked_accuracy(logits: Tensor, targets: Tensor, mask: Tensor) -> tuple[int
 
 def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
                     batch_size: int, device: torch.device) -> dict[str, Any]:
-    names = (
+    names = [
         "states", "entity_type_indices", "terrain_block_indices",
         "equipment_item_indices", "equipment_counts", "action_types",
         "move_grid_x", "move_grid_z", "target_indices", "wait_ticks",
         "action_mask", "rewards",
-    )
+    ]
+    if "episodic_memory" in data:
+        names.append("episodic_memory")
     dataset = TensorDataset(*(data[name] for name in names))
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     totals: dict[str, int] = {
@@ -140,7 +140,13 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
             totals["wait_count"] += count
 
             token_matches = (action_prediction == action_types) | ~valid
-            sequence_matches = token_matches.all(dim=1)
+            move_prediction = outputs["move_cells"].argmax(dim=-1)
+            target_prediction = outputs["target_indices"].argmax(dim=-1)
+            wait_prediction = outputs["wait_ticks"].argmax(dim=-1) + 1
+            move_match = (move_prediction == move_targets) | (action_types != MOVE_TO_CELL)
+            target_match = (target_prediction == batch["target_indices"]) | (action_types != ATTACK_TARGET)
+            wait_match = (wait_prediction == batch["wait_ticks"]) | (action_types != WAIT)
+            sequence_matches = (token_matches & move_match & target_match & wait_match).all(dim=1)
             totals["sequence_exact"] += int(sequence_matches.sum().item())
             totals["sequence_count"] += current_count
 
@@ -157,7 +163,7 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
         "sequence_loss": loss_sum / max(1, sample_count),
         "action_token_accuracy": ratio("action_correct", "action_count"),
         "action_token_count": totals["action_count"],
-        "sequence_exact_match_rate": ratio("sequence_exact", "sequence_count"),
+        "full_sequence_exact_match_rate": ratio("sequence_exact", "sequence_count"),
         "movement_cell_accuracy": ratio("move_correct", "move_count"),
         "movement_count": totals["move_count"],
         "attack_target_accuracy": ratio("target_correct", "target_count"),
