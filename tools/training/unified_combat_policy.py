@@ -719,6 +719,7 @@ def evaluate(
             batch["move_grid_z"],
             batch["target_indices"],
             batch["wait_ticks"],
+            batch.get("episodic_memory"),
         )
         loss = model.sequence_loss(outputs, batch)
         total_loss += float(loss.item()) * batch["states"].shape[0]
