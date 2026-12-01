@@ -305,7 +305,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 
 ### Java server lifecycle and inference scheduling
 
-- Server config adds `enable_unified_combat_policy` (default false), `unified_policy_python`, `unified_policy_worker_script`, `unified_policy_checkpoint`, `unified_policy_device`, and `unified_policy_inference_interval_ticks`. The inference interval defaults to 5 ticks (4 Hz) and is constrained to 1–20 ticks. Worker and checkpoint paths must point to existing files; the executable can be a PATH command such as `py` or `python`.
+- Server config adds `enable_unified_combat_policy` (default true), `unified_policy_python`, `unified_policy_worker_script`, `unified_policy_checkpoint`, `unified_policy_device`, and `unified_policy_inference_interval_ticks`. The inference interval defaults to 5 ticks (4 Hz) and is constrained to 1–20 ticks. Worker and checkpoint paths must point to existing files; the executable can be a PATH command such as `py` or `python`.
 - When enabled, `UnifiedCombatInferenceRuntime` starts one persistent `UnifiedPolicyProcess` at server startup and closes it at server shutdown. Missing paths or startup failures are logged and do not prevent the Minecraft server from starting.
 - MaidMind registers a dedicated `maidmind:reinforcement_combat` task through the TLM `@LittleMaidExtension` API. The task appears in the existing maid task-selection GUI alongside built-in tasks such as farming and melee combat. It is selectable only while `enable_unified_combat_policy=true`.
 - The dedicated task implements `IAttackTask` for the executor's live target-validation rules, but contributes no TLM brain tasks and disables random walking and panic behavior. This leaves movement and combat decisions to the unified policy.
@@ -331,7 +331,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 
 - The server operator can inspect the selected mode with `/maidmind learning status`.
 - The mode is selected with `/maidmind learning mode <inference_only|continuous|batch>`. The command requires permission level 2 and is registered through Forge's `RegisterCommandsEvent`.
-- `inference_only` is the safe default on every server start. It uses the loaded model without changing its weights.
+- A newly created world defaults to `continuous` so it can collect bootstrap demonstrations and train its first policy. Existing worlds retain their persisted mode; an explicitly saved `inference_only` setting remains inference-only.
 - `continuous` and `batch` are connected to the background training manager and candidate-model activation lifecycle described below.
 - The selected mode is held for the current server session. Continuous mode starts background training after the experience count grows by learning_continuous_sample_threshold (default 64). Batch mode accumulates experiences until /maidmind learning train is invoked.
 - /maidmind learning train is available only in batch mode and starts one background training run. /maidmind learning status reports the current mode, experience count, training state, and latest result.
@@ -471,12 +471,12 @@ The CSV remains an offline diagnostic. Action-histogram cosine is measured again
 
 ## Unified policy runtime and training path configuration
 
-The unified policy runtime and background trainer share two required server-config paths:
+The unified policy runtime and background trainer share two server-config paths with automatic defaults:
 
-- `unified_policy_worker_script`: absolute path to the repository's `tools/training/inference_worker.py`.
-- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. The file may not exist before initial behavior-cloning training; the learning manager creates its parent directory during server startup and verifies that it is writable.
+- `unified_policy_worker_script`: absolute path to the repository's `tools/training/inference_worker.py`. A blank value is discovered by walking upward from the process working directory; the generated Forge config stores the discovered absolute path when available.
+- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. A blank value resolves to `<world-save>/maidmind/unified_combat_policy.pt`, keeping checkpoints world-scoped. The learning manager creates its parent directory and verifies that it is writable.
 
-Relative paths are rejected. The worker script must be an existing regular file. The checkpoint path must identify a file, not a directory. Configure both values in `maidmind-server.toml`; an empty value disables policy-worker startup and prevents background policy training from resolving its scripts.
+Explicit relative paths are rejected. The worker script must be an existing regular file. The checkpoint path must identify a file, not a directory. Empty worker/checkpoint values use automatic resolution; startup fails only when resolution or validation fails.
 
 The trainer derives its companion scripts from the worker location:
 
@@ -488,7 +488,7 @@ The trainer derives its companion scripts from the worker location:
 
 The first three are required for policy training. The two episodic-memory scripts are optional; if either is missing, episodic-memory training is skipped while policy training can continue.
 
-At server startup, both the inference runtime and learning manager validate their configured paths. Errors identify the missing or invalid setting and the resolved file paths. The manager validates required scripts before accepting a training run, so an empty worker path cannot silently resolve to the Minecraft working directory or generate misleading paths such as a repository-level `dataset/` directory.
+At server startup, both the inference runtime and learning manager resolve and validate their paths. Errors identify the missing or invalid setting and the resolved file paths. Worker discovery searches repository ancestors for the exact `tools/training/inference_worker.py` file, then derives companion training scripts and the dataset converter from that worker location.
 
 For a development checkout, point `unified_policy_worker_script` at the absolute path ending in `TLMNN/tools/training/inference_worker.py`. Point `unified_policy_checkpoint` at a file under the active world's `maidmind/` data directory, for example `run/saves/<world>/maidmind/unified_combat_policy.pt` resolved to an absolute path on the server machine. Preserve the existing experience JSONL, schema, and checkpoint files when changing these settings.
 
@@ -506,7 +506,7 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 
 - `/maidmind learning mode` and `/maidmind respawn mode` are independent world-level settings.
 - Both values are stored in one `MaidMindWorldData` SavedData record in the overworld data storage (`data/maidmind_settings.dat`).
-- On `ServerStartedEvent`, the controllers load the saved values before players can join. If the data file or a setting key is absent, learning defaults to `inference_only` and respawn defaults to `disabled`.
+- On `ServerStartedEvent`, the controllers load the saved values before players can join. If the data file or learning-mode key is absent, learning defaults to `continuous` for first-run bootstrap; an invalid saved learning-mode ID falls back to `inference_only`. Respawn defaults to `disabled`.
 - Changing either command updates the in-memory controller and marks the SavedData record dirty so Minecraft includes it in normal world saves and autosaves.
 - On server shutdown, controller references are released. A later login/server start reloads the settings from the same world save.
 - The settings are shared by all players in that world, matching the existing operator-only command permissions; they are not stored per-player.
