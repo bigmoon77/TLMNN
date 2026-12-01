@@ -880,22 +880,26 @@ def train(args: argparse.Namespace) -> None:
             args.episode_gap_ticks,
         )
     )
-    action_class_weights, action_counts = _build_action_class_weights(
-        dataset.action_types,
-        dataset.action_mask,
+    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
+    full_action_counts = np.bincount(
+        dataset.action_types[dataset.action_mask].astype(np.int64),
+        minlength=len(action_names),
+    )[:len(action_names)]
+    action_class_weights, training_action_counts = _build_action_class_weights(
+        dataset.action_types[training_indices],
+        dataset.action_mask[training_indices],
         args.action_class_weight_power,
         args.max_action_class_weight,
         device,
     )
-    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE")
     print(
         "dataset_action_distribution "
         + json.dumps(
             {
                 name: {
-                    "count": int(action_counts[index]),
+                    "count": int(full_action_counts[index]),
                     "ratio": float(
-                        action_counts[index] / max(1, int(action_counts.sum()))
+                        full_action_counts[index] / max(1, int(full_action_counts.sum()))
                     ),
                 }
                 for index, name in enumerate(action_names)
@@ -908,6 +912,7 @@ def train(args: argparse.Namespace) -> None:
         f"validation_split={split_mode} episodes={episode_count} "
         f"training_samples={len(training_indices)} "
         f"validation_samples={len(validation_indices)} "
+        f"training_action_counts={training_action_counts.tolist()} "
         f"action_class_weights={action_class_weights.detach().cpu().tolist()}",
         flush=True,
     )
@@ -984,7 +989,7 @@ def train(args: argparse.Namespace) -> None:
                         "END_SEQUENCE",
                     ],
                     "best_validation_loss": best_validation_loss,
-                    "action_class_counts": action_counts.tolist(),
+                    "action_class_counts": training_action_counts.tolist(),
                     "action_class_weights": action_class_weights.detach().cpu().tolist(),
                     "validation_split_mode": split_mode,
                     "validation_episode_count": episode_count,
