@@ -2,6 +2,7 @@
 
 import unittest
 
+import numpy as np
 import torch
 
 from unified_combat_policy import (
@@ -10,6 +11,8 @@ from unified_combat_policy import (
     MOVE_TO_CELL,
     WAIT,
     UnifiedCombatPolicy,
+    _build_action_class_weights,
+    split_by_combat_episode,
 )
 
 
@@ -130,6 +133,58 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
 
         self.assertTrue(torch.isfinite(outputs["action_types"]).all())
         self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
+
+
+    def test_episode_split_keeps_each_combat_episode_together(self):
+        game_times = np.asarray([0, 0, 20, 20, 2000, 2000, 2020, 2020])
+
+        training, validation, mode, episode_count = split_by_combat_episode(
+            game_times,
+            validation_ratio=0.5,
+            seed=7,
+            episode_gap_ticks=100,
+        )
+
+        self.assertEqual(mode, "episode")
+        self.assertEqual(episode_count, 2)
+        self.assertEqual(set(training) | set(validation), set(range(len(game_times))))
+        self.assertFalse(set(training) & set(validation))
+        for game_time in np.unique(game_times):
+            indices = set(np.flatnonzero(game_times == game_time).tolist())
+            self.assertTrue(indices.issubset(set(training)) or indices.issubset(set(validation)))
+
+    def test_single_contiguous_episode_uses_chronological_fallback(self):
+        game_times = np.asarray([0, 20, 40, 60])
+
+        training, validation, mode, episode_count = split_by_combat_episode(
+            game_times,
+            validation_ratio=0.25,
+            seed=7,
+            episode_gap_ticks=1200,
+        )
+
+        self.assertEqual(mode, "chronological_fallback")
+        self.assertEqual(episode_count, 1)
+        self.assertEqual([game_times[index] for index in validation], [60])
+        self.assertTrue(max(game_times[index] for index in training) < min(
+            game_times[index] for index in validation
+        ))
+
+    def test_rare_action_classes_receive_higher_bounded_weights(self):
+        action_types = np.asarray([[MOVE_TO_CELL, MOVE_TO_CELL, MOVE_TO_CELL, END_SEQUENCE, ATTACK_TARGET, WAIT]])
+        action_mask = np.ones_like(action_types, dtype=np.bool_)
+
+        weights, counts = _build_action_class_weights(
+            action_types,
+            action_mask,
+            power=0.5,
+            maximum=5.0,
+            device=torch.device("cpu"),
+        )
+
+        self.assertEqual(counts.tolist(), [3, 1, 1, 1])
+        self.assertGreater(float(weights[ATTACK_TARGET]), float(weights[MOVE_TO_CELL]))
+        self.assertTrue(torch.isfinite(weights).all())
 
     def test_shared_decoder_predicts_all_sequence_token_types(self):
         batch_size = 2
