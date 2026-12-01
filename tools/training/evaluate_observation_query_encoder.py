@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -88,31 +89,46 @@ def compute_high_reward_retrieval_metrics(
 def compute_reward_reranking_sweep(
     similarities: np.ndarray,
     bank_rewards: np.ndarray,
+    query_rewards: np.ndarray,
     query_action_histograms: np.ndarray,
     bank_action_histograms: np.ndarray,
     top_k: int,
     candidate_sizes: tuple[int, ...] = (20, 50, 100),
     reward_weights: tuple[float, ...] = (0.0, 0.25, 0.5, 1.0, 2.0),
 ) -> list[dict[str, float]]:
-    """Evaluate reward-based reranking within state-similar candidate pools."""
+    """Evaluate reward reranking and its high-reward/behavioral trade-offs."""
     matrix = np.asarray(similarities, dtype=np.float32)
     rewards = np.asarray(bank_rewards, dtype=np.float32).reshape(-1)
+    query_reward_values = np.asarray(query_rewards, dtype=np.float32).reshape(-1)
     query_actions = np.asarray(query_action_histograms, dtype=np.float32)
     bank_actions = np.asarray(bank_action_histograms, dtype=np.float32)
     if matrix.ndim != 2 or matrix.shape[1] != rewards.size:
         raise ValueError("similarities and bank rewards have incompatible shapes")
+    if matrix.shape[0] != query_reward_values.size:
+        raise ValueError("query rewards do not match similarity rows")
     if query_actions.shape[0] != matrix.shape[0] or bank_actions.shape[0] != rewards.size:
         raise ValueError("action histogram counts do not match similarities")
+    if query_actions.ndim != 2 or bank_actions.ndim != 2 or query_actions.shape[1] != bank_actions.shape[1]:
+        raise ValueError("query and bank action histograms must have matching feature widths")
     if matrix.shape[0] == 0 or rewards.size == 0 or top_k <= 0:
         raise ValueError("reranking requires non-empty queries and bank")
     if not np.isfinite(matrix).all() or not np.isfinite(rewards).all():
-        raise ValueError("similarities and rewards must be finite")
+        raise ValueError("similarities and bank rewards must be finite")
+    if not np.isfinite(query_reward_values).all():
+        raise ValueError("query rewards must be finite")
+    if not np.isfinite(query_actions).all() or not np.isfinite(bank_actions).all():
+        raise ValueError("action histograms must be finite")
     if any(size < top_k for size in candidate_sizes):
         raise ValueError("candidate sizes must be at least top_k")
     if any(weight < 0.0 for weight in reward_weights):
         raise ValueError("reward weights must be non-negative")
+    if not candidate_sizes or not reward_weights:
+        raise ValueError("candidate sizes and reward weights must be non-empty")
 
     high_reward_mask = rewards >= float(np.percentile(rewards, 90))
+    high_query_mask = query_reward_values >= float(np.percentile(query_reward_values, 90))
+    ordinary_query_mask = ~high_query_mask
+    high_reward_count = max(int(np.count_nonzero(high_reward_mask)), 1)
     results: list[dict[str, float]] = []
     for candidate_size in candidate_sizes:
         pool_size = min(candidate_size, rewards.size)
@@ -126,6 +142,9 @@ def compute_reward_reranking_sweep(
         ) / np.maximum(similarity_std, 1.0e-6)
         reward_order = np.argsort(np.argsort(candidate_rewards, axis=1), axis=1)
         reward_scores = reward_order.astype(np.float32) / max(pool_size - 1, 1)
+        candidate_high_reward_recall = float(
+            np.mean(np.sum(high_reward_mask[candidate_indices], axis=1) / high_reward_count)
+        )
 
         for reward_weight in reward_weights:
             combined_scores = similarity_scores + reward_weight * (reward_scores - 0.5)
@@ -141,6 +160,7 @@ def compute_reward_reranking_sweep(
                 candidate_indices, selected_positions, axis=1
             )
             selected_rewards = rewards[selected_indices]
+            selected_high_reward = high_reward_mask[selected_indices]
             selected_actions = bank_actions[selected_indices]
             action_cosines = np.sum(
                 selected_actions * query_actions[:, None, :], axis=2
@@ -148,17 +168,79 @@ def compute_reward_reranking_sweep(
             selected_similarity = matrix[
                 np.arange(matrix.shape[0])[:, None], selected_indices
             ]
+
+            def group_mean(values: np.ndarray, mask: np.ndarray) -> float:
+                if not np.any(mask):
+                    return float("nan")
+                return float(np.mean(values[mask]))
+
             results.append({
                 "candidate_size": int(pool_size),
                 "reward_weight": float(reward_weight),
+                "query_count": int(matrix.shape[0]),
+                "high_reward_query_count": int(np.count_nonzero(high_query_mask)),
+                "ordinary_query_count": int(np.count_nonzero(ordinary_query_mask)),
+                "candidate_top_decile_recall": candidate_high_reward_recall,
                 "retrieved_reward_mean": float(np.mean(selected_rewards)),
                 "retrieved_positive_reward_rate": float(np.mean(selected_rewards > 0.0)),
-                "top_decile_precision_at_k": float(np.mean(high_reward_mask[selected_indices])),
+                "top_decile_precision_at_k": float(np.mean(selected_high_reward)),
                 "action_histogram_cosine_mean": float(np.mean(action_cosines)),
                 "neighbor_similarity_mean": float(np.mean(selected_similarity)),
+                "high_reward_query_retrieved_reward_mean": group_mean(
+                    selected_rewards, high_query_mask
+                ),
+                "high_reward_query_top_decile_precision_at_k": group_mean(
+                    selected_high_reward, high_query_mask
+                ),
+                "high_reward_query_action_histogram_cosine_mean": group_mean(
+                    action_cosines, high_query_mask
+                ),
+                "ordinary_query_retrieved_reward_mean": group_mean(
+                    selected_rewards, ordinary_query_mask
+                ),
+                "ordinary_query_top_decile_precision_at_k": group_mean(
+                    selected_high_reward, ordinary_query_mask
+                ),
+                "ordinary_query_action_histogram_cosine_mean": group_mean(
+                    action_cosines, ordinary_query_mask
+                ),
             })
+
+    baseline_by_candidate = {
+        int(result["candidate_size"]): result
+        for result in results if result["reward_weight"] == 0.0
+    }
+    for result in results:
+        baseline = baseline_by_candidate.get(int(result["candidate_size"]))
+        if baseline is None:
+            continue
+        for metric in (
+            "retrieved_reward_mean",
+            "top_decile_precision_at_k",
+            "action_histogram_cosine_mean",
+            "neighbor_similarity_mean",
+            "high_reward_query_retrieved_reward_mean",
+            "high_reward_query_top_decile_precision_at_k",
+            "ordinary_query_retrieved_reward_mean",
+            "ordinary_query_top_decile_precision_at_k",
+        ):
+            result[f"delta_{metric}"] = float(result[metric] - baseline[metric])
     return results
 
+
+def write_reward_reranking_csv(
+    results: list[dict[str, float]],
+    output_path: Path,
+) -> None:
+    """Persist the complete reranking sweep as a flat, spreadsheet-friendly CSV."""
+    if not results:
+        raise ValueError("reranking results must not be empty")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(results[0].keys())
+    with output_path.open("w", encoding="utf-8-sig", newline="") as output_file:
+        writer = csv.DictWriter(output_file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(results)
 
 def compute_state_reward_relationship(
     normalized_states: np.ndarray,
@@ -203,6 +285,7 @@ def main() -> int:
     parser.add_argument("--memory", type=Path, required=True)
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--query-index", type=int, help="validation-relative query index")
+    parser.add_argument("--reranking-csv", type=Path, help="optional CSV output for the complete reranking sweep")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
 
@@ -338,10 +421,14 @@ def main() -> int:
     reranking_results = compute_reward_reranking_sweep(
         similarities,
         bank_rewards,
+        rewards[validation_indices],
         action_histograms[validation_indices],
         action_histograms[training_indices],
         args.top_k,
     )
+    if args.reranking_csv is not None:
+        write_reward_reranking_csv(reranking_results, args.reranking_csv)
+        print(f"[ObservationQueryEval] reward_reranking_csv={args.reranking_csv}")
     print(
         f"[ObservationQueryEval] train_samples={training_indices.size} "
         f"validation_samples={validation_indices.size} "
