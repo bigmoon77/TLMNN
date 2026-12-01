@@ -58,11 +58,11 @@
 
 
 ## Ranged combat and finite ammunition
-- The unified policy observation includes arrow count, firework-rocket count, and whether a bow or crossbow is held, in addition to the existing item-slot inventory representation.
-- `ATTACK_TARGET` fires one vanilla arrow when a bow or crossbow is held, ammunition exists in the maid inventory, the target is visible, and it is within the weapon-specific range. Bow shots use full draw strength; crossbow shots use crossbow projectile speed and a reload cooldown.
+- The unified policy observation represents ranged equipment generically: whether any supported ranged weapon is held, its effective range, remaining firing cooldown, and aggregate ranged ammunition count. Arrow and firework counts remain separately available for ammunition accounting.
+- `ATTACK_TARGET` uses a generic ranged-weapon descriptor (range, cooldown, projectile velocity, and Infinity eligibility) to fire when ammunition exists, the target is visible, and it is in range. Bow and crossbow differences are confined to descriptor creation; adding another ranged weapon does not require another policy feature.
 - If ranged firing is unavailable, the executor retains its existing melee fallback and approach behavior.
 - Arrow and firework consumption costs are configurable and measured from net inventory-count changes between sequence observations. Positive count changes are not penalized.
-- The feature schema version is incremented because the numeric observation vector changed. Old checkpoints and sequence samples with the previous fingerprint must not be mixed with new training data.
+- The numeric feature schema is version 5 after consolidating ranged-weapon state into generic features. Versioned datasets and checkpoints keep incompatible input vectors isolated. Old checkpoints and sequence samples with the previous fingerprint must not be mixed with new training data.
 - Crossbow firework rockets, multishot, and the native loading animation are not yet implemented.
 
 ## Unified combat movement speed
