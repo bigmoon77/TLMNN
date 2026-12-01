@@ -326,3 +326,32 @@ py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New
 ```
 
 The expanded sweep remains an offline evaluation. Action-histogram similarity is an evaluation metric only; it is not available as a live query-time reranking input.
+
+## Periodic episodic-memory training during Minecraft sessions
+
+When the server learning mode is `continuous` or `batch`, the background learning manager also rebuilds the live-observation episodic query encoder from the accumulated `combat_action_sequences.jsonl` snapshot.
+
+This runs after the same snapshot has been converted to `combat_sequence_dataset.npz` for policy training. It does not block the Minecraft server thread.
+
+- Continuous mode starts a run after `learning_continuous_sample_threshold` new completed sequences.
+- Batch mode runs when `/maidmind learning train` is invoked.
+- The query encoder is retrained from the full accumulated dataset each time. It is not updated one sample at a time.
+- Retrieval training explicitly uses `--state-similarity-weight 1.0` to preserve state-only candidate generation. Reward prediction remains an independent head; reward reranking is evaluated separately.
+- Training duration is controlled by the server config `learning_episodic_memory_epochs` (default 40).
+
+Each successful run writes these files beside `combat_action_sequences.jsonl`:
+
+| File | Purpose |
+|---|---|
+| `episodic_memory_query_online.pt` | Candidate current-observation query encoder |
+| `episodic_memory_bank_query_online.npz` | Matching training-only latent bank |
+| `episodic_memory_online_reranking.csv` | Held-out candidate-pool and reward-reranking metrics |
+
+The evaluator uses the per-maid chronological holdout and reports candidate top-decile recall/precision, precision lift over random, retrieved reward, Precision@5, and action-histogram similarity. The complete sweep is saved to CSV and also appears in the Minecraft log. These candidate artifacts do not replace the configured runtime query checkpoint/bank automatically. Review the held-out results before changing the runtime config.
+
+Check progress with:
+
+```text
+/maidmind learning status
+```
+
