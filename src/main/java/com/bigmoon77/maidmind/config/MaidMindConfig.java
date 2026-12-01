@@ -126,9 +126,9 @@ public final class MaidMindConfig {
     public static final ForgeConfigSpec.IntValue LEARNING_INITIALIZATION_EPOCHS =
             BUILDER.comment(
                             "Supervised behavior-cloning epochs used only when the unified policy checkpoint does not exist.",
-                            "This creates the first deployable policy from recorded complete action sequences."
+                            "The default is 10 to bound first-run bootstrap time; increase it after reviewing validation loss and training duration."
                     )
-                    .defineInRange("learning_initialization_epochs", 50, 1, 500);
+                    .defineInRange("learning_initialization_epochs", 10, 1, 500);
 
     public static final ForgeConfigSpec.IntValue LEARNING_TRAINING_EPOCHS =
             BUILDER.comment("REINFORCE update epochs per training run.")

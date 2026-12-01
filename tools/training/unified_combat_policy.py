@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import time
 from pathlib import Path
 from typing import Any
 
@@ -690,7 +691,10 @@ def train_epoch(
     model.train()
     total_loss = 0.0
     sample_count = 0
-    for raw_batch in loader:
+    batch_count = len(loader)
+    progress_interval = max(1, math.ceil(batch_count / 5))
+    epoch_started = time.perf_counter()
+    for batch_index, raw_batch in enumerate(loader, start=1):
         batch = _move_batch(raw_batch, device)
         optimizer.zero_grad(set_to_none=True)
         outputs = model(
@@ -712,6 +716,22 @@ def train_epoch(
         optimizer.step()
         total_loss += float(loss.item()) * batch["states"].shape[0]
         sample_count += batch["states"].shape[0]
+
+        if (
+            batch_index == 1
+            or batch_index % progress_interval == 0
+            or batch_index == batch_count
+        ):
+            elapsed_seconds = time.perf_counter() - epoch_started
+            running_loss = total_loss / max(1, sample_count)
+            print(
+                f"batch_progress={batch_index}/{batch_count} "
+                f"samples={sample_count}/{len(loader.dataset)} "
+                f"train_loss={running_loss:.6f} "
+                f"elapsed_seconds={elapsed_seconds:.1f}",
+                flush=True,
+            )
+
     return total_loss / max(1, sample_count)
 
 
@@ -935,8 +955,18 @@ def train(args: argparse.Namespace) -> None:
     )
     best_validation_loss = math.inf
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    training_started = time.perf_counter()
+    print(
+        f"training_started samples={len(dataset)} "
+        f"training_samples={len(training_indices)} "
+        f"validation_samples={len(validation_indices)} "
+        f"epochs={args.epochs} batch_size={args.batch_size} "
+        f"batches_per_epoch={len(training_loader)} device={device}",
+        flush=True,
+    )
 
     for epoch in range(1, args.epochs + 1):
+        epoch_started = time.perf_counter()
         training_loss = train_epoch(
             model,
             training_loader,
@@ -954,9 +984,18 @@ def train(args: argparse.Namespace) -> None:
             if validation_loader is not None
             else training_loss
         )
+        epoch_elapsed = time.perf_counter() - epoch_started
+        total_elapsed = time.perf_counter() - training_started
+        average_epoch_seconds = total_elapsed / epoch
+        remaining_epochs = args.epochs - epoch
+        eta_seconds = average_epoch_seconds * remaining_epochs
         print(
-            f"epoch={epoch} train_loss={training_loss:.6f} "
-            f"validation_loss={validation_loss:.6f} device={device}"
+            f"epoch={epoch}/{args.epochs} train_loss={training_loss:.6f} "
+            f"validation_loss={validation_loss:.6f} device={device} "
+            f"epoch_seconds={epoch_elapsed:.1f} "
+            f"elapsed_seconds={total_elapsed:.1f} "
+            f"eta_seconds={eta_seconds:.1f}",
+            flush=True,
         )
 
         if validation_loss < best_validation_loss:

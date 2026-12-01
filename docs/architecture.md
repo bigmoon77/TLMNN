@@ -269,7 +269,7 @@ Any proposed implementation, optimization, or refactor must preserve one shared 
 - A fresh world may have no `unified_combat_policy.pt`. In this state the inference runtime stays idle while sequence collection continues.
 - The first sequences must come from a teacher source because the neural policy cannot generate actions before its first checkpoint. Enable `enable_tlm_sequence_demonstrations=true` to record the existing TLM melee navigation and attack behavior without taking control away from TLM.
 - Continuous learning waits for the configured number of new complete sequence experiences; batch mode waits for `/maidmind learning train`.
-- When the checkpoint is absent or empty, the training manager uses the behavior-cloning trainer in `tools/training/unified_combat_policy.py` to create a first candidate from the converted sequence dataset. The initialization epoch count is configurable through `learning_initialization_epochs`.
+- When the checkpoint is absent or empty, the training manager uses the behavior-cloning trainer in `tools/training/unified_combat_policy.py` to create a first candidate from the converted sequence dataset. `learning_initialization_epochs` defaults to 10 to bound first-run bootstrap time and remains configurable (1–500). Increase it only after reviewing validation loss and measured training duration.
 - When a valid checkpoint already exists, subsequent updates continue to use `reinforcement_trainer.py` and REINFORCE.
 - Candidate activation starts a new inference worker even when no previous worker exists. The checkpoint is persisted only after the candidate worker reports ready; schema checks remain active when replacing an existing worker.
 - The first policy is therefore seeded by recorded complete action sequences. It is not trained from an empty dataset: at least two valid sequences are required by the dataset/trainer pipeline, and the normal continuous threshold is 64 new sequences.
@@ -519,6 +519,7 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 - A new world starts in `continuous` learning mode. Existing worlds keep their persisted mode.
 - Until the first non-empty checkpoint exists, TLM melee path/attack demonstrations are collected automatically so the initial behavior-cloning run has sequence data. After the first checkpoint is activated, automatic bootstrap demonstrations stop unless the optional demonstration setting is enabled.
 - The trainer creates the checkpoint parent directory and performs initial behavior cloning after the configured sequence threshold is reached. The inference worker starts after the candidate checkpoint passes worker/schema validation and is safely activated.
+- Initial behavior-cloning training flushes batch progress approximately five times per epoch and logs each epoch's duration, total elapsed time, and estimated remaining time. These lines are forwarded into the Minecraft background-training log so a long first run remains observable.
 
 ## Unified combat movement speed limits
 
