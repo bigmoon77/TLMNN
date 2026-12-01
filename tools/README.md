@@ -370,3 +370,26 @@ Check progress with:
 /maidmind learning status
 ```
 
+## Evaluate a trained combat policy
+
+The offline evaluator compares a checkpoint with a **separate held-out** sequence dataset.
+It reports action-token accuracy, full-sequence exact match (including action arguments),
+movement-cell accuracy, attack-target accuracy, wait-duration accuracy, action confusion,
+sequence loss, and the recorded reward distribution.
+
+Reserve a separate evaluation world and do not train on its recorded sequences. Convert
+its JSONL file with the matching feature schema, then run:
+
+```powershell
+py tools/dataset/prepare_sequence_dataset.py --input "run/saves/Combat Evaluation/maidmind/combat_action_sequences.jsonl" --schema "run/saves/Combat Evaluation/maidmind/combat_feature_schema.json" --output "run/saves/Combat Evaluation/maidmind/combat_sequence_evaluation.npz" --strict
+
+py tools/training/evaluate_combat_policy.py --checkpoint "run/saves/Training World/maidmind/unified_combat_policy.pt" --dataset "run/saves/Combat Evaluation/maidmind/combat_sequence_evaluation.npz" --output "run/saves/Combat Evaluation/maidmind/combat_policy_evaluation.json" --device auto
+```
+
+For memory-conditioned checkpoints, also pass the paired `--episodic-query-checkpoint`
+and `--episodic-memory` files. See [combat policy evaluation](../docs/combat_policy_evaluation.md)
+for the full workflow and interpretation.
+
+This is teacher-forced action prediction evaluation, not a live Minecraft win-rate
+benchmark. A controlled in-game arena benchmark remains a separate future task.
+
