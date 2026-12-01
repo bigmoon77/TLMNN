@@ -141,6 +141,7 @@ class UnifiedCombatPolicy(nn.Module):
         attention_heads: int = 4,
         encoder_layers: int = 3,
         decoder_layers: int = 3,
+        memory_size: int = 0,
     ) -> None:
         super().__init__()
         if model_width % attention_heads != 0:
@@ -159,6 +160,7 @@ class UnifiedCombatPolicy(nn.Module):
         self.maid_feature_count = maid_feature_count
         self.inventory_slot_count = inventory_slot_count
         self.model_width = model_width
+        self.memory_size = memory_size
 
         self.maid_projection = nn.Linear(maid_feature_count, model_width)
         self.entity_projection = nn.Linear(12, model_width)
@@ -185,6 +187,9 @@ class UnifiedCombatPolicy(nn.Module):
         self.equipment_count_projection = nn.Linear(1, model_width)
         self.equipment_position_embedding = nn.Embedding(
             max(1, inventory_slot_count), model_width
+        )
+        self.episodic_memory_projection = (
+            nn.Linear(memory_size, model_width) if memory_size > 0 else None
         )
 
         encoder_layer = nn.TransformerEncoderLayer(
@@ -235,6 +240,7 @@ class UnifiedCombatPolicy(nn.Module):
         terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
+        episodic_memory: Tensor | None = None,
     ) -> tuple[Tensor, Tensor]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
@@ -299,6 +305,17 @@ class UnifiedCombatPolicy(nn.Module):
             ),
             dim=1,
         )
+        if self.memory_size > 0:
+            if episodic_memory is None or episodic_memory.shape != (batch_size, self.memory_size):
+                raise ValueError(
+                    f"episodic_memory must have shape [{batch_size}, {self.memory_size}]"
+                )
+            memory_token = self.episodic_memory_projection(episodic_memory).unsqueeze(1)
+            has_memory = torch.linalg.vector_norm(episodic_memory, dim=1) > 1.0e-8
+            memory = torch.cat((memory, memory_token), dim=1)
+            memory_padding = torch.cat((memory_padding, ~has_memory.unsqueeze(1)), dim=1)
+        elif episodic_memory is not None:
+            raise ValueError("episodic_memory was provided to a policy without memory conditioning")
         encoded_memory = self.environment_encoder(
             memory,
             src_key_padding_mask=memory_padding,
@@ -343,6 +360,7 @@ class UnifiedCombatPolicy(nn.Module):
         move_grid_z: Tensor,
         target_indices: Tensor,
         wait_ticks: Tensor,
+        episodic_memory: Tensor | None = None,
     ) -> dict[str, Tensor]:
         memory, memory_padding = self.encode_environment(
             states,
@@ -350,6 +368,7 @@ class UnifiedCombatPolicy(nn.Module):
             terrain_block_indices,
             equipment_item_indices,
             equipment_counts,
+            episodic_memory,
         )
 
         batch_size, sequence_length = action_types.shape
@@ -440,6 +459,7 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_counts: Tensor,
         max_steps: int = MAX_STEPS - 1,
         stochastic: bool = False,
+        episodic_memory: Tensor | None = None,
     ) -> list[dict[str, int | str]]:
         self.eval()
         if states.ndim != 2 or states.shape[0] != 1:
@@ -479,6 +499,7 @@ class UnifiedCombatPolicy(nn.Module):
             terrain_block_indices,
             equipment_item_indices,
             equipment_counts,
+            episodic_memory,
         )
 
         for _ in range(min(max_steps, MAX_STEPS - 1)):
@@ -665,6 +686,7 @@ def train_epoch(
             batch["move_grid_z"],
             batch["target_indices"],
             batch["wait_ticks"],
+            batch.get("episodic_memory"),
         )
         loss = model.sequence_loss(outputs, batch)
         loss.backward()
