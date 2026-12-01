@@ -7,7 +7,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
-import com.mojang.brigadier.context.CommandContext;
 import net.minecraftforge.event.RegisterCommandsEvent;
 
 import java.util.Arrays;
@@ -45,9 +44,9 @@ public final class MaidRespawnCommand {
         );
     }
 
-    private static int showStatus(CommandContext<CommandSourceStack> context) {
+    private static int showStatus(CommandSourceStack source) {
         MaidRespawnMode mode = MaidRespawnModeController.getMode();
-        context.getSource().sendSuccess(
+        source.sendSuccess(
                 () -> Component.literal("現在のメイド復活モード: " + mode.getDisplayName() + " (" + mode.id() + ")。"
                         + getDescription(mode)),
                 false
