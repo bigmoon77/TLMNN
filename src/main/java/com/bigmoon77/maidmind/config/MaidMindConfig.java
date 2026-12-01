@@ -80,6 +80,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("learning_training_batch_size", 32, 1, 256);
 
+    public static final ForgeConfigSpec.IntValue LEARNING_EPISODIC_MEMORY_EPOCHS =
+            BUILDER.comment(
+                            "Training epochs for the periodically rebuilt current-observation episodic-memory encoder.",
+                            "The encoder is trained from the accumulated experience snapshot and evaluated before its candidate artifacts are retained."
+                    )
+                    .defineInRange("learning_episodic_memory_epochs", 40, 1, 100);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {
