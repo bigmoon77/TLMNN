@@ -146,6 +146,8 @@ class UnifiedCombatPolicy(nn.Module):
         super().__init__()
         if model_width % attention_heads != 0:
             raise ValueError("model_width must be divisible by attention_heads")
+        if memory_size < 0:
+            raise ValueError("memory_size must be non-negative")
         expected_input_size = (
             maid_feature_count
             + MAX_ENTITY_TARGETS * 12
