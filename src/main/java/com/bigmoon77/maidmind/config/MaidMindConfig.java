@@ -54,7 +54,7 @@ public final class MaidMindConfig {
 
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_CHECKPOINT =
             BUILDER.comment(
-                            "World-specific unified combat policy checkpoint. Leave empty to use the current world's maidmind/unified_combat_policy.pt automatically.",
+                            "World-specific unified combat policy checkpoint. Leave empty to use the current world's schema-versioned maidmind/unified_combat_policy_vN.pt automatically.",
                             "The file is created by the first successful bootstrap training run when it does not exist.",
                             "Relative paths and directory paths are rejected."
                     )
