@@ -262,8 +262,7 @@ public final class UnifiedCombatSequenceExecutor {
                     maid.getX(), maid.getY(), maid.getZ(),
                     Math.sqrt(distanceSquared)
             );
-            boolean safetyTeleported = trySafetyTeleportToOwner(maid);
-            cancel(maid, timeoutReason + " safetyTeleportToOwner=" + safetyTeleported);
+            cancel(maid, timeoutReason);
             return;
         }
 
@@ -327,9 +326,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            boolean safetyTeleported = trySafetyTeleportToOwner(maid);
-            cancel(maid, "attack approach timed out safetyTeleportToOwner="
-                    + safetyTeleported);
+            cancel(maid, "attack approach timed out");
             return;
         }
 
@@ -443,15 +440,6 @@ public final class UnifiedCombatSequenceExecutor {
                 z + maid.getBbWidth() * 0.5
         );
         return maid.level().noCollision(maid, destination);
-    }
-
-    private boolean trySafetyTeleportToOwner(EntityMaid maid) {
-        LivingEntity owner = maid.getOwner();
-        if (owner == null || owner.isRemoved() || !owner.isAlive()
-                || owner.level() != maid.level()) {
-            return false;
-        }
-        return maid.teleportToOwner(owner);
     }
 
     private LivingEntity findTarget(EntityMaid maid, UUID targetUuid) {
@@ -590,7 +578,7 @@ public final class UnifiedCombatSequenceExecutor {
             this.sequence = sequence;
             this.originalRestrictCenter = maid.getRestrictCenter();
             this.originalRestrictRadius = maid.getRestrictRadius();
-            this.ownerFollowTeleportSuppressed = !maid.isHomeModeEnable();
+            this.ownerFollowTeleportSuppressed = true;
         }
 
         private final EntityMaid maid;
