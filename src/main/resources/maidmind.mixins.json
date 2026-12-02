@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.bigmoon77.maidmind.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "maidmind.refmap.json",
+  "mixins": [
+    "EntityMaidTeleportMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
