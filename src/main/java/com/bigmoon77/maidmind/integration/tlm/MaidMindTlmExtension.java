@@ -16,5 +16,6 @@ public final class MaidMindTlmExtension implements ILittleMaid {
     public void addMaidTask(TaskManager manager) {
         manager.add(new UnifiedCombatTask());
         manager.add(new NoisyReinforcementCombatTask());
+        manager.add(new RandomizedReinforcementCombatTask());
     }
 }
