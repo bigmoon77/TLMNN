@@ -24,6 +24,8 @@ The configuration is generated automatically from `MaidMindConfig`. Changes take
 | `reward_arrow_consumed_penalty` | `-0.05` | Reward adjustment per arrow consumed during a combat sequence |
 | `reward_firework_consumed_penalty` | `-0.10` | Reward adjustment per firework rocket consumed during a combat sequence |
 | `reward_move_action_penalty` | `-0.005` | Reward adjustment per explicit `MOVE_TO_CELL` action in a completed combat sequence |
+| `reward_move_min_progress_per_second` | `0.25` | Minimum reduction in horizontal waypoint distance per second before a stalled-movement penalty applies |
+| `reward_move_no_progress_penalty_per_second` | `-0.05` | Reward adjustment per second when an active `MOVE_TO_CELL` action makes insufficient progress |
 | `reward_shield_block_bonus` | `1.0` | Bonus for each successful shield block |
 | `reward_shield_blocked_damage_weight` | `0.1` | Additional reward multiplier per point of damage prevented by a shield |
 | `reward_shield_durability_penalty` | `-0.02` | Reward adjustment per shield durability point consumed by a successful block |
@@ -43,6 +45,7 @@ Formation rewards are only calculated when no hostile entity is visible in eithe
 - Reward values are read when each reward is recorded. A config reload therefore affects subsequent reward events; already accumulated rewards keep their original values.
 - Ammunition costs are calculated from the net decrease in the maid inventory between sequence start and completion. Pickups that offset consumption reduce the measured net cost.
 - Movement cost is applied once per explicit `MOVE_TO_CELL` token when a sequence completes. The default `-0.005` is intentionally small and configurable. Movement performed internally by `ATTACK_TARGET` to approach an enemy is excluded so necessary pursuit is not discouraged.
+- While `MOVE_TO_CELL` is active, horizontal distance to its waypoint is sampled every 20 ticks. If the distance decreases by less than `reward_move_min_progress_per_second` (default `0.25` blocks), `reward_move_no_progress_penalty_per_second` (default `-0.05`) is added. This detects blocked movement such as repeatedly jumping into a wall. A timed-out waypoint is skipped so the failed action and penalty are retained in the completed sequence experience.
 - Arrow and firework counts are recorded separately. The current ranged executor fires arrows; crossbow firework-rocket firing is not implemented yet.
 - Successful shield blocks are recorded from Forge ShieldBlockEvent. Raising or holding a shield earns no block reward; durability cost is applied only when the event reports that the shield takes damage.
 - Item-pickup rewards are not part of this configuration because item-pickup reward logic has not been implemented.
