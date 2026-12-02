@@ -22,6 +22,10 @@ The combat policy is one unified neural network for all combat decisions.
 
 The noisy_reinforcement_combat TLM task shares the unified inference worker, checkpoint, observation schema, action sequence executor, reward tracking, and world-scoped experience store with reinforcement_combat. Its only policy difference is configurable Gaussian perturbation of valid logits during inference. Noise is applied independently to action type, movement cell, target selection, and wait duration. Existing action masks and live-world sequence validation remain authoritative, so invalid targets and unsafe movement are still rejected. The noisy_combat_logit_noise_scale server setting defaults to 1.0; zero disables noise. No separate model or dataset is maintained.
 
+## Randomized reinforcement-combat task
+
+The `randomized_reinforcement_combat` TLM task is intended for broad early action exploration. It uses the same unified policy checkpoint, observation encoder, sequence executor, reward tracker, and world-scoped experience dataset as the standard and noisy combat tasks. Its configurable Gaussian logit-noise standard deviation defaults to 10.0, strongly perturbing action-type, movement-cell, attack-target, and wait-duration choices before selecting the maximum-scoring valid option. The policy's validity masks are applied before perturbation, and the Java executor revalidates targets and movement waypoints against the live world. Shield actions remain available only when a shield is held or raised; attacks require a valid observed target. Completed episodes are optimized by the existing sequence-level REINFORCE trainer. Randomization improves coverage over many sequences but does not guarantee every action type in each individual sequence.
+
 ## Runtime boundaries
 
 - Minecraft world/entity access is performed on the logical server thread.
