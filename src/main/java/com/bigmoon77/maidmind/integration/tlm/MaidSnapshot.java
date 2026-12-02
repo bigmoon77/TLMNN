@@ -23,9 +23,6 @@ import java.util.UUID;
  */
 public record MaidSnapshot(
         UUID uuid,
-        double x,
-        double y,
-        double z,
         ResourceLocation taskId,
         float health,
         float maxHealth,
@@ -95,9 +92,6 @@ public record MaidSnapshot(
 
         return new MaidSnapshot(
                 maid.getUUID(),
-                maid.getX(),
-                maid.getY(),
-                maid.getZ(),
                 maid.getTask().getUid(),
                 maid.getHealth(),
                 maid.getMaxHealth(),
