@@ -5,18 +5,22 @@
 - Preserve the single unified combat policy: one model generates ordered movement and attack sequences.
 - NN-controlled movement must cap its TLM speed modifier at 1.0; retain Touhou Little Maid's native 3x swimming behavior through `MaidMoveControl`.
 - Keep Minecraft world/entity access on the logical server thread. Run dataset conversion, model training, and Python inference in background processes.
-- Scope combat-event, survival, and owner-distance rewards to an explicitly active sequence window; never carry idle-time rewards across sequence boundaries. Owner-distance pressure is sampled once per second, grows exponentially beyond its configured threshold, is capped, and pauses while hostiles are nearby.
-- Suppress both Touhou Little Maid owner-follow teleport paths while a unified NN action sequence is executing. The addon Mixin must intercept the shared `EntityMaid.teleportToOwner(LivingEntity)` method and return false only during active NN execution. Keep the Mixin config, refmap generation, and jar manifest registration synchronized.
-- NN movement timeouts cancel the sequence without teleporting the maid to its owner; do not add teleport recovery that bypasses learned movement.
+- Scope combat-event, survival, and owner-distance rewards to an explicitly active sequence window; never carry idle-time rewards across sequence boundaries. Owner-distance pressure is sampled once per second, grows exponentially beyond its configured threshold, is capped, and pauses while hostiles are nearby. Generation-tagged demonstration windows must never drain or consume a newer policy sequence's rewards.
+- Suppress both Touhou Little Maid owner-follow teleport paths while a unified NN action sequence is executing. The addon Mixin must intercept the shared `EntityMaid.teleportToOwner(LivingEntity)` method and return false only during active NN execution. Keep the Mixin config, refmap generation, and jar manifest registration synchronized. NN movement timeouts cancel the sequence without teleporting the maid to its owner; do not add teleport recovery that bypasses learned movement.
 
 ## Implementation rules
 - Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
+- Resolve an empty inference-worker setting by discovering tools/training/inference_worker.py from the process working directory and its parents. Resolve an empty checkpoint setting to the current world's maidmind/unified_combat_policy.pt. Explicit configured paths must remain absolute and valid.
+- Treat the configured inference worker as the anchor for companion Python script paths. Validate every required script as a regular file.
 - Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion.
 - Keep Java compatible with the repository's Java 17 toolchain.
 - Prefer explicit types and descriptive names. Keep methods focused and document non-obvious lifecycle or synchronization behavior.
 - Add or update automated tests when changing data validation, path resolution, or Python process behavior.
 - Resolve unified-policy checkpoint versions through `tools/training/checkpoint_metadata.py`. Preserve legacy schema v1-v6 loading; require and validate explicit metadata for schema v7 and later, and keep all policy checkpoint consumers on the shared resolver.
-- Keep the standard, noisy, and randomized reinforcement-combat tasks on the same unified policy and action executor. Preserve action masks and live-world sequence validation.
+- Keep the standard and noisy reinforcement-combat tasks on the same unified policy and action executor. Apply configurable Gaussian logit noise only to the noisy task; keep action validity masks and live-world sequence validation in force.
+- Keep the randomized reinforcement-combat task on the same unified policy, executor, reward tracker, and world-scoped experience store. Sample autoregressively from the policy's masked categorical distributions so REINFORCE remains on-policy; preserve all action masks and live-world sequence validation.
+
+
 - Persist world-level gameplay command settings through Minecraft SavedData; load them before player login and document their default/fallback behavior.
 
 ## Validation
@@ -30,3 +34,4 @@
 - Evaluation datasets must be independently collected and schema-compatible; never describe training-set metrics as held-out performance.
 - Preserve checkpoint and episodic-memory pairing when evaluating memory-conditioned policies.
 - Run `py -m unittest discover -s tools/training -p "test_*.py"` after evaluator changes.
+
