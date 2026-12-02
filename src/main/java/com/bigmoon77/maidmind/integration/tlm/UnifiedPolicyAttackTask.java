@@ -10,4 +10,12 @@ public interface UnifiedPolicyAttackTask extends IAttackTask {
      * Returns the Gaussian logit-noise scale used for this task's inference.
      */
     double getExplorationNoiseScale();
+
+    /**
+     * Whether this task samples from the policy distribution even when
+     * continuous learning mode is not selected.
+     */
+    default boolean isStochasticExploration() {
+        return false;
+    }
 }
