@@ -2,6 +2,7 @@ package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,6 +25,7 @@ public final class MaidObservationManager {
 
     private final Map<UUID, EntityMaid> trackedMaids = new LinkedHashMap<>();
     private final Map<UUID, MaidSnapshot> snapshots = new LinkedHashMap<>();
+    private final Map<UUID, BlockPos> maidBlockPositions = new LinkedHashMap<>();
     private int tickCounter;
 
     private MaidObservationManager() {
@@ -35,6 +37,7 @@ public final class MaidObservationManager {
 
         trackedMaids.put(uuid, maid);
         snapshots.put(uuid, MaidSnapshot.capture(maid));
+        maidBlockPositions.put(uuid, maid.blockPosition());
 
         if (newlyTracked) {
             MaidSnapshot snapshot = snapshots.get(uuid);
@@ -53,6 +56,7 @@ public final class MaidObservationManager {
         if (trackedMaids.get(uuid) == maid) {
             trackedMaids.remove(uuid);
             snapshots.remove(uuid);
+            maidBlockPositions.remove(uuid);
         }
     }
 
@@ -76,29 +80,31 @@ public final class MaidObservationManager {
             if (maid.isRemoved()) {
                 iterator.remove();
                 snapshots.remove(entry.getKey());
+                maidBlockPositions.remove(entry.getKey());
                 continue;
             }
 
             MaidSnapshot previous = snapshots.get(entry.getKey());
             MaidSnapshot current = MaidSnapshot.capture(maid);
+            BlockPos previousBlockPosition = maidBlockPositions.put(entry.getKey(), maid.blockPosition());
             snapshots.put(entry.getKey(), current);
 
             if (previous != null) {
-                logChanges(previous, current);
+                logChanges(previous, current, previousBlockPosition, maid.blockPosition());
             }
         }
     }
 
-    private void logChanges(MaidSnapshot previous, MaidSnapshot current) {
+    private void logChanges(
+            MaidSnapshot previous,
+            MaidSnapshot current,
+            BlockPos previousBlockPosition,
+            BlockPos currentBlockPosition
+    ) {
         List<String> changes = new ArrayList<>();
 
-        if (blockCoordinateChanged(previous.x(), current.x())
-                || blockCoordinateChanged(previous.y(), current.y())
-                || blockCoordinateChanged(previous.z(), current.z())) {
-            changes.add(String.format(
-                    "position=(%.2f, %.2f, %.2f)",
-                    current.x(), current.y(), current.z()
-            ));
+        if (previousBlockPosition != null && !previousBlockPosition.equals(currentBlockPosition)) {
+            changes.add("blockPosition=" + currentBlockPosition);
         }
 
         if (Float.compare(previous.health(), current.health()) != 0) {
@@ -124,10 +130,6 @@ public final class MaidObservationManager {
                     String.join(", ", changes)
             );
         }
-    }
-
-    private boolean blockCoordinateChanged(double previous, double current) {
-        return Math.floor(previous) != Math.floor(current);
     }
 
     private List<String> getInventoryChanges(MaidSnapshot previous, MaidSnapshot current) {
