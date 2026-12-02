@@ -275,8 +275,9 @@ public final class UnifiedCombatInferenceRuntime {
                 UnifiedPolicyAttackTask policyTask =
                         (UnifiedPolicyAttackTask) maid.getTask();
                 double noiseScale = policyTask.getExplorationNoiseScale();
-                boolean stochastic = noiseScale == 0.0
-                        && LearningModeController.getMode() == LearningMode.CONTINUOUS;
+                boolean stochastic = policyTask.isStochasticExploration()
+                        || (noiseScale == 0.0
+                        && LearningModeController.getMode() == LearningMode.CONTINUOUS);
                 policyProcess.submit(encoded, stochastic, noiseScale)
                         .whenComplete((inferenceResult, exception) -> {
                     try {
