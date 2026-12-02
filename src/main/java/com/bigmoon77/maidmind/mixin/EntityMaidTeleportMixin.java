@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(EntityMaid.class)
 public abstract class EntityMaidTeleportMixin {
-    @Inject(method = "teleportToOwner", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "teleportToOwner", at = @At("HEAD"), cancellable = true, remap = false)
     private void maidmind$blockOwnerTeleport(
             LivingEntity owner,
             CallbackInfoReturnable<Boolean> callback
