@@ -17,7 +17,7 @@
 - Add or update automated tests when changing data validation, path resolution, or Python process behavior.
 - Resolve unified-policy checkpoint versions through `tools/training/checkpoint_metadata.py`. Preserve legacy schema v1-v6 loading; require and validate explicit metadata for schema v7 and later, and keep all policy checkpoint consumers on the shared resolver.
 - Keep the standard and noisy reinforcement-combat tasks on the same unified policy and action executor. Apply configurable Gaussian logit noise only to the noisy task; keep action validity masks and live-world sequence validation in force.
-- Keep the randomized reinforcement-combat task on the same unified policy, executor, reward tracker, and world-scoped experience store. Use a high configurable Gaussian logit-noise scale to explore valid action types and arguments; preserve all action masks and live-world sequence validation.
+- Keep the randomized reinforcement-combat task on the same unified policy, executor, reward tracker, and world-scoped experience store. Sample autoregressively from the policy's masked categorical distributions so REINFORCE remains on-policy; preserve all action masks and live-world sequence validation.
 
 
 - Persist world-level gameplay command settings through Minecraft SavedData; load them before player login and document their default/fallback behavior.
