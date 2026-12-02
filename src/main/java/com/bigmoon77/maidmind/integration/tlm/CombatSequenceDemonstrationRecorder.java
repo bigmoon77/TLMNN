@@ -42,7 +42,7 @@ public final class CombatSequenceDemonstrationRecorder {
                 || ((!MaidMindConfig.ENABLE_TLM_SEQUENCE_DEMONSTRATIONS.get()
                 && !bootstrappingInitialPolicy)
                 || MaidMindConfig.ENABLE_INITIAL_COMBAT_POLICY.get())) {
-            pendingSequences.clear();
+            clearPendingSequences();
             return;
         }
 
@@ -74,14 +74,20 @@ public final class CombatSequenceDemonstrationRecorder {
                 continue;
             }
 
-            CombatRewardTracker.INSTANCE.drain(maid.getUUID());
+            CombatRewardTracker rewardTracker = CombatRewardTracker.INSTANCE;
+            long rewardSequenceGeneration = -1L;
+            if (!rewardTracker.isSequenceActive(maid.getUUID())) {
+                rewardTracker.beginSequence(maid.getUUID());
+                rewardSequenceGeneration = rewardTracker.getSequenceGeneration(maid.getUUID());
+            }
             pendingSequences.put(
                     maid.getUUID(),
                     new PendingSequence(
                             maid.getUUID(),
                             observation.gameTime(),
                             observation,
-                            actions
+                            actions,
+                            rewardSequenceGeneration
                     )
             );
         }
@@ -95,11 +101,29 @@ public final class CombatSequenceDemonstrationRecorder {
     }
 
     public void cancel(EntityMaid maid) {
-        pendingSequences.remove(maid.getUUID());
+        PendingSequence pending = pendingSequences.remove(maid.getUUID());
+        if (pending != null) {
+            closeRewardWindowIfOwned(maid.getUUID(), pending);
+        }
     }
 
     public void clear() {
+        clearPendingSequences();
+    }
+
+    private void clearPendingSequences() {
+        for (Map.Entry<UUID, PendingSequence> entry : pendingSequences.entrySet()) {
+            closeRewardWindowIfOwned(entry.getKey(), entry.getValue());
+        }
         pendingSequences.clear();
+    }
+
+    private void closeRewardWindowIfOwned(UUID maidUuid, PendingSequence pending) {
+        if (pending.rewardSequenceGeneration() >= 0L
+                && CombatRewardTracker.INSTANCE.getSequenceGeneration(maidUuid)
+                == pending.rewardSequenceGeneration()) {
+            CombatRewardTracker.INSTANCE.drain(maidUuid);
+        }
     }
 
     private void finish(
@@ -109,12 +133,18 @@ public final class CombatSequenceDemonstrationRecorder {
             boolean terminal
     ) {
         pendingSequences.remove(maid.getUUID());
-        if (nextObservation != null) {
-            CombatRewardTracker.INSTANCE.recordResourceConsumption(
+        CombatRewardTracker rewardTracker = CombatRewardTracker.INSTANCE;
+        boolean ownsRewardWindow = pending.rewardSequenceGeneration() >= 0L
+                && rewardTracker.getSequenceGeneration(maid.getUUID())
+                == pending.rewardSequenceGeneration();
+        if (ownsRewardWindow && nextObservation != null) {
+            rewardTracker.recordResourceConsumption(
                     pending.observation().maid(), nextObservation.maid()
             );
         }
-        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
+        double reward = ownsRewardWindow
+                ? rewardTracker.drain(maid.getUUID()).totalReward()
+                : 0.0;
         try {
             CombatSequenceExperience experience = new CombatSequenceExperience(
                     pending.maidUuid(),
@@ -225,7 +255,8 @@ public final class CombatSequenceDemonstrationRecorder {
             UUID maidUuid,
             long gameTime,
             CombatObservation observation,
-            List<CombatActionSequence.ActionStep> actions
+            List<CombatActionSequence.ActionStep> actions,
+            long rewardSequenceGeneration
     ) {
         private PendingSequence {
             actions = List.copyOf(actions);
