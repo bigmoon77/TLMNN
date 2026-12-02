@@ -132,9 +132,9 @@ public final class UnifiedCombatSequenceExecutor {
             }
         }
 
-        double discardedReward = CombatRewardTracker.INSTANCE.beginSequence(maid.getUUID());
         Execution execution = new Execution(maid, observation, sequence);
         execution.suppressOwnerFollowTeleport();
+        double discardedReward = CombatRewardTracker.INSTANCE.beginSequence(maid.getUUID());
         executions.put(maid.getUUID(), execution);
         if (discardedReward != 0.0) {
             MaidMind.LOGGER.debug(
@@ -485,10 +485,22 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getMoveControl().setWantedPosition(
                 maid.getX(), maid.getY(), maid.getZ(), 0.0
         );
-        CombatObservation nextObservation = CombatObservation.capture(maid);
-        CombatRewardTracker.INSTANCE.recordResourceConsumption(
-                execution.observation.maid(), nextObservation.maid()
-        );
+        CombatObservation nextObservation;
+        double eventReward;
+        try {
+            nextObservation = CombatObservation.capture(maid);
+            CombatRewardTracker.INSTANCE.recordResourceConsumption(
+                    execution.observation.maid(), nextObservation.maid()
+            );
+            eventReward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
+        } catch (RuntimeException exception) {
+            double discardedReward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward();
+            MaidMind.LOGGER.error(
+                    "[UnifiedPolicy] Failed to capture sequence reward: maid={} discardedReward={}",
+                    maid.getUUID(), discardedReward, exception
+            );
+            return;
+        }
         double formationReward = CombatRewardTracker.calculateFormationReward(
                 execution.observation,
                 nextObservation
@@ -498,9 +510,7 @@ public final class UnifiedCombatSequenceExecutor {
                 .count();
         double movementPenalty = movementActionCount
                 * MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
-        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward()
-                + formationReward
-                + movementPenalty;
+        double reward = eventReward + formationReward + movementPenalty;
         try {
             CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
                     maid.getUUID(),
@@ -568,6 +578,7 @@ public final class UnifiedCombatSequenceExecutor {
         for (Execution execution : executions.values()) {
             execution.restoreOwnerFollowTeleport();
             execution.maid.stopUsingItem();
+            CombatRewardTracker.INSTANCE.drain(execution.maid.getUUID());
         }
         executions.clear();
         rangedCooldowns.clear();
