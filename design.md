@@ -6,6 +6,7 @@
 - Minecraft entity and world access stays on the logical server thread.
 - Python inference, dataset conversion, and training run outside the server thread.
 - Training consumes immutable snapshots of world-scoped sequence experience data.
+- Combat rewards are scoped to accepted unified-policy sequences. Events outside an active sequence are ignored, and stale values are discarded when a new sequence starts.
 - Every training run writes to a uniquely named candidate checkpoint. A candidate checkpoint is validated by a candidate worker and activated only at a safe synchronization point. The training lock remains held until activation succeeds or fails, preventing a later run from deleting or competing for a pending candidate.
 
 ## Persistent data

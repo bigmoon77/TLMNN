@@ -42,7 +42,7 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
-- CombatRewardTracker accumulates damage dealt/received, successful shield blocks and blocked damage, shield durability use, defeats, deaths, and survival time per maid.
+- CombatRewardTracker accepts damage dealt/received, successful shield blocks and blocked damage, shield durability use, defeats, deaths, survival time, and ammunition consumption only while that maid has an active unified-policy sequence. Events outside the sequence window are ignored.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
 - ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
@@ -51,8 +51,9 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
 - When a maid leaves the level, an INFO-level `[CombatReward] Maid entity leaving level` line records health, alive state, removed state, and removal reason. This determines whether TLM's death flow reaches `LivingDeathEvent` or only the entity-removal path.
 - Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
-- The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
-- `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
+- The server tick manager attempts to add one survival second per loaded, living maid every 20 server ticks; the tracker accepts it only during an active unified-policy sequence.
+- `beginSequence(UUID)` discards stale pre-sequence values and opens the reward window. `drain(UUID)` closes that window and consumes its immutable reward batch; cancellation also drains and closes it. `drainAll()` clears all reward windows.
+- Damage, defeat, death, shield, survival, and ammunition events outside an active sequence are ignored. This prevents idle survival time and events between policy decisions from being attached to the next sequence.
 
 The manager retains live entity references only while those entities are loaded, and all world/entity access occurs on the logical server thread. Reward state is currently in-memory and resets when the server process stops; world-scoped persistence and neural-network integration are later milestones.
 
@@ -98,7 +99,7 @@ The initial scalar reward is intentionally transparent and easy to tune:
 - Maid death: -10.0.
 - Survival: +0.01 per second while loaded and alive.
 
-The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. The training loop should drain rewards at explicit episode/step boundaries rather than treating the accumulated total as a per-tick reward.
+The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. Unified-policy rewards are now scoped to explicit sequence boundaries: values accumulated before a sequence are discarded at sequence start, and only events observed before completion or cancellation are retained. Idle survival time is not rewarded.
 
 For death-event verification, INFO logging is sufficient. Start the game and filter `latest.log` for `[CombatReward]`:
 

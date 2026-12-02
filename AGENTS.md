@@ -8,6 +8,7 @@
 
 ## Implementation rules
 - Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
+- Scope unified combat rewards to an accepted sequence: begin the reward window only after live validation, ignore reward events outside that window, and close it on both completion and cancellation.
 - Resolve an empty inference-worker setting by discovering tools/training/inference_worker.py from the process working directory and its parents. Resolve an empty checkpoint setting to the current world's maidmind/unified_combat_policy.pt. Explicit configured paths must remain absolute and valid.
 - Treat the configured inference worker as the anchor for companion Python script paths. Validate every required script as a regular file.
 - Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion.
