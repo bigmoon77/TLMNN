@@ -75,6 +75,9 @@ public final class MaidObservationManager {
             }
 
             CombatRewardTracker.INSTANCE.recordSurvivalSecond(maid.getUUID());
+            if (!CombatRewardTracker.INSTANCE.isSequenceActive(maid.getUUID())) {
+                continue;
+            }
 
             LivingEntity owner = maid.getOwner();
             if (owner == null || owner.isRemoved() || !owner.isAlive()
