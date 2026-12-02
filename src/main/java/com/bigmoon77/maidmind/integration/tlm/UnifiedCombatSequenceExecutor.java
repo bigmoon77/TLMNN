@@ -132,9 +132,16 @@ public final class UnifiedCombatSequenceExecutor {
             }
         }
 
+        double discardedReward = CombatRewardTracker.INSTANCE.beginSequence(maid.getUUID());
         Execution execution = new Execution(maid, observation, sequence);
         execution.suppressOwnerFollowTeleport();
         executions.put(maid.getUUID(), execution);
+        if (discardedReward != 0.0) {
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Discarded reward outside sequence: maid={} reward={}",
+                    maid.getUUID(), discardedReward
+            );
+        }
         MaidMind.LOGGER.info(
                 "[UnifiedPolicy] Sequence accepted: maid={} tokens={}",
                 maid.getUUID(), sequence.steps().size()
