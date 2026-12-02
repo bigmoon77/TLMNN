@@ -1,111 +1,43 @@
 # MaidMind Design
 
 ## Runtime architecture
+
 - Minecraft 1.20.1 / Forge / Java 17.
-- The unified combat policy is a single neural policy that observes the maid and environment and generates complete movement-and-attack action sequences.
+- The unified combat policy observes the maid and environment and generates complete ordered movement-and-attack sequences.
 - Minecraft entity and world access stays on the logical server thread.
-- Combat-event and survival rewards are accumulated only inside an active sequence reward window. Policy sequences and bootstrap demonstrations use generation-tagged windows so a demonstration cannot drain or consume a newer policy sequence's rewards. Demonstrations open a reward window only when no policy sequence is active; optional demonstrations overlapping policy execution retain their action labels with zero demonstration reward.
+- Combat-event, survival, and owner-distance rewards are accumulated only inside active sequence reward windows.
 - Python inference, dataset conversion, and training run outside the server thread.
 - Training consumes immutable snapshots of world-scoped sequence experience data.
-- Every training run writes to a uniquely named candidate checkpoint. A candidate checkpoint is validated by a candidate worker and activated only at a safe synchronization point. The training lock remains held until activation succeeds or fails, preventing a later run from deleting or competing for a pending candidate.
+- Candidate checkpoints are validated before activation at a safe synchronization point.
 
-## Persistent data
-- Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
-- The sequence experience JSONL and feature schema are the source data for conversion and training.
-- The active policy checkpoint is configured separately and must remain compatible with the current schema. The automatic checkpoint filename includes the numeric feature-schema version, preserving older incompatible checkpoints.
-- Schema v1-v6 checkpoints remain readable through their existing top-level schema fields. Starting with schema v7, checkpoints must include explicit metadata (`metadata_version`, `model_format_version`, model architecture, feature-schema version, categorical-schema version, and schema fingerprint); conflicting duplicated fields or unknown format versions are rejected.
-- Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
+## Touhou Little Maid owner-follow teleport
 
-## Python tool layout
-- Inference worker: `tools/training/inference_worker.py`.
-- Policy trainers and episodic-memory scripts: sibling files under `tools/training/`.
-- Sequence dataset converter: `tools/dataset/prepare_sequence_dataset.py`.
-- The worker script path is the anchor used to resolve these companion paths.
+Touhou Little Maid 1.20.1 performs owner-follow teleportation from both `MaidFollowOwnerTask` and `PersistentEntitySectionManagerMixin`. Both paths call `EntityMaid.teleportToOwner(LivingEntity)`.
 
-## Required server configuration
-- `unified_policy_worker_script`: absolute path to an existing `inference_worker.py`. A blank value is auto-discovered by searching upward from the process working directory for `tools/training/inference_worker.py`; the generated Forge config also receives this path when the repository is found.
-- `unified_policy_checkpoint`: absolute file path for the active checkpoint. A blank value resolves to the current world's `maidmind/unified_combat_policy.pt`, keeping models isolated per world. The learning manager creates its parent directory and verifies that it is writable.
-- Explicit relative paths and directory paths are invalid. Blank values use the automatic resolution rules above.
-- Episodic query checkpoint and memory bank are optional, but must be configured together and must both exist.
-- Missing required paths or scripts prevent policy training/inference startup and must produce explicit diagnostics.
+MaidMind uses a Mixin at the head of this shared method. While the maid UUID exists in `UnifiedCombatSequenceExecutor`'s active execution map, the injection cancels the call and returns false. This suppresses both the ordinary owner-follow brain task and the chunk-unload safety teleport for the full NN sequence. The original TLM method is untouched whenever no NN sequence is active.
 
-## Initial and continued learning
-- A newly created world defaults to continuous learning. Existing worlds retain their saved learning mode.
-- While the world has no deployable checkpoint, TLM melee path/attack demonstrations are recorded automatically even when the optional demonstration toggle is off. This bootstrap collection stops once the first checkpoint exists; the explicit toggle can continue demonstration collection afterward.
-- If the active policy checkpoint is absent, the first deployable policy is initialized with supervised behavior cloning from collected action-sequence demonstrations. The default is 10 epochs to keep first-run bootstrap bounded; `learning_initialization_epochs` remains configurable for longer training. Training also stops early after five consecutive epochs without validation-loss improvement, while retaining the best-validation checkpoint.
-- Behavior-cloning action-type loss uses bounded inverse-frequency weighting. Training logs the action histogram and class weights so rare attack/wait labels remain visible.
-- Initial unified-policy training emits flushed batch progress at roughly five points per epoch, followed by a flushed epoch summary with elapsed time and an estimated remaining duration. The Minecraft background-training log can therefore show live progress instead of waiting for Python's buffered stdout.
-- Validation samples are split by combat episodes inferred from world game-time gaps, keeping records from the same timestamp together. A single continuous episode falls back to a chronological timestamp holdout; a single-timestamp dataset cannot provide validation.
-- Once a policy checkpoint exists, later policy updates use the configured reinforcement trainer.
-- Episodic-memory training is a separate optional background stage. Its failure must not discard or block the policy-training candidate.
-- Candidate activation must preserve the currently running policy until the candidate worker passes startup and schema validation. Failed or abandoned candidates are cleaned up, and completion callbacks release the training lock on both success and failure.
-- The first successful inference response in each server session is announced once in the in-game chat. The announcement is emitted only after a response is received and at least one player is online; if no player is connected, later successful responses retry the announcement. This also covers a worker activated after initial checkpoint training.
-- Every background policy-training run announces its start and completion/failure in the in-game chat. Notifications are dispatched on the logical server thread; detailed diagnostics remain in the server log.
+The Mixin config is loaded from the MaidMind jar manifest. MixinGradle generates the refmap used to remap the target method for the production runtime. This is an addon-side integration; Touhou Little Maid's jar and source are not modified.
 
-## Noisy reinforcement-combat task
-- noisy_reinforcement_combat is a separate Touhou Little Maid attack task that uses the same unified checkpoint, observation schema, sequence executor, reward tracking, and world-scoped experience store as reinforcement_combat.
-- The noisy task perturbs each valid action-head logit with independent Gaussian noise before selecting the highest-scoring action. This affects action type, movement cell, target slot, and WAIT duration, allowing deliberate policy mutations even when the unperturbed argmax has become stable.
-- Invalid choices remain masked before noise is applied, and the existing Java sequence validator rechecks targets and movement cells against the live world before execution. Noise cannot bypass those safety checks.
-- noisy_combat_logit_noise_scale controls the Gaussian standard deviation (default 1.0, range 0.0-10.0); zero disables perturbation. The normal task retains deterministic inference except for the existing continuous-learning categorical sampling behavior.
-- No separate policy or dataset is created: noisy-task episodes feed the same reward-driven reinforcement updates so the policy can learn from the consequences of mutated behavior.
+The executor's existing restriction-radius handling remains supplementary. It cannot alone prevent direct calls to `teleportToOwner`, which is why the shared method interception is required.
 
-## Randomized reinforcement-combat task
+## Owner-distance reward
 
-- randomized_reinforcement_combat is an initial-exploration task that shares the unified checkpoint, observation schema, action sequence executor, reward tracking, and world-scoped sequence experience store with the standard and noisy combat tasks.
-- It samples each autoregressive action and its arguments from the unified policy's categorical distributions, while the world is in continuous or batch learning mode. This explores the policy's current distribution while keeping the collected actions on-policy for REINFORCE.
-- Existing model-derived validity masks are applied before sampling, and the live Java sequence executor validates every target and waypoint again. Unavailable or unsafe actions cannot be selected or executed.
-- Every completed randomized sequence is scored by the same sequence-scoped combat rewards and can be used by the existing REINFORCE trainer. The task does not create a separate model or dataset.
-- Randomization is probabilistic: it increases coverage over repeated sequences but does not guarantee that every action appears in every individual sequence. Shield actions require a held shield, and attacks require a valid observed target.
+- Owner-distance pressure is sampled once per second during an active sequence.
+- The penalty starts beyond `reward_owner_distance_start`, grows exponentially, and is capped by `reward_owner_distance_max_per_second`.
+- The penalty pauses while hostiles are nearby, and it ignores absent, dead, unloaded, or cross-dimension owners.
+- Idle time is excluded from the sequence reward.
+
+## Unified combat movement
+
+- The policy emits movement destinations, not unrestricted velocity.
+- `UnifiedCombatSequenceExecutor` caps the TLM `MoveControl` speed modifier at `1.0`.
+- Swimming retains Touhou Little Maid's native movement behavior, including its 3x swimming speed.
+- The cap applies only to NN-controlled combat movement.
+
+## Reinforcement exploration
+
+The standard, noisy, and randomized reinforcement combat tasks share one policy, checkpoint, observation schema, sequence executor, reward tracker, and world-scoped experience store. Gaussian logit noise and masked categorical sampling are exploration strategies only. Live-world sequence validation remains authoritative.
 
 ## Combat policy evaluation
-- Offline checkpoint evaluation uses a separate held-out sequence dataset and teacher-forced decoder inputs.
-- Reports include action-token accuracy, full sequence exact match including arguments, per-action argument accuracy, confusion matrix, sequence loss, and recorded reward distribution.
-- These metrics measure recorded-action prediction quality, not closed-loop gameplay success.
-- Actual combat effectiveness requires a controlled Minecraft arena benchmark with repeated fixed-condition trials and outcome metrics such as win/loss, death, elapsed ticks, damage dealt, and damage received.
 
-
-## Persistent command settings
-
-- Learning mode and maid respawn mode are independent world-level settings.
-- `MaidMindWorldData` stores both mode IDs in Minecraft overworld SavedData, persisted as `data/maidmind_settings.dat` inside the world save.
-- The server loads the saved values during `ServerStartedEvent`, before player login. A missing learning-mode value defaults to `continuous` for first-run bootstrap; an invalid saved value falls back to `inference_only`. Respawn defaults to `disabled`.
-- Command changes update the controller and mark SavedData dirty for normal world autosave/save.
-- The settings are shared across players in the world, consistent with the operator-only commands. They survive player logout, server restart, and world reload.
-
-
-
-## Shield defense actions
-
-The unified sequence policy exposes RAISE_SHIELD and LOWER_SHIELD tokens. Raising starts vanilla LivingEntity item use with the held shield; Minecraft retains its native raise delay, facing check, projectile/melee block rules, knockback, and durability handling. The shield may remain raised across WAIT and movement tokens. ATTACK_TARGET lowers it before attacking; LOWER_SHIELD releases it explicitly. Cancellation releases active item use, while a normally completed sequence may leave the shield raised for the next policy decision.
-
-Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, and shield_durability_ratio. Successful blocks are rewarded through Forge ShieldBlockEvent with configurable per-block and blocked-damage rewards. Holding or raising a shield alone earns no block reward. The sequence action vocabulary and model output head also changed; v5 datasets and checkpoints remain preserved and are not reused for v6 training.
-
-## Ranged combat and finite ammunition
-- The unified policy observation represents ranged equipment generically: whether any supported ranged weapon is held, its effective range, remaining firing cooldown, and aggregate ranged ammunition count. Arrow and firework counts remain separately available for ammunition accounting.
-- `ATTACK_TARGET` uses a generic ranged-weapon descriptor (range, cooldown, projectile velocity, and Infinity eligibility) to fire when ammunition exists, the target is visible, and it is in range. Bow and crossbow differences are confined to descriptor creation; adding another ranged weapon does not require another policy feature.
-- If ranged firing is unavailable, the executor retains its existing melee fallback and approach behavior.
-- Arrow and firework consumption costs are configurable and measured from net inventory-count changes between sequence observations. Positive count changes are not penalized.
-- The ranged-weapon consolidation introduced numeric feature schema v5. Shield support advances the current schema to v6; v6 datasets and checkpoints are versioned separately, and v5 artifacts remain preserved and excluded from v6 training.
-- Crossbow firework rockets, multishot, and the native loading animation are not yet implemented.
-
-## Unified combat movement speed
-- The unified policy emits movement destinations, not an unrestricted velocity or speed value.
-- `UnifiedCombatSequenceExecutor` caps the TLM `MoveControl` speed modifier at `1.0`, using the maid's normal `Attributes.MOVEMENT_SPEED` as the base.
-- Swimming follows Touhou Little Maid's native `MaidMoveControl` behavior, including its 3x swimming speed. The policy does not replace that controller or remove the swimming multiplier.
-- This cap applies only to NN-controlled combat movement; normal TLM tasks retain their own movement behavior.
-
-## Movement efficiency reward
-- Completed unified-policy sequences receive a configurable small cost for each explicit `MOVE_TO_CELL` token (`reward_move_action_penalty`, default `-0.005`).
-- The cost is applied at sequence completion alongside event and formation rewards. It encourages the policy to avoid unnecessary waypoint actions while keeping the penalty small relative to combat outcomes.
-- Movement performed internally by `ATTACK_TARGET` to approach a valid enemy is excluded. Necessary pursuit must remain possible even when the explicit waypoint cost is negative.
-- This changes reward values for newly recorded experiences only. Existing JSONL experience and checkpoints are preserved; the observation/action schema does not change.
-
-
-## Owner-follow distance reward and teleport policy
-
-- During an active unified NN action sequence, suppress Touhou Little Maid's owner-follow teleport. Restore the maid's original restriction center and radius when the sequence finishes or is cancelled.
-- A waypoint or attack-approach timeout cancels the sequence without teleporting the maid to the owner. A teleport would hide failed movement and bypass the policy's learned navigation.
-- Once per second, an active sequence receives an owner-distance penalty when the owner is alive and in the same dimension and no hostile entity is within the 64-block combat-perception radius.
-- The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
-- The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
-- Pausing the penalty near hostiles allows the maid to leave formation to pursue enemies without being punished for useful combat movement.
+Offline teacher-forced action-prediction metrics are kept separate from closed-loop Minecraft combat performance. Actual combat effectiveness requires controlled arena trials with repeated fixed-condition runs and outcome metrics such as win/loss, death, elapsed ticks, damage dealt, and damage received.
