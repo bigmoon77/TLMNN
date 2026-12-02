@@ -11,59 +11,563 @@
 
 The combat policy is one unified neural network for all combat decisions.
 
-- One model observes the maid and environment and generates one ordered action sequence containing movement and attacks.
-- The sequence executor validates model waypoints and targets against the live world, then actuates the accepted actions.
+- One model observes the maid, nearby entities, terrain, equipment, and combat visibility.
+- The same model generates one ordered action sequence containing both movement waypoints and attacks.
+- Movement planning and combat decisions must never be split into separate neural networks or independently trained policies.
 - Per-maid memory stores individual experience and local context.
 - World-scoped storage holds shared model parameters and training experience.
-- Hierarchical strategic/tactical networks are postponed; the single unified policy is an invariant.
+- Hierarchical strategic/tactical networks are postponed; the single unified policy is an invariant, not a temporary baseline.
+
+## Noisy reinforcement-combat task
+
+The noisy_reinforcement_combat TLM task shares the unified inference worker, checkpoint, observation schema, action sequence executor, reward tracking, and world-scoped experience store with reinforcement_combat. Its only policy difference is configurable Gaussian perturbation of valid logits during inference. Noise is applied independently to action type, movement cell, target selection, and wait duration. Existing action masks and live-world sequence validation remain authoritative, so invalid targets and unsafe movement are still rejected. The noisy_combat_logit_noise_scale server setting defaults to 1.0; zero disables noise. No separate model or dataset is maintained.
+
+## Randomized reinforcement-combat task
+
+The `randomized_reinforcement_combat` TLM task is intended for broad early action exploration. It uses the same unified policy checkpoint, observation encoder, sequence executor, reward tracker, and world-scoped experience dataset as the standard and noisy combat tasks. It samples action types and their arguments autoregressively from the policy's masked categorical distributions, while continuous or batch learning is selected. This retains an on-policy sampling distribution for the existing sequence-level REINFORCE trainer. The policy's validity masks are applied before sampling, and the Java executor revalidates targets and movement waypoints against the live world. Shield actions remain available only when a shield is held or raised; attacks require a valid observed target. Sampling explores the current policy distribution over many sequences but does not guarantee every action type in each individual sequence.
 
 ## Runtime boundaries
 
 - Minecraft world/entity access is performed on the logical server thread.
 - AI training runs on a background executor using immutable snapshots.
-- The unified sequence executor validates model waypoints and targets, then actuates each waypoint directly through MoveControl.
+- The unified sequence executor validates model waypoints and targets, then actuates each waypoint directly through MoveControl. Validation may reject a command but never replaces the model's route or combat choice.
 - Model updates are applied at safe synchronization points.
+- Existing Touhou Little Maid behavior remains active until an explicit, tested handoff is implemented.
 
 ## Touhou Little Maid integration
 
-MaidMind is an addon mod. Its gameplay event integration is registered directly by the Forge mod entry point.
+MaidMind is an addon mod. Its gameplay event integration is registered directly by the Forge mod entry point:
 
-- `MaidMind` registers `MaidMindTlmEvents` directly on `MinecraftForge.EVENT_BUS`.
-- `EntityJoinLevelEvent` and `EntityLeaveLevelEvent` maintain the set of loaded maids.
-- `MaidObservationManager` captures immutable maid, entity, and terrain observations on the logical server thread.
-- Combat rewards are scoped to explicit sequence windows; idle rewards cannot leak into later sequences.
-- Owner-distance penalties are sampled once per second during an active sequence, grow exponentially beyond the configured threshold, are capped, and pause while hostiles are nearby.
-- The sequence executor cancels movement timeouts without teleporting the maid to its owner.
+- `MaidMind` registers `MaidMindTlmEvents` directly on `MinecraftForge.EVENT_BUS` from the Forge `@Mod` constructor. Gameplay event registration does not depend on TLM's extension scanner.
+- `EntityJoinLevelEvent` detects maid entities on the logical server.
+- `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world and logs the maid's health/alive/removal-reason state for death-path diagnosis.
+- `MaidObservationManager` tracks loaded maids by UUID and refreshes their observations every 20 server ticks.
+- `MaidSnapshot` copies health, velocity, yaw/pitch, grounded state, task metadata, and inventory values into an immutable snapshot; it deliberately contains no absolute world coordinates. The observation manager keeps block positions separately for movement diagnostics. Task metadata is retained for diagnostics and excluded from the NN input.
+- `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
+- `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
+- `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
+- CombatRewardTracker opens a fresh reward accumulator when a unified-policy sequence is accepted. Damage dealt/received, successful shield blocks, shield durability use, defeats, deaths, survival time, and ammunition consumption are recorded only while that sequence is active. Completion drains the accumulator into that sequence; cancellation and unload discard it. Idle-time rewards are ignored, so rewards cannot leak into a later sequence.
+- `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
+- ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
+- ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
+- `LivingDeathEvent` records defeats and maid deaths.
+- `MaidMind` logs INFO-level registration-start, registration-complete, and registration-failure messages around direct event-bus registration.
+- Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
+- When a maid leaves the level, an INFO-level `[CombatReward] Maid entity leaving level` line records health, alive state, removed state, and removal reason. This determines whether TLM's death flow reaches `LivingDeathEvent` or only the entity-removal path.
+- Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
+- The server tick manager offers one survival second per loaded, living maid every 20 server ticks; CombatRewardTracker accepts it only while that maid has an active policy sequence.
+- `CombatRewardTracker.beginSequence(UUID)` opens a fresh reward window; `snapshot()` exposes active accumulators; `drain(UUID)` closes and consumes one sequence's rewards, while `drainAll()` closes all windows.
 
-### Owner-follow teleport suppression
-
-Touhou Little Maid has two owner-follow teleport call sites: its `MaidFollowOwnerTask` brain behavior and its `PersistentEntitySectionManagerMixin` chunk-unload safety path. Both call the shared public `EntityMaid.teleportToOwner(LivingEntity)` method.
-
-MaidMind registers `maidmind.mixins.json` through the jar manifest and uses MixinGradle to generate `maidmind.refmap.json`. `EntityMaidTeleportMixin` injects at the head of `teleportToOwner`. When `UnifiedCombatSequenceExecutor.isExecuting(maid.getUUID())` is true on the logical server, it cancels the method with a false return value. This blocks both TLM call sites without editing TLM itself. Outside an active NN sequence, the original TLM method runs unchanged.
-
-The interception is intentionally at the shared method boundary: restricting or changing the maid's follow radius alone does not prevent TLM from directly calling `teleportToOwner`.
-
-## Noisy and randomized reinforcement tasks
-
-The noisy and randomized reinforcement-combat tasks share the unified checkpoint, observation schema, sequence executor, reward tracker, and world-scoped experience store. They vary action selection during exploration while retaining policy masks and live-world validation. Neither task creates a separate policy or dataset.
+The manager retains live entity references only while those entities are loaded, and all world/entity access occurs on the logical server thread. Reward state is currently in-memory and resets when the server process stops; world-scoped persistence and neural-network integration are later milestones.
 
 ## Terrain and combat perception
 
-- Terrain observation captures a square horizontal grid centered on a maid.
+- `TerrainObservation` captures a square horizontal grid centered on a maid (default radius: 8 blocks).
 - Each cell records ground height, block identifiers, water, lava, and body clearance.
-- Passability is checked against the maid's full bounding-box dimensions.
-- Nearby entity observations contain UUID, entity type, relative position, velocity, health, alliance, grounded state, hostility, and line of sight.
-- The owner is always treated as allied and cannot be selected as an attack target.
-- All `EntityMaid` instances are treated as allied for target masking.
+- Passability is checked against the maid's full bounding-box width and height using block collision shapes. This detects walls and narrow openings that a feet/head point check can miss.
+- `standable` is false when the candidate body volume intersects block collision shapes or contains lava.
+- `LineOfSightObservation` performs a block-collision ray test between two points. The entity helper uses eye positions; the point-based `trace` method lets a weapon controller supply its projectile launch point and intended impact point.
+- A blocked ray reports the blocking block identifier and hit position. This shared result can inform both melee and ranged decisions.
+- Projectile arc, gravity, projectile size, and entity hits remain weapon/controller responsibilities. The point-to-point ray is the initial obstruction test; curved trajectories can be sampled as multiple segments later.
+- Terrain capture is on-demand through `MaidObservationManager.captureTerrain(UUID)`, on the logical server thread. It is not scanned every server tick.
+- `CombatObservation` combines a fresh `MaidSnapshot`, nearby living-entity values, `TerrainObservation`, and per-target line-of-sight results.
+- Nearby entity observations use a default 64-block three-dimensional radius (maximum 128) and contain UUID, entity type, relative position, velocity, health, alliance, grounded state, and line of sight. Terrain observation remains an independent 17×17 grid.
+- The maid owner is included whenever alive and in the same dimension, even when outside the entity search radius. The owner is always marked allied and cannot be selected as an attack target.
+- All candidate living entities, including the owner, are sorted globally by three-dimensional distance and UUID as a deterministic tie-breaker. The nearest 32 are retained; entity category does not reorder or reserve slots.
+- Every `EntityMaid` is treated as allied for NN target masking, including maids owned by different players. Their entity type, relative position, velocity, health, and distance are visible to the shared policy, enabling cross-owner team coordination.
+- The `hostile` observation flag is derived from Minecraft's `Enemy` marker interface and is used to gate formation rewards. A non-allied entity is not automatically classified as hostile.
+- `captureCombatObservation(UUID)` runs on demand on the logical server thread. Its result contains only copied values and immutable records, so it can be passed to the background AI worker. It is not yet scheduled automatically.
+- World/entity access remains on the game thread.
+
+### Terrain debug rendering
+
+- Press `K` to toggle the client-side terrain grid overlay.
+- Press `L` to toggle line-of-sight state-change logging for living entities near loaded maids.
+- The overlay refreshes every 10 client ticks and displays grids for loaded maids within 32 blocks of the player.
+- Green: standable ground at roughly the maid's ground height.
+- Purple: standable ground more than one block higher.
+- Cyan: standable ground more than one block lower.
+- Blue: water; red: lava; dark red: body volume blocked by a wall or other collision shape; light orange: other non-standable ground.
+- The maid's own cell is white. Cells without detected ground are omitted.
 
 ## Combat reward baseline
 
-- Damage dealt: configurable positive reward.
-- Damage received and maid death: configurable negative reward.
-- Defeat and successful shield blocks: configurable positive rewards.
-- Survival and owner-distance rewards are accepted only inside an active sequence window.
-- Explicit movement tokens incur a small configurable cost; internal enemy pursuit remains possible.
+The initial scalar reward is intentionally transparent and easy to tune:
 
-## Combat policy evaluation
+- When neither the starting nor ending observation contains a hostile entity, a completed sequence receives a small potential-based formation reward: progress toward the owner's 6-block comfort radius is weighted by 0.05 per block, and progress toward the nearest allied maid's 4-block spacing is weighted by 0.025 per block. Each component is clamped to avoid dominating combat feedback.
+- Formation reward is disabled whenever a hostile entity is visible in either endpoint observation, preserving combat reward priority.
+- Damage dealt: +1.0 per damage point.
+- Damage received: -1.0 per damage point.
+- Defeat: +5.0.
+- Maid death: -10.0.
+- Survival: +0.01 per second while loaded and alive.
 
-Offline teacher-forced action-prediction metrics are reported separately from closed-loop Minecraft combat performance. Actual effectiveness requires controlled Minecraft trials with fixed conditions and outcome metrics such as win/loss, death, elapsed ticks, damage dealt, and damage received.
+The tracker also retains the raw event totals so reward weights can be changed and experiments can be compared. This is a first instrumentation baseline, not a final reward function. Damage events are attributed using the event damage source; target hostility and friendly-fire filtering still need a policy-level rule. Survival reward currently applies to every loaded living maid, including one not actively fighting. The training loop should drain rewards at explicit episode/step boundaries rather than treating the accumulated total as a per-tick reward.
+
+For death-event verification, INFO logging is sufficient. Start the game and filter `latest.log` for `[CombatReward]`:
+
+- `Registering MaidMindTlmEvents` / `registration completed`: the main mod constructor entered and completed handler registration. A registration failure includes its exception.
+- `LivingDeathEvent received`: the server-side handler received a living-entity death event. The `maid` field indicates whether the victim was recognized as `EntityMaid`.
+- `Death`: the victim was recognized as a maid and its death reward was recorded.
+- `Maid entity leaving level`: the maid entity was removed; inspect `health` and `removalReason` to identify the TLM death/removal path.
+
+Damage and defeat verification still requires DEBUG logging:
+
+- `DamageDealt`: a maid was the direct entity source of positive damage.
+- `DamageReceived`: a maid received positive damage; the source may be another entity or the environment.
+- `Defeat`: a maid was the direct entity source of a living entity's death.
+
+A death event is attributed to the direct entity source only. Indirect kills (for example, damage-over-time or projectiles whose owner is not the direct source) may require additional attribution logic later.
+
+
+## Combat experience and replay storage
+
+The first training-data boundary is represented by two value-oriented types:
+
+- `CombatExperience` stores one state/action/reward/next-state transition: maid UUID, server game time, immutable current `CombatObservation`, action-space ID, scalar reward, optional next observation, and terminal flag.
+- A non-terminal sample must include a next observation. Terminal samples may omit it, which supports death transitions where the maid can no longer be observed.
+- Construction validates that both observations belong to the same maid, timestamps do not move backward, the action ID is non-negative, and the reward is finite.
+- `CombatExperienceBuffer` is a synchronized replay queue keyed by maid UUID. It holds up to 2,048 transitions per maid and discards that maid's oldest sample when full. `drain(UUID, int)` removes the oldest batch; `snapshot()` copies queued samples without consuming them.
+- `CombatExperienceStorage` persists every completed transition as one JSON object per line in `<world-save>/maidmind/combat_experience.jsonl`. The file is append-only; each line wraps the transition in a versioned record (`schemaVersion: 1`) and includes both observations, action ID, reward, game time, and terminal state. Unknown schema versions and malformed lines are skipped with a warning.
+- On `ServerStartedEvent`, the storage loader clears the in-memory buffer and reads the world dataset in order. Adding records through the bounded buffer retains only the latest 2,048 samples per maid in memory. Invalid individual lines are skipped and logged, while valid later lines continue loading.
+- On every completed step, the recorder adds the sample to the in-memory buffer and appends it to the world file. On `ServerStoppingEvent`, the active storage path is released. No live entity or world references are serialized.
+- The file is world-scoped, so separate saves keep separate replay datasets. The JSONL format is directly consumable by offline training/export scripts. The current implementation does not compact old lines; disk usage grows with the total number of recorded transitions.
+
+The first explicit action space and recorder are now implemented:
+
+| ID | Action | Behavior |
+|---:|---|---|
+| 0 | `HOLD` | Clear the current walk and attack targets, then stop navigation |
+| 1 | `APPROACH_TARGET` | Clear any previous attack target and set TLM's `WALK_TARGET` brain memory toward the selected valid combat target |
+| 2 | `RETREAT_FROM_TARGET` | Clear any previous attack target, choose a nearby standable terrain cell away from the target, and set it as TLM's `WALK_TARGET` |
+| 3 | `ATTACK_TARGET` | Set TLM's `ATTACK_TARGET` and `WALK_TARGET` brain memories; TLM's attack task performs the actual weapon behavior |
+
+- IDs are explicit and must remain stable once experience data is persisted.
+- Target-based actions require the maid to have an `IAttackTask`. The selected target is revalidated through that task's `canAttack(maid, target)` rule, so TLM's configured attack exclusions and target groups remain authoritative.
+- `CombatActionController.execute(maid, action, targetUuid)` is the server-thread entry point. It validates the maid, target, task, and pending-step state before applying the action.
+- The controller remains an explicit API. `InitialCombatPolicy` calls it every 20 server ticks only when `enable_initial_combat_policy` is enabled; with the default `false`, existing TLM behavior remains in control.
+- After a successful action, `CombatExperienceRecorder` captures the pre-action observation and starts a 20-game-tick step. At the boundary it captures the next observation, drains that maid's accumulated reward, creates a `CombatExperience`, and appends it to the replay buffer.
+- A maid death closes its pending step as terminal after the death penalty is recorded. An unload without death cancels the unfinished step, avoiding a false terminal transition.
+- Reward values accumulated before a new action begins are drained and discarded. This keeps each sample's reward associated with the action window that follows it.
+- INFO logs beginning with `[CombatExperience] Stored` report the action, reward, terminal state, duration, and per-maid buffer size.
+
+The legacy single-action replay dataset is persisted per world and reloaded into the bounded in-memory replay buffer on server startup. Its deterministic controller and heuristic policy are retained only for compatibility/diagnostics; the target unified sequence model is implemented in Python and is not connected to live gameplay yet.
+
+## MVP
+
+The first learning baseline is one unified sequence policy:
+
+1. Observe maid motion/health, nearby entities, categorical enemy types, terrain passability, line-of-sight, and categorical equipment.
+2. Generate a complete ordered sequence of adjacent-cell waypoints, attacks, and optional waits from one neural network.
+3. Validate and execute the exact generated sequence without delegating route selection or combat decisions to another AI.
+4. Record reward for the complete sequence and the resulting next observation.
+5. Train the same model jointly on movement and attack tokens.
+6. Persist the unified model and per-maid context per world.
+
+## Initial combat policy baseline
+
+- `InitialCombatPolicy` is a deterministic heuristic policy used to validate the complete action-to-experience path before neural-network inference is connected.
+- The legacy single-action policy is separate diagnostic code. The deployed unified policy considers only loaded, living maids assigned to `UnifiedCombatTask`; built-in TLM attack tasks remain on their original AI.
+- It selects the nearest living, non-allied entity accepted by the maid's `IAttackTask.canAttack(maid, target)` rule.
+- The baseline selects `APPROACH_TARGET` when the target is farther than 3.5 blocks or not visible, `RETREAT_FROM_TARGET` when maid health is at or below 35% and the target is within 5 blocks, and `ATTACK_TARGET` otherwise.
+- No target means no action is submitted. The policy does not issue `HOLD`, so it does not clear TLM's existing movement when there is no eligible target.
+- At most one action can be active per maid because the experience recorder rejects a second action while a step is pending.
+- The policy is opt-in through the server config key `enable_initial_combat_policy` in `maidmind-server.toml`. Its default is `false`; existing TLM combat behavior remains in control until the server owner enables it.
+- Accepted actions are logged with the `[InitialCombatPolicy]` prefix. The corresponding `[CombatExperience] Stored` line confirms that the action window produced a replay sample.
+- This heuristic is a test baseline, not neural-network inference or learning. It provides a reproducible way to exercise action validation, TLM Brain handoff, reward collection, and replay-buffer insertion before replacing the decision function with an NN policy.
+
+
+## Combat observation vectorization
+
+- `CombatFeatureSchema` defines the ordered numeric input layout independently from the encoder. `CombatObservationEncoder` applies that schema to immutable `CombatObservation` values.
+- The default numeric schema is version 3 and emits 2,994 inputs: 9 maid features, 32 entity slots with 12 values each (presence mask plus 11 features), and a 17×17 terrain grid with 9 values per cell (presence mask plus 8 features). Version 3 identifies the new globally distance-sorted entity-slot semantics and 64-block normalization; old checkpoints and datasets must not be reused without conversion and retraining.
+- Maid numeric features include health ratio, velocity, yaw, pitch, grounded state, occupied inventory-slot ratio, and total inventory item count. Enemy entity types and inventory slot/item/count arrays are stored beside the numeric vector as categorical inputs.
+- Entity slots follow the globally nearest-first observation order and include a presence mask, relative position, velocity, health ratio, distance, alliance, grounded state, and line of sight. Unused slots are zero-filled with a zero presence mask. Line of sight remains an ordinary NN input feature: invisible entities are retained in Transformer attention and remain eligible for target prediction.
+- Terrain cells use a fixed radius of 8 around the maid, independent of the captured terrain radius. Each cell includes a presence mask, relative ground-height delta, ground existence, standability, collision flags, water, and lava. Cells outside the captured observation radius are zero-filled.
+- Continuous values are scaled and clamped by each feature definition. Boolean values are encoded as 0 or 1. Non-finite extractor results use the feature's configured default value.
+- `CombatFeatureSchema.Builder` supports `addMaid`, `addEntity`, and `addTerrain`. Adding a feature automatically adds its name and values to the fixed layout; the encoder loops do not need to be modified. The schema also configures maximum entity slots and terrain radius.
+- `EncodedCombatObservation` returns schema version, categorical schema version, SHA-256 schema fingerprint, ordered feature names, a defensive copy of the numeric values, categorical enemy entity types, categorical terrain ground/feet/head block IDs, and categorical inventory slot/item/count arrays. Enemy, terrain-block, and item identifiers must be consumed through categorical vocabularies/embeddings.
+- Feature order and meaning are part of the model input contract. Once a model or dataset depends on a schema, preserve its existing feature names/order/semantics. Increment the schema version when changing meaning or normalization; add new features at the end of the corresponding group where practical.
+- Legacy single-action records use storage record version 2 and contain raw observations and encoded current/next observations. Unified sequence records use their own JSONL file and include numeric vectors plus categorical enemy/equipment identifiers. Terminal sequence records store a null next-observation vector.
+- `combat_feature_schema.json` is written beside the JSONL file and describes the active input schema: version, fingerprint, input size, and ordered feature names. Training code should verify each record's fingerprint against this metadata before batching samples.
+- Legacy record version 1 remains readable. Those records contain raw observations only and are counted as `legacy raw-only` during load; they can be re-encoded with the matching schema before training. New records use version 2 and are ready for vector-based training.
+- The experience recorder encodes and validates current/next observations once before adding the transition to the buffer and storage. It rejects non-finite encoded values and includes schema version, input size, and fingerprint in the `[CombatExperience] Stored` log. The storage layer reuses those validated vectors instead of encoding the observations a second time.
+
+
+## Offline dataset preparation
+
+- `tools/dataset/prepare_dataset.py` converts the world-scoped JSONL replay into a NumPy `.npz` dataset for offline training code.
+- The converter streams the source file line by line and accepts only record version 2. Legacy v1 raw-only records are counted and skipped; raw observations remain available for a future migration/re-encoding utility.
+- Every accepted current/next vector must match the sidecar schema version, SHA-256 fingerprint, exact ordered feature-name list, and input dimension. Every numeric value and reward must be finite.
+- Action IDs are validated against the stable combat action space (0–3). Maid UUID, game time, and terminal semantics are checked before a sample enters the output.
+- Terminal samples have a zero-filled `next_states` row plus a true `terminals` mask. Consumers must use the mask to suppress bootstrapping from terminal transitions.
+- Output arrays are `states`, `actions`, `rewards`, `next_states`, `terminals`, `maid_uuids`, and `game_times`; schema version, fingerprint, and feature names are embedded in the NPZ.
+- Invalid records are skipped and reported by default. The `--strict` option rejects the conversion if any invalid record is encountered. The converter never rewrites the source JSONL.
+- Install Python dependencies with `python -m pip install -r tools/requirements.txt`. The default output is `combat_dataset.npz` beside the input and is ignored by Git to keep generated training artifacts out of source control.
+- This legacy single-action stage prepares validated data only. The unified sequence model, shared Transformer decoder, behavior-cloning loss, optimizer, and checkpointing are implemented separately under `tools/training/`.
+
+
+## Unified end-to-end combat policy (required architecture)
+
+The required policy output is a complete ordered sequence, not a single high-level action. A single neural network consumes the environment observation and autoregressively generates a mixed sequence of movement and combat tokens. Movement and attack tokens share the same model, decoder state, training sample, and reward.
+
+### Input contract
+
+- The numeric observation vector remains schema-versioned and includes the maid, up to 32 entity tokens, and the local 17×17 terrain grid.
+- Entity slots are globally sorted by distance, with UUID as a deterministic tie-breaker. The maid owner is included when alive in the same dimension, but does not receive a reserved slot. An attack token refers to the entity slot in the observation that conditioned the sequence.
+- Terrain waypoints are offsets in the observation's 17×17 grid (x/z offsets -8 through +8).
+- Terrain block IDs (ground, feet, and head layers for every grid cell), enemy entity types, and equipment item IDs are categorical inputs. Encoded observations preserve these registry identifiers alongside the numeric vector. The offline sequence converter builds dataset-wide vocabularies; identifiers must be treated as categorical tokens/embeddings, never as continuous scalar values.
+- The input is environmental/body state. The model must not depend on the current TLM task, the legacy heuristic's selected action, or hand-authored policy decisions as input features.
+
+### Output contract
+
+CombatActionSequence is the shared output contract. It contains 1–32 ordered steps:
+
+| Token | ID | Arguments | Meaning |
+|---|---:|---|---|
+| MOVE_TO_CELL | 0 | gridX, gridZ | Visit the specified local terrain cell |
+| ATTACK_TARGET | 1 | targetIndex | Attack the entity slot from the current observation |
+| WAIT | 2 | durationTicks | Wait for a bounded number of ticks |
+| END_SEQUENCE | 3 | none | Explicitly terminate generation; must be the final token |
+
+- Movement coordinates are relative to the observation center and bounded to the 17×17 grid.
+- Attack targets are indices 0–31 into the same nearest-first entity list.
+- WAIT durations are bounded to 1–200 ticks.
+- END_SEQUENCE is an explicit learned stop token. The 32-token limit includes this token, leaving up to 31 movement/attack/wait tokens. The sequence is the indivisible supervised label and reward unit.
+- The model may generate movement, attack, and wait tokens in any valid order, including moving between attacks.
+
+### Runtime boundary
+
+- Minecraft captures immutable environment observations on the logical server thread.
+- The unified model generates the complete mixed action sequence from that observation.
+- The executor validates every waypoint and target against the current world before applying it. Validation may reject unsafe or stale commands, but it must not choose a replacement route or make a new combat decision.
+- The executor follows the model's ordered waypoints. Minecraft navigation/pathfinding must not be used to choose a route on behalf of the model. Native movement and collision handling may still physically execute each waypoint.
+- While a sequence is active, the executor temporarily raises the maid's TLM non-home follow radius so `MaidFollowOwnerTask` cannot trigger its automatic owner-follow teleport during model-directed movement. The original restriction center/radius is restored on completion, cancellation, unload, and runtime clear. Home-mode maids are left unchanged because the owner-follow task is inactive for them.
+- If a model waypoint exceeds the movement timeout, the executor attempts TLM's `teleportToOwner` as an emergency recovery, then cancels the sequence and discards its reward. This is an explicit safety fallback; it is not part of the model's learned action sequence.
+- When the environment changes enough to invalidate the remaining sequence, capture a new observation and ask the same unified model to regenerate the sequence.
+- Existing CombatAction / InitialCombatPolicy single-action code is legacy instrumentation and a temporary test baseline. It is not the target NN policy and must not be connected as a second movement or combat policy.
+
+### Sequence experience and dataset
+
+- CombatSequenceExperience stores one initial observation, the complete ordered action list, the reward accumulated for that sequence, the next observation, and terminal state.
+- CombatSequenceRecorder persists only the fields required for training plus the encoded initial/next observations to the separate world file `maidmind/combat_action_sequences.jsonl`. It omits the raw observation objects and repeated feature-name list because the encoded vectors, schema fingerprint, and shared schema file already preserve the training contract. This keeps new JSONL records substantially smaller without discarding training information.
+- Encoded observations retain the fixed numeric vector plus categorical enemy types, per-cell ground/feet/head block IDs, and inventory slot/item/count arrays. New sequence record version 2 stores the numeric vector as little-endian float32 encoded with Base64, reducing the numeric payload to four bytes per feature while preserving the existing feature schema and fingerprint. The converter accepts both legacy version 1 JSON number arrays and version 2 float32 payloads; existing world data is not rewritten automatically.
+- `tools/dataset/prepare_sequence_dataset.py` validates sequence records and exports padded sequence tensors, masks, reward/terminal arrays, and equipment vocabulary indices to NPZ.
+- `CombatSequenceExperienceStorage.createTrainingSnapshot` captures the append-only source file's byte length while holding the storage monitor, then copies only that fixed prefix outside the monitor. The potentially large disk copy therefore does not block server-thread sequence appends; records appended after the snapshot boundary remain for the next training run.
+- The current change establishes the sequence contract, persistence boundary, offline dataset format, and a Python behavior-cloning model. Numeric observation schema version 2 captures maid velocity/orientation and health ratio; categorical schema version 2 preserves entity types, terrain block layers, and inventory item identities. Java runtime inference and direct waypoint execution consume this contract without splitting the policy.
+
+### Non-negotiable design check
+
+Any proposed implementation, optimization, or refactor must preserve one shared neural network that jointly learns route generation and attack decisions. Separate movement/attack networks, a movement planner that silently chooses a route, or a combat heuristic that overrides generated tokens violate this requirement.
+
+
+### Unified model implementation
+
+- `tools/training/unified_combat_policy.py` implements one shared neural network.
+- The environment encoder creates tokens for maid state, 32 entity slots, 289 terrain cells, and inventory slots. Entity types, terrain block layers, and equipment item identifiers use learned categorical embeddings.
+- One Transformer encoder fuses the environment tokens. One autoregressive Transformer decoder generates the mixed action sequence.
+- Action-type, terrain-cell, attack-target, and wait-duration projections are heads over the same decoder representation. They are not separate networks or independent policies.
+- The behavior-cloning objective trains action type for every valid token and trains the matching argument heads only for the corresponding token type. MOVE_TO_CELL uses one 289-class terrain-cell head, avoiding inconsistent independently predicted x/z coordinates. Inference masks non-standable cells, non-adjacent waypoints, missing/allied/dead attack targets, and END_SEQUENCE is supervised as the stop token.
+- Action-type loss uses bounded inverse-frequency weights (square-root inverse frequency by default, maximum pre-normalization weight 5) so rare attack/wait tokens contribute to training without allowing an unbounded minority-class multiplier. Dataset action counts and the resulting weights are logged and stored in the checkpoint.
+- Behavior-cloning validation groups all samples at the same world game time and separates combat episodes at configurable game-time gaps (1,200 ticks by default). If the dataset contains only one continuous episode, it falls back to a chronological timestamp holdout; if it contains only one timestamp, validation is unavailable.
+- Reward and terminal values are retained in the dataset but are not yet used by the behavior-cloning objective. Reinforcement learning is a later stage.
+- The checkpoint stores the numeric schema fingerprint and enemy, terrain-block, and equipment vocabularies. Any Java inference bridge must validate these before accepting a model.
+- `tools/training/checkpoint_metadata.py` resolves policy checkpoint versions for inference, reinforcement training, memory fine-tuning, and evaluation. Legacy schema v1-v6 checkpoints have no explicit metadata and resolve from their existing top-level schema fields as legacy model format 0. Schema v7+ checkpoints require a `metadata` object with metadata version 1, model format version 1, architecture ID, feature-schema version, categorical-schema version, and schema fingerprint. The duplicated schema identity fields must match exactly; unknown metadata/model format versions and schema v7+ files without metadata are rejected.
+- The behavior-cloning trainer writes the explicit metadata object only for schema v7 and later. Reinforcement and memory-conditioned fine-tuning preserve the source checkpoint metadata when writing candidates.
+
+
+### Initial checkpoint bootstrap
+
+- A fresh world may have no `unified_combat_policy.pt`. In this state the inference runtime stays idle while sequence collection continues.
+- The first sequences must come from a teacher source because the neural policy cannot generate actions before its first checkpoint. Enable `enable_tlm_sequence_demonstrations=true` to record the existing TLM melee navigation and attack behavior without taking control away from TLM.
+- Continuous learning waits for the configured number of new complete sequence experiences; batch mode waits for `/maidmind learning train`.
+- When the checkpoint is absent or empty, the training manager uses the behavior-cloning trainer in `tools/training/unified_combat_policy.py` to create a first candidate from the converted sequence dataset. `learning_initialization_epochs` defaults to 10 to bound first-run bootstrap time and remains configurable (1–500). Increase it only after reviewing validation loss and measured training duration. The trainer stops after five consecutive epochs without validation-loss improvement and retains the best-validation checkpoint; early stopping is disabled when no validation split is available.
+- When a valid checkpoint already exists, subsequent updates continue to use `reinforcement_trainer.py` and REINFORCE.
+- Candidate activation starts a new inference worker even when no previous worker exists. The checkpoint is persisted only after the candidate worker reports ready; schema checks remain active when replacing an existing worker.
+- The first policy is therefore seeded by recorded complete action sequences. It is not trained from an empty dataset: at least two valid sequences are required by the dataset/trainer pipeline, and the normal continuous threshold is 64 new sequences.
+
+### Optional demonstration collection
+
+- Set the server config key `enable_tlm_sequence_demonstrations=true` to record TLM's existing melee navigation path and attack target as ordered demonstration labels.
+- Keep `enable_initial_combat_policy=false`. The demonstration recorder intentionally disables itself when the legacy heuristic baseline is enabled.
+- This collector only observes TLM behavior; it does not issue movement or attack commands and does not become part of the deployed policy.
+- It records every valid adjacent waypoint that remains inside the local 17×17 grid, even when the full TLM path extends beyond that grid. The observed attack target is appended whenever it is present in the observation and the active attack task permits the attack; recording no longer depends on the entire path fitting inside the grid. If a visible attack target is present but the task cannot currently attack and no movement waypoint was recorded, the teacher emits a short five-tick WAIT token. A sequence is closed after a 20-tick reward window.
+- Dataset conversion reports per-action token counts, token ratios, and the number of sequences containing each action. Review this distribution before training so missing attack/wait supervision is visible.
+- The resulting records are written to `maidmind/combat_action_sequences.jsonl` and can be converted with `tools/dataset/prepare_sequence_dataset.py`.
+
+### Python inference worker boundary
+
+- `tools/training/inference_worker.py` loads a unified-policy checkpoint once and exposes a persistent newline-delimited JSON protocol for an external runtime.
+- Requests use the same numeric and categorical encoded-observation fields persisted by Java. The worker checks numeric schema version, categorical schema version, feature fingerprint, numeric vector length/finiteness, fixed terrain-grid dimensions, entity count, and inventory array consistency.
+- Entity, terrain-block, and equipment identifiers are mapped through the exact vocabularies stored in the checkpoint. Unknown categorical identifiers use vocabulary index 0 (padding/unknown). Inventory slots outside the checkpoint's trained slot shape are rejected to avoid silently dropping equipment context.
+- Each response contains the model-generated ordered `actions` array and an explicit final `END_SEQUENCE` token. The worker does not inspect the Minecraft world, issue game commands, select alternate routes, or override the model.
+- Standard output is reserved for protocol JSON. Startup and request failures are represented as JSON objects; Python diagnostics remain on standard error.
+- Java owns the worker lifecycle, schedules requests asynchronously, validates returned sequences against the live world, and hands them to the exact waypoint executor. Continuous mode may set the request's `stochastic` flag to enable masked categorical exploration.
+
+### Java inference process bridge
+
+- `UnifiedPolicyProcess` owns one persistent Python inference worker launched with `ProcessBuilder`, an explicit Python executable, worker script, checkpoint, and device selection.
+- The worker protocol is newline-delimited JSON. Java sends the immutable `EncodedCombatObservation` record and parses the returned ordered action tokens into the existing `CombatActionSequence` value type.
+- Process startup and request/response I/O run on a dedicated daemon thread. The Minecraft server thread only submits a request and receives a `CompletableFuture`; it never waits for Python inference.
+- The startup response and every inference response are checked for schema version and fingerprint compatibility. Returned action tokens are validated by `CombatActionSequence`, including token bounds and the final `END_SEQUENCE`.
+- A malformed individual response completes only that request exceptionally. A process-level failure closes the bridge and completes queued requests exceptionally. Closing the bridge terminates the child process and pending requests.
+- The process bridge itself does not access Minecraft entities or execute actions. The server runtime owns inference scheduling and passes validated model output to the separate sequence executor. No vanilla pathfinding or secondary combat policy is introduced.
+
+
+
+### Java server lifecycle and inference scheduling
+
+- Server config adds `enable_unified_combat_policy` (default true), `unified_policy_python`, `unified_policy_worker_script`, `unified_policy_checkpoint`, `unified_policy_device`, and `unified_policy_inference_interval_ticks`. The inference interval defaults to 5 ticks (4 Hz) and is constrained to 1–20 ticks. The worker must resolve to an existing file; the checkpoint may be absent until first-run training completes. Blank worker/checkpoint values use automatic discovery and world-scoped resolution; the executable can be a PATH command such as `py` or `python`.
+- When enabled and a checkpoint exists, `UnifiedCombatInferenceRuntime` starts one persistent `UnifiedPolicyProcess` at server startup and closes it at server shutdown. If the initial checkpoint is absent, worker startup is deferred until bootstrap training creates and validates the first candidate. Missing paths or startup failures are logged and do not prevent the Minecraft server from starting.
+- MaidMind registers a dedicated `maidmind:reinforcement_combat` task through the TLM `@LittleMaidExtension` API. The task appears in the existing maid task-selection GUI alongside built-in tasks such as farming and melee combat. It is selectable only while `enable_unified_combat_policy=true`.
+- The dedicated task implements `IAttackTask` for the executor's live target-validation rules, but contributes no TLM brain tasks and disables random walking and panic behavior. This leaves movement and combat decisions to the unified policy.
+- Every configured number of server ticks, eligible loaded maids currently assigned `UnifiedCombatTask` submit a fresh immutable environment observation. Built-in TLM attack tasks continue to use their own AI and are excluded from NN inference. Maids in the owner-commanded sitting pose or sleeping state are excluded from inference; an active sequence is cancelled on the next server tick if the maid enters either standby state. At most one request per maid is in flight. The server thread captures and encodes the observation; Python process I/O and model inference run on the worker thread.
+- The runtime measures observation capture/encoding time, Python model inference time, and end-to-end request round-trip time. A periodic `[UnifiedPolicy][Performance]` log reports averages over the preceding 100 server ticks. Per-inference details are emitted at DEBUG level to avoid flooding normal logs.
+- The Python worker runs model generation inside `torch.inference_mode()`, reports its measured inference duration in the JSON response, and synchronizes CUDA around the timed region when CUDA is selected.
+- Completion is marshalled back to the logical server thread. Failed requests are logged and can be retried on a later scheduling interval.
+- Generated sequences are handed to `UnifiedCombatSequenceExecutor` on the logical server thread. Changing the maid's selected task away from `UnifiedCombatTask` cancels any active sequence and prevents pending inference results from starting. The executor validates the complete sequence before accepting it, revalidates each waypoint and attack target while executing, and drives movement through the maid's `MoveControl` directly. It does not submit model waypoints to Minecraft navigation/pathfinding and does not call the legacy `CombatActionController`. Attack tokens resolve the original observation's target UUID and use the maid's `IAttackTask.canAttack` rule before applying a direct melee hit. WAIT tokens consume their requested tick duration. A waypoint that becomes unsafe, a stale target, a task change, entering the sitting/sleeping standby state, or a movement timeout cancels the remaining sequence; the executor never invents a replacement route or combat decision. Active sequences advance every server tick, independently of the slower inference request interval. When a sequence completes, the runtime captures the next observation, drains the maid's accumulated combat reward, and stores one complete `CombatSequenceExperience` record. Cancelled or interrupted sequences are not stored as successful training samples. Their accumulated reward is explicitly drained and logged as discarded so it cannot leak into the next completed sequence's reward. Sequence ticking is independent of inference-worker readiness: once accepted, an action sequence continues to advance even if the Python worker becomes unavailable or new inference is disabled.
+
+
+### Reward-driven reinforcement learning backend
+
+- `tools/training/reinforcement_trainer.py` adds a first reward-driven trainer for the unified sequence policy using REINFORCE with a normalized batch-reward baseline.
+- One completed movement-and-combat sequence is treated as one policy decision. Its sequence log-probability is the sum of the selected action-type and matching argument-head log-probabilities; the complete sequence reward weights that joint probability.
+- The trainer initializes from an existing unified-policy checkpoint and validates the numeric schema, categorical schema, fingerprint, and all categorical vocabularies before updating weights.
+- The trainer writes a separate candidate checkpoint. It never overwrites the active inference checkpoint. Promotion must happen only after validation and an inference-worker restart at a safe sequence boundary.
+- This implementation is a reward-driven REINFORCE policy-gradient update over completed sequence experiences. It is not PPO: behavior-time action probabilities and a value network are not persisted yet. Continuous collection uses masked stochastic action sampling; inference-only and batch collection remain deterministic.
+- Run manually after preparing the dataset with `tools/dataset/prepare_sequence_dataset.py`:
+  `py tools/training/reinforcement_trainer.py --dataset <combat_sequence_dataset.npz> --checkpoint <unified_combat_policy.pt> --output <unique-run-id>.candidate.pt`.
+- At least two samples with nonzero reward variance are required. If all observed sequence rewards are identical, the trainer stops instead of applying an uninformative policy update.
+
+### In-game learning mode commands
+
+- The server operator can inspect the selected mode with `/maidmind learning status`.
+- The mode is selected with `/maidmind learning mode <inference_only|continuous|batch>`. The command requires permission level 2 and is registered through Forge's `RegisterCommandsEvent`.
+- A newly created world defaults to `continuous` so it can collect bootstrap demonstrations and train its first policy. Existing worlds retain their persisted mode; an explicitly saved `inference_only` setting remains inference-only.
+- `continuous` and `batch` are connected to the background training manager and candidate-model activation lifecycle described below.
+- The selected mode is persisted in world SavedData and restored on server start. Continuous mode starts background training after the experience count grows by learning_continuous_sample_threshold (default 64). Batch mode accumulates experiences until /maidmind learning train is invoked.
+- /maidmind learning train is available only in batch mode and starts one background training run. /maidmind learning status reports the current mode, experience count, training state, and latest result.
+- The manager snapshots the append-only JSONL dataset under a storage lock, converts that snapshot to NPZ, then invokes reinforcement_trainer.py. Dataset conversion and model updates run outside the Minecraft server thread.
+- INFO logs report each training phase, snapshot/dataset/checkpoint sizes, Python output, epoch loss/reward/throughput, stage duration, and final status. `/maidmind learning status` also reports the current phase and experience-file size.
+- The temporary training snapshot is always removed. A successfully consumed NPZ dataset is deleted after training to avoid retaining a duplicate cache; failed runs preserve the NPZ for diagnosis.
+- Stopping the Minecraft server intentionally terminates the child training process. This is logged as a cancellation, not a model-training failure.
+- Each run writes a uniquely named candidate checkpoint, preventing a later training run from overwriting or deleting a candidate that is still waiting for activation. The training manager keeps its single-run lock until the activation callback completes. The runtime waits until all in-flight inference requests and active sequences have finished, starts a second inference worker with the candidate, checks its schema version and fingerprint, and swaps workers only after the candidate reports ready. The candidate file is then promoted over the configured checkpoint so learned weights survive a server restart.
+- If candidate startup fails, its schema differs, or the runtime stops before activation, the existing inference worker remains active and the temporary candidate file is removed. The completion callback releases the training lock on every terminal path. Continuous training retries after another configured number of new experiences.
+- This is an initial online training loop, not full PPO. The trainer currently replays accumulated sequence experiences and does not persist behavior-time action probabilities or value estimates. A later PPO stage should add on-policy rollout storage, a value head, advantage estimation, and clipped policy updates.
+
+## Neural episodic memory prototype
+
+A small auxiliary memory experiment is implemented independently of the deployed combat policy:
+
+- `tools/training/episodic_memory.py` builds one episode descriptor from the current observation, next observation, ordered action sequence, reward, and terminal flag.
+- A compact MLP autoencoder compresses each descriptor into a configurable latent vector (64 dimensions by default) and reconstructs the descriptor during self-supervised training.
+- The exported latent bank stores float16 vectors plus maid UUID, game time, and reward metadata. Cosine-similarity retrieval returns related past episodes.
+- The prototype is trained offline from the converted NPZ dataset. It does not run in Minecraft, alter policy inference, or replace the exact replay records used by REINFORCE.
+- Lossy latent memory is an auxiliary retrieval/index layer only. Exact replay data must remain available until a separate retention policy proves that deleting it does not harm training or evaluation.
+
+Train it with:
+
+```powershell
+py tools/training/train_episodic_memory.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/episodic_memory.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank.npz" --device auto
+```
+
+The default latent width is 64; use `--latent-size` to experiment. This is an experimental memory encoder, not a replacement for the unified combat policy. Compare reconstruction loss and retrieval usefulness before connecting retrieved memory to policy inputs.
+
+
+### Episodic-memory representation regularization
+
+- The improved episodic-memory trainer standardizes each descriptor feature using mean and standard deviation fitted only on the training split. Standard deviations are clamped by `--minimum-feature-std` to avoid amplifying rare categorical/action features without bound. The normalization parameters are stored in the checkpoint and reused by the evaluator.
+- Training combines normalized reconstruction MSE with VICReg-style latent regularizers: a variance penalty encourages each latent dimension to retain spread, while a covariance penalty discourages redundant dimensions. Defaults are `--variance-weight 0.1` and `--covariance-weight 0.01`; both can be tuned independently.
+- The default batch size must be at least 2 because variance regularization requires multiple samples. The encoder still stores a 64-dimensional vector by default.
+- Keep the previous checkpoint and latent bank. Train the regularized model to separate output paths, then compare effective rank, random-pair cosine, reconstruction metrics, and retrieval performance before considering replacement. This remains an offline auxiliary memory and does not alter the deployed combat policy.
+
+### Episodic-memory semantic retrieval objective
+
+- The next experimental encoder adds a reward-prediction head and a batchwise semantic contrastive objective. The reward head predicts the tanh-scaled sequence reward from the latent vector.
+- Contrastive targets combine cosine similarity of the current observation with similarity of tanh-scaled rewards. The latent cosine neighborhood is trained to match this soft target distribution; state and reward similarities both contribute, so reward-only grouping is avoided.
+- The total loss adds weighted reward-prediction and contrastive terms to reconstruction and VICReg losses. Defaults: `--reward-weight 0.2`, `--contrastive-weight 0.05`, `--contrastive-temperature 0.1`, `--target-temperature 0.2`, `--reward-similarity-scale 0.25`, and `--state-similarity-weight 0.5`.
+- Evaluation reports reward prediction MAE/RMSE/correlation against a mean-reward baseline. Legacy checkpoints without the reward head remain loadable and report reward prediction as unavailable.
+- Train to separate `episodic_memory_semantic.pt` and `episodic_memory_bank_semantic.npz` files. Compare retrieval metrics against both the VICReg model and random baseline. This remains offline and does not feed the combat policy.
+
+
+### Episodic-memory retrieval evaluation
+
+- `EpisodicMemoryIndex.query` supports excluding one or more bank indices, allowing leave-one-out retrieval without returning the query episode itself.
+- `tools/training/evaluate_episodic_memory.py` validates the dataset, autoencoder checkpoint, and latent-bank fingerprints and metadata ordering before evaluation. It re-encodes the dataset and checks that the saved latent bank matches the checkpoint.
+- Evaluation uses leave-one-out cosine retrieval and reports nearest-neighbor similarity, retrieved reward statistics versus the dataset baseline, and action-type histogram cosine similarity. An optional query index prints its retrieved episodes with maid UUID, game time, reward, and similarity. It also measures per-dimension latent spread, active dimensions, covariance effective rank, and random-pair cosine distribution to detect representation collapse. Reconstruction MSE is split across current observation, next observation, action sequence, reward, and terminal flag. Retrieved reward/action metrics are compared with a deterministic uniform-random leave-one-out baseline.
+- This evaluation compares complete past episodes. Its descriptor includes next observation, selected actions, and reward, so it is an offline diagnostic. Live retrieval uses the separate ObservationQueryEncoder described in the live-observation integration section.
+
+
+### Episodic-memory chronological holdout validation
+
+- The episodic-memory trainer splits each maid's episodes chronologically: the latest fraction (20% by default) becomes validation data, while earlier episodes remain in the training set. Maids with only one episode remain in training because they cannot provide a within-maid temporal holdout.
+- Descriptor normalization is fitted exclusively on training episodes. The autoencoder, reward predictor, contrastive objective, and latent bank are also built from training episodes only. The checkpoint stores exact split indices and the split strategy; the bank stores original dataset indices for validation.
+- Run `tools/training/evaluate_episodic_memory_holdout.py` after training. It encodes held-out episodes as queries and searches only the training latent bank. It reports held-out reward prediction, reconstruction, retrieved reward, action-histogram similarity, and a deterministic random-training-bank baseline.
+- The query descriptor still contains the complete held-out episode, including next observation, actions, and reward. This validates the full episode encoder offline. The separate current-observation query encoder provides the live decision-time interface and is evaluated independently.
+
+
+### Live-observation episodic memory query and runtime connection
+
+- The first live query experiment distilled full-episode teacher latents. It achieved high teacher cosine but poor held-out retrieval because the teacher includes future observations, actions, and rewards that are unavailable to a decision-time query.
+- The current `ObservationQueryEncoder` trains directly from current observations. A reward head predicts signed `tanh(log1p(abs(reward)) / scale)` targets; the scale is fitted from the training split's 90th percentile of log reward magnitude and stored in checkpoint format version 3. This preserves separation between ordinary near-zero rewards and rare high rewards that plain `tanh(reward)` saturated together. The semantic contrastive objective aligns latent neighborhoods with current-state and transformed-reward similarity.
+- The memory bank is encoded by the same current-observation encoder using training episodes only. Query and bank therefore share one embedding space without requiring unavailable future information.
+- The chronological holdout split, training-only normalization, and bank metadata are preserved. `tools/training/evaluate_observation_query_encoder.py` evaluates held-out queries and reward prediction against a deterministic random-bank baseline.
+- The live-query evaluator also reports train/validation reward quantiles, top-decile memory retrieval precision@k (including the uniform-random expectation), separate retrieval results for top-decile versus ordinary validation queries, and sampled current-state cosine/reward-gap correlation. These diagnostics help distinguish reward-distribution imbalance from a representation that groups similar observations with dissimilar outcomes.
+- Train with `tools/training/train_observation_query_encoder.py`, exporting both a query checkpoint and a matching memory bank. The checkpoint format version is 3; the evaluator and runtime retain compatibility with version 2 checkpoints.
+- The persistent Python unified-policy worker accepts optional `--episodic-query-checkpoint` and `--episodic-memory` arguments. It validates schema fingerprints, input/latent dimensions, and exact training split indices, then retrieves the five nearest experiences from the current observation.
+- Forge server config exposes matching optional paths: `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory`. Both must be configured together. Empty values preserve the existing inference behavior.
+- The Java process protocol includes the observation game time. Retrieval excludes every bank entry with `game_time >= current_game_time`, preventing same-tick and future experience leakage.
+- `tools/training/memory_conditioning.py` builds one 64-dimensional context by softmax-weighting the five nearest historical latent vectors (cosine similarity, temperature 0.1). An empty history produces a zero vector.
+- A memory-conditioned policy checkpoint declares `model_config.memory_size=64`. The policy projects the retrieved context into one additional Transformer encoder token, so the decoder can attend to episodic context while generating the complete action sequence. Legacy checkpoints omit this field and retain their original behavior.
+- `tools/training/train_memory_conditioned_policy.py` fine-tunes an existing policy checkpoint with chronological memory contexts. It reuses the query checkpoint's per-maid train/validation split and only exposes bank entries from strictly earlier game times for every sample.
+- The inference worker passes the retrieved context into the policy only when the checkpoint is memory-conditioned. It still returns retrieved metadata for diagnostics. A memory-conditioned checkpoint requires both configured query-checkpoint and memory-bank paths.
+- `reinforcement_trainer.py` also reconstructs the same historical contexts when updating a memory-conditioned checkpoint. The Forge training manager passes the configured query and bank paths to this stage.
+
+
+### Independent state-retrieval and reward-prediction heads
+
+The current-observation query encoder has a separate two-head experiment (checkpoint format version 4). The state encoder maps normalized observations into the 64-dimensional retrieval space. A second network reads the same normalized observation and predicts the transformed episode reward; it has independent parameters and receives no gradient from the retrieval objective. This prevents reward-prediction loss from directly reshaping the retrieval embedding. The original two-head checkpoint used state-only contrastive targets (`state_similarity_weight=1.0`) as the candidate-generation baseline.
+
+Train into separate files so earlier experiments remain available:
+
+```powershell
+py tools/training/train_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --output "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory-output "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --device auto
+```
+
+Evaluate with the standard held-out evaluator:
+
+```powershell
+py tools/training/evaluate_observation_query_encoder.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --top-k 5 --device auto
+```
+
+The evaluator and inference worker select the query encoder architecture from checkpoint format versions 2, 3, and 4. The two-head format is the current live-query model.
+
+
+
+The two-head checkpoint and bank can be connected to the combat policy with a separate fine-tuning step. Keep the original policy checkpoint unchanged and write the memory-conditioned candidate to a new path:
+
+```powershell
+py tools/training/train_memory_conditioned_policy.py --dataset "run/saves/New World/maidmind/combat_sequence_dataset.npz" --checkpoint "run/saves/New World/maidmind/unified_combat_policy.pt" --episodic-query-checkpoint "run/saves/New World/maidmind/episodic_memory_query_two_head.pt" --episodic-memory "run/saves/New World/maidmind/episodic_memory_bank_query_two_head.npz" --output "run/saves/New World/maidmind/unified_combat_policy_memory.pt" --device auto
+```
+
+After validating the candidate, configure `unified_policy_checkpoint` to the new policy and set `unified_policy_episodic_query_checkpoint` and `unified_policy_episodic_memory` to the exact query checkpoint and bank used for fine-tuning. Do not pair a memory-conditioned policy with a different query encoder or bank: the runtime validates schema, latent size, and split identity. The original non-memory checkpoint remains usable by setting `unified_policy_checkpoint` back to its original file.
+
+### Reward-aware candidate-generation experiment
+
+The two-head trainer now supports a mixed state/reward semantic contrastive target for the retrieval embedding. Its default `state_similarity_weight=0.75` gives current-state similarity the larger contribution while allowing transformed-reward similarity to shape the embedding neighborhood. `reward_similarity_scale` controls how quickly transformed rewards become dissimilar. The independent reward-prediction head remains isolated from retrieval gradients.
+
+This experiment is intended to improve the first-stage candidate pool, not to replace reward reranking. Train separate checkpoints and banks, preserve the original state-only checkpoint, and compare held-out candidate top-decile recall/precision at pool sizes 100, 250, 500, and 1,000. Also monitor final Precision@5 and action-histogram cosine so gains in reward retrieval are not mistaken for behaviorally relevant retrieval. The experiment is offline and does not change runtime retrieval or action selection.
+
+
+### Reward-based reranking diagnostics for live episodic retrieval
+
+The live-observation evaluator additionally tests a two-stage retrieval experiment. It first forms candidate pools from state-encoder cosine similarity (20, 50, and 100 candidates), then reranks within each pool using historical reward percentile. The combined score is per-query standardized state similarity plus a configurable reward-percentile weight. This is an offline diagnostic only: it reports overall retrieved reward, positive-reward rate, top-decile Precision@K, action-histogram cosine, retained state similarity, candidate-pool top-decile recall, and separate metrics for high-reward versus ordinary validation queries. Every metric also has a delta against the zero-reward-weight state-only baseline for the same candidate size. The optional `--reranking-csv` argument exports the complete sweep as a UTF-8-BOM CSV for later analysis and graphing. A zero reward weight is the state-only candidate-pool baseline. The sweep does not change the trained encoder, exported bank, or Minecraft runtime.
+
+
+#### Expanded episodic retrieval candidate diagnostics
+
+The reward-reranking experiment now separates candidate-generation quality from final ranking quality. The default candidate pools are 100, 250, 500, and 1,000 nearest states, followed by a finer historical-reward weight sweep from 0.0 through 2.0. Evaluation records both candidate-pool top-decile recall and precision, compares candidate precision with the memory-bank random expectation, and reports precision lift. This reveals whether high-reward experiences are absent from the state-similarity candidate pool before reranking begins.
+
+The CSV remains an offline diagnostic. Action-histogram cosine is measured against held-out actions for evaluation and must not be used as a live reranking feature because the action histogram of a live query is not known before the action is selected. No runtime policy or memory retrieval behavior is changed by this sweep.
+
+### Periodic background training for live-observation episodic memory
+
+- In `continuous` and `batch` learning modes, `LearningTrainingManager` also trains the current-observation `ObservationQueryTwoHeadEncoder` from the same immutable experience snapshot used by policy training.
+- This is periodic retraining from the full accumulated dataset, not per-sample online gradient updates. Continuous mode starts a run after `learning_continuous_sample_threshold` new completed sequences; batch mode runs when `/maidmind learning train` is requested.
+- The episodic query model is trained independently from the unified combat policy. The state-retrieval head uses state-only contrastive targets (`--state-similarity-weight 1.0`), while the separate reward head learns reward prediction. This deliberately preserves the state-only candidate-generation baseline after the mixed state/reward candidate-generation experiment reduced candidate recall and precision.
+- Each run writes separate artifacts beside the world experience log: `episodic_memory_query_online.pt`, `episodic_memory_bank_query_online.npz`, and `episodic_memory_online_reranking.csv`. These are candidate/evaluation artifacts; the runtime-configured episodic-memory checkpoint and bank are not overwritten or activated automatically.
+- The evaluator uses the latest-per-maid chronological holdout and exports candidate-pool recall/precision plus reward-reranking sweeps for candidate sizes 100, 250, 500, and 1,000, with reward weights 0.0, 0.5, 1.0, 1.5, and 2.0. Logs include the complete evaluator output.
+- `learning_episodic_memory_epochs` controls the encoder training duration (40 epochs by default). Increase it only after measuring training time and validation quality.
+- The manager reports the latest episodic-memory training/evaluation result through `/maidmind learning status`. A candidate is retained for inspection even when its metrics are weak; it is not connected to live retrieval until a later evaluation explicitly justifies activation.
+
+
+## Unified policy runtime and training path configuration
+
+The unified policy runtime and background trainer share two server-config paths with automatic defaults:
+
+- `unified_policy_worker_script`: absolute path to the repository's `tools/training/inference_worker.py`. A blank value is discovered by walking upward from the process working directory; the generated Forge config stores the discovered absolute path when available.
+- `unified_policy_checkpoint`: absolute path to the active policy checkpoint file. A blank value resolves to `<world-save>/maidmind/unified_combat_policy.pt`, keeping checkpoints world-scoped. The learning manager creates its parent directory and verifies that it is writable.
+
+Explicit relative paths are rejected. The worker script must be an existing regular file. The checkpoint path must identify a file, not a directory. Empty worker/checkpoint values use automatic resolution; startup fails only when resolution or validation fails.
+
+The trainer derives its companion scripts from the worker location:
+
+- `../dataset/prepare_sequence_dataset.py`
+- `reinforcement_trainer.py`
+- `unified_combat_policy.py`
+- `train_observation_query_encoder.py`
+- `evaluate_observation_query_encoder.py`
+
+The first three are required for policy training. The two episodic-memory scripts are optional; if either is missing, episodic-memory training is skipped while policy training can continue.
+
+At server startup, both the inference runtime and learning manager resolve and validate their paths. Errors identify the missing or invalid setting and the resolved file paths. Worker discovery searches repository ancestors for the exact `tools/training/inference_worker.py` file, then derives companion training scripts and the dataset converter from that worker location.
+
+For a development checkout, point `unified_policy_worker_script` at the absolute path ending in `TLMNN/tools/training/inference_worker.py`. Point `unified_policy_checkpoint` at a file under the active world's `maidmind/` data directory, for example `run/saves/<world>/maidmind/unified_combat_policy.pt` resolved to an absolute path on the server machine. Preserve the existing experience JSONL, schema, and checkpoint files when changing these settings.
+
+## Combat policy performance evaluation
+
+- `tools/training/evaluate_combat_policy.py` evaluates a saved unified-policy checkpoint against a separately collected sequence dataset.
+- It reports teacher-forced action-token accuracy, full-sequence exact match including action arguments, movement-cell accuracy, attack-target accuracy, wait-duration accuracy, sequence loss, action confusion, and the held-out dataset's recorded reward distribution.
+- Evaluation datasets must remain separate from policy training data. Use a reserved world with the matching feature schema and do not train on its recorded sequences.
+- This offline evaluator measures imitation/prediction quality only. It does not measure live combat win rate, survival, or damage efficiency. Those require a controlled in-game benchmark.
+- See [combat policy evaluation](combat_policy_evaluation.md) for the repeatable workflow.
+
+
+
+## Persistent command settings
+
+- `/maidmind learning mode` and `/maidmind respawn mode` are independent world-level settings.
+- Both values are stored in one `MaidMindWorldData` SavedData record in the overworld data storage (`data/maidmind_settings.dat`).
+- On `ServerStartedEvent`, the controllers load the saved values before players can join. If the data file or learning-mode key is absent, learning defaults to `continuous` for first-run bootstrap; an invalid saved learning-mode ID falls back to `inference_only`. Respawn defaults to `disabled`.
+- Changing either command updates the in-memory controller and marks the SavedData record dirty so Minecraft includes it in normal world saves and autosaves.
+- On server shutdown, controller references are released. A later login/server start reloads the settings from the same world save.
+- The settings are shared by all players in that world, matching the existing operator-only command permissions; they are not stored per-player.
+
+
+## Automatic policy paths and first-run bootstrap
+
+- The inference worker path is discovered by walking upward from the process working directory for `tools/training/inference_worker.py`; an explicit absolute server-config path overrides discovery.
+- An empty checkpoint setting resolves to `<world-save>/maidmind/unified_combat_policy.pt`. Each world therefore owns its checkpoint alongside its sequence experience data.
+- A new world starts in `continuous` learning mode. Existing worlds keep their persisted mode.
+- Until the first non-empty checkpoint exists, TLM melee path/attack demonstrations are collected automatically so the initial behavior-cloning run has sequence data. Their reward window is opened only when no policy sequence is active. Generation tags prevent a demonstration from draining a policy reward window that starts later; optional demonstrations overlapping policy execution keep their action labels and use zero demonstration reward. After the first checkpoint is activated, automatic bootstrap demonstrations stop unless the optional demonstration setting is enabled.
+- The trainer creates the checkpoint parent directory and performs initial behavior cloning after the configured sequence threshold is reached. The inference worker starts after the candidate checkpoint passes worker/schema validation and is safely activated.
+- The first successful inference response in each server session is announced once in the in-game chat. The announcement waits until a response succeeds and at least one player is online, retrying on later successful responses when nobody is connected. This includes first-run activation after initial training. Each background policy-training run also announces its start and completion/failure; chat messages are scheduled onto the logical server thread.
+- Initial behavior-cloning training flushes batch progress approximately five times per epoch and logs each epoch's duration, total elapsed time, and estimated remaining time. These lines are forwarded into the Minecraft background-training log so a long first run remains observable.
+
+## Shield defense actions
+
+The unified action sequence includes RAISE_SHIELD and LOWER_SHIELD. RAISE_SHIELD starts native LivingEntity shield use from the maid's held hand; Minecraft owns the raise delay, facing validation, damage blocking, knockback, and shield durability. WAIT and movement steps can preserve the raised shield. ATTACK_TARGET stops shield use before attacking. A sequence can leave the shield raised for the next policy decision; cancellation always releases item use.
+
+The v6 observation adds holding_shield, shield_raised, shield_blocking, and shield_durability_ratio. Forge ShieldBlockEvent records only successful blocks and adds configurable block-count and blocked-damage rewards. The action vocabulary now has six output classes, with BEGIN_SEQUENCE moved outside the action ID range. Existing v5 datasets/checkpoints remain isolated from v6 artifacts.
+
+## Ranged combat and ammunition accounting
+
+The observation vector represents ranged equipment generically: `holding_ranged_weapon`, `ranged_weapon_range`, `ranged_weapon_cooldown`, and `ranged_ammo_count`. Arrow and firework counts remain separately available for reward accounting. The sequence executor resolves a generic ranged-weapon descriptor containing effective range, cooldown, projectile velocity, and Infinity eligibility; bow/crossbow differences are confined to descriptor creation. This lets additional ranged weapon types reuse the same policy features and execution path. The existing melee attack path remains the fallback when ranged firing cannot be performed.
+
+Ammunition costs are accumulated from net inventory decreases between the initial and final observations of each completed policy or demonstration sequence. Arrow and firework penalties are independently configurable. Generic ranged-weapon features were introduced in schema v5; current shield-enabled schema v6 writes combat_action_sequences_v6.jsonl and uses unified_combat_policy_v6.pt. v5 datasets and checkpoints remain untouched and must not be mixed with v6 training.
+
+Current limitations: crossbow firework rockets, multishot, and the native crossbow loading animation are not implemented.
+
+## Unified combat movement speed limits
+
+- The unified policy outputs waypoint coordinates and action tokens; it does not provide a free-form movement velocity.
+- `UnifiedCombatSequenceExecutor` supplies a TLM `MoveControl` speed modifier capped at `1.0`. The maid's own `Attributes.MOVEMENT_SPEED` remains the base movement attribute.
+- Touhou Little Maid's `MaidMoveControl` remains in control of movement physics. Its native swimming path applies the 3x speed behavior, which is intentionally preserved for NN-controlled combat.
+- The speed cap is scoped to the unified combat executor. It does not modify normal maid tasks or globally change maid attributes.
+
+## Movement efficiency reward
+
+Each completed unified-policy sequence receives `reward_move_action_penalty` once per explicit `MOVE_TO_CELL` token (default `-0.005`). The value is configurable in the server TOML and is added to the sequence reward together with combat-event and formation rewards. The cost applies to policy-selected waypoint actions only; automatic movement used by `ATTACK_TARGET` to close distance is excluded so the policy can still pursue enemies. This reward-only change does not alter the observation schema, action vocabulary, or checkpoint compatibility. It affects newly recorded experiences and leaves existing world data untouched.
+
+
+## Owner-follow distance reward and teleport policy
+
+- During an active unified NN action sequence, the executor retains its owner-follow restriction handling and cancels movement timeouts without teleporting the maid to its owner.
+- Touhou Little Maid 1.20.1 also directly calls `EntityMaid.teleportToOwner(LivingEntity)` from both `MaidFollowOwnerTask` and `PersistentEntitySectionManagerMixin`. Changing the maid's follow restriction alone cannot stop these direct calls.
+- MaidMind registers `maidmind.mixins.json` through the jar manifest. MixinGradle generates `maidmind.refmap.json`, and `EntityMaidTeleportMixin` injects at the head of the shared TLM method.
+- When `UnifiedCombatSequenceExecutor.isExecuting(maid.getUUID())` is true on the logical server, the injection cancels the teleport method and returns false. This blocks both TLM call paths without modifying Touhou Little Maid itself.
+- Outside an active NN sequence, the original TLM teleport method runs unchanged.
+- Once per second, an active sequence receives an owner-distance penalty when the owner is alive and in the same dimension and no hostile entity is within the 64-block combat-perception radius.
+- The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
+- The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
+- Pausing the penalty near hostiles allows the maid to leave formation to pursue enemies without being punished for useful combat movement.
