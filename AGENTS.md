@@ -5,7 +5,8 @@
 - Preserve the single unified combat policy: one model generates ordered movement and attack sequences.
 - NN-controlled movement must cap its TLM speed modifier at 1.0; retain Touhou Little Maid's native 3x swimming behavior through `MaidMoveControl`.
 - Keep Minecraft world/entity access on the logical server thread. Run dataset conversion, model training, and Python inference in background processes.
-- Scope combat-event and survival rewards to an explicitly active sequence window; never carry idle-time rewards across sequence boundaries. Generation-tagged demonstration windows must never drain or consume a newer policy sequence's rewards.
+- Scope combat-event, survival, and owner-distance rewards to an explicitly active sequence window; never carry idle-time rewards across sequence boundaries. Owner-distance pressure is sampled once per second, grows exponentially beyond its configured threshold, is capped, and pauses while hostiles are nearby. Generation-tagged demonstration windows must never drain or consume a newer policy sequence's rewards.
+- Suppress TLM owner-follow teleport while a unified NN action sequence is executing. NN movement timeouts cancel the sequence without teleporting the maid to its owner; do not add teleport recovery that bypasses learned movement.
 
 ## Implementation rules
 - Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
