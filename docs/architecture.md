@@ -559,6 +559,8 @@ Current limitations: crossbow firework rockets, multishot, and the native crossb
 
 Each completed unified-policy sequence receives `reward_move_action_penalty` once per explicit `MOVE_TO_CELL` token (default `-0.005`). The value is configurable in the server TOML and is added to the sequence reward together with combat-event and formation rewards. The cost applies to policy-selected waypoint actions only; automatic movement used by `ATTACK_TARGET` to close distance is excluded so the policy can still pursue enemies. This reward-only change does not alter the observation schema, action vocabulary, or checkpoint compatibility. It affects newly recorded experiences and leaves existing world data untouched.
 
+During each active `MOVE_TO_CELL` action, the executor samples horizontal distance to the waypoint every 20 server ticks. It subtracts the current distance from the previous sample distance to measure progress toward the requested cell. When progress is below `reward_move_min_progress_per_second` (default 0.25 blocks), `reward_move_no_progress_penalty_per_second` (default -0.05) is added to the active sequence reward. This catches blocked movement such as repeatedly jumping into a tall wall without penalizing vertical motion or sideways displacement as progress. If a waypoint reaches the existing timeout, it is skipped and execution continues so the failed action and its reward remain in the recorded sequence. Both values are server-configurable; no observation schema or checkpoint format change is required.
+
 
 ## Owner-follow distance reward and teleport policy
 
