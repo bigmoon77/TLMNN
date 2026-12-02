@@ -52,7 +52,7 @@
 ## Randomized reinforcement-combat task
 
 - randomized_reinforcement_combat is an initial-exploration task that shares the unified checkpoint, observation schema, action sequence executor, reward tracking, and world-scoped sequence experience store with the standard and noisy combat tasks.
-- It samples each autoregressive action and its arguments from the unified policy's categorical distributions, even when the world is in batch or inference-only learning mode. This explores the policy's current distribution while keeping the collected actions on-policy for REINFORCE.
+- It samples each autoregressive action and its arguments from the unified policy's categorical distributions, while the world is in continuous or batch learning mode. This explores the policy's current distribution while keeping the collected actions on-policy for REINFORCE.
 - Existing model-derived validity masks are applied before sampling, and the live Java sequence executor validates every target and waypoint again. Unavailable or unsafe actions cannot be selected or executed.
 - Every completed randomized sequence is scored by the same sequence-scoped combat rewards and can be used by the existing REINFORCE trainer. The task does not create a separate model or dataset.
 - Randomization is probabilistic: it increases coverage over repeated sequences but does not guarantee that every action appears in every individual sequence. Shield actions require a held shield, and attacks require a valid observed target.
