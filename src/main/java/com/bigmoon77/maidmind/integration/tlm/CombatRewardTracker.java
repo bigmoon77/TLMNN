@@ -22,6 +22,7 @@ public final class CombatRewardTracker {
 
     private final Map<UUID, MutableReward> rewards = new LinkedHashMap<>();
     private final Set<UUID> activeSequences = new LinkedHashSet<>();
+    private final Map<UUID, Long> sequenceGenerations = new LinkedHashMap<>();
 
     private CombatRewardTracker() {
     }
@@ -30,6 +31,12 @@ public final class CombatRewardTracker {
     public void beginSequence(UUID maidUuid) {
         activeSequences.add(maidUuid);
         rewards.put(maidUuid, new MutableReward());
+        sequenceGenerations.merge(maidUuid, 1L, Long::sum);
+    }
+
+    /** Returns the current reward-window generation, or zero before the first window. */
+    public long getSequenceGeneration(UUID maidUuid) {
+        return sequenceGenerations.getOrDefault(maidUuid, 0L);
     }
 
     public boolean isSequenceActive(UUID maidUuid) {
