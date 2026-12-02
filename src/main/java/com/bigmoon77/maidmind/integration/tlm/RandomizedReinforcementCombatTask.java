@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
