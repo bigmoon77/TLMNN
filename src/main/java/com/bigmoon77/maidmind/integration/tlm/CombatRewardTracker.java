@@ -110,6 +110,39 @@ public final class CombatRewardTracker {
         reward.totalReward += MaidMindConfig.REWARD_SURVIVAL_PER_SECOND.get();
     }
 
+    /**
+     * Applies a capped exponential penalty for remaining far from the owner.
+     * The caller samples once per second and only while no hostile is nearby.
+     *
+     * @return the positive penalty magnitude applied, or zero when no reward
+     *         sequence is active or the distance is within the configured threshold
+     */
+    public double recordOwnerDistancePenalty(UUID maidUuid, double ownerDistance) {
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null || !Double.isFinite(ownerDistance)) {
+            return 0.0;
+        }
+
+        double excessDistance = Math.max(
+                0.0,
+                ownerDistance - MaidMindConfig.REWARD_OWNER_DISTANCE_START.get()
+        );
+        if (excessDistance <= 0.0) {
+            return 0.0;
+        }
+
+        double exponent = Math.min(
+                20.0,
+                excessDistance * MaidMindConfig.REWARD_OWNER_DISTANCE_EXPONENT.get()
+        );
+        double penalty = Math.min(
+                MaidMindConfig.REWARD_OWNER_DISTANCE_MAX_PER_SECOND.get(),
+                MaidMindConfig.REWARD_OWNER_DISTANCE_WEIGHT.get() * Math.expm1(exponent)
+        );
+        reward.totalReward -= penalty;
+        return penalty;
+    }
+
     /** Applies a small cost for ammunition lost between two server-thread snapshots. */
     public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
         if (previous == null || current == null || !previous.uuid().equals(current.uuid())
