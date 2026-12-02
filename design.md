@@ -99,3 +99,13 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 - The cost is applied at sequence completion alongside event and formation rewards. It encourages the policy to avoid unnecessary waypoint actions while keeping the penalty small relative to combat outcomes.
 - Movement performed internally by `ATTACK_TARGET` to approach a valid enemy is excluded. Necessary pursuit must remain possible even when the explicit waypoint cost is negative.
 - This changes reward values for newly recorded experiences only. Existing JSONL experience and checkpoints are preserved; the observation/action schema does not change.
+
+
+## Owner-follow distance reward and teleport policy
+
+- During an active unified NN action sequence, suppress Touhou Little Maid's owner-follow teleport. Restore the maid's original restriction center and radius when the sequence finishes or is cancelled.
+- A waypoint or attack-approach timeout cancels the sequence without teleporting the maid to the owner. A teleport would hide failed movement and bypass the policy's learned navigation.
+- Once per second, an active sequence receives an owner-distance penalty when the owner is alive and in the same dimension and no hostile entity is within the 64-block combat-perception radius.
+- The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
+- The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
+- Pausing the penalty near hostiles allows the maid to leave formation to pursue enemies without being punished for useful combat movement.

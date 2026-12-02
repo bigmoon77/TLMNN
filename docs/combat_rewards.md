@@ -17,6 +17,10 @@ The configuration is generated automatically from `MaidMindConfig`. Changes take
 | `reward_defeat_bonus` | `5.0` | Bonus for defeating a living entity |
 | `reward_death_penalty` | `-10.0` | Reward added when a maid dies; negative values are penalties |
 | `reward_survival_per_second` | `0.01` | Reward added for each second the maid stays alive |
+| `reward_owner_distance_start` | `8.0` | Owner distance in blocks where the per-second follow penalty begins |
+| `reward_owner_distance_weight` | `0.05` | Base weight for the exponential owner-distance penalty |
+| `reward_owner_distance_exponent` | `0.2` | Exponential growth rate per block beyond the threshold |
+| `reward_owner_distance_max_per_second` | `2.0` | Maximum owner-distance penalty magnitude per second |
 | `reward_arrow_consumed_penalty` | `-0.05` | Reward adjustment per arrow consumed during a combat sequence |
 | `reward_firework_consumed_penalty` | `-0.10` | Reward adjustment per firework rocket consumed during a combat sequence |
 | `reward_move_action_penalty` | `-0.005` | Reward adjustment per explicit `MOVE_TO_CELL` action in a completed combat sequence |
@@ -42,3 +46,18 @@ Formation rewards are only calculated when no hostile entity is visible in eithe
 - Arrow and firework counts are recorded separately. The current ranged executor fires arrows; crossbow firework-rocket firing is not implemented yet.
 - Successful shield blocks are recorded from Forge ShieldBlockEvent. Raising or holding a shield earns no block reward; durability cost is applied only when the event reports that the shield takes damage.
 - Item-pickup rewards are not part of this configuration because item-pickup reward logic has not been implemented.
+
+
+## Owner-distance penalty
+
+Once per second during an active policy sequence, a living maid receives an owner-distance penalty when its owner is alive and in the same dimension. The penalty is applied only when no hostile entity is within the 64-block combat-perception radius.
+
+For distance (d), threshold (d_0), weight (w), exponent (k), and maximum (m):
+
+`penalty = min(m, w * (exp(k * max(0, d - d0)) - 1))`
+
+The penalty is subtracted from the active sequence reward. The exponent argument is numerically bounded before evaluation, and the result is capped per second. No penalty is accumulated while the owner is absent, dead, in another dimension, or while nearby-hostile pursuit is possible. Idle time is ignored by the existing sequence reward-window lifecycle.
+
+The default threshold is 8 blocks. The default weight, exponent, and cap are deliberately exposed as server settings so the strength can be tuned from recorded sequence rewards without changing the observation schema.
+
+During active NN sequences, TLM owner-follow teleport is suppressed. Movement and attack-approach timeouts cancel the sequence without teleporting the maid to the owner; this prevents teleport recovery from concealing movement failures.

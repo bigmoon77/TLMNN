@@ -99,6 +99,25 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward added for each second a maid remains alive.")
                     .defineInRange("reward_survival_per_second", 0.01, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_OWNER_DISTANCE_START =
+            BUILDER.comment(
+                            "Owner distance in blocks at which the per-second follow penalty starts.",
+                            "The penalty is suspended while a hostile entity is nearby."
+                    )
+                    .defineInRange("reward_owner_distance_start", 8.0, 0.0, 256.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_OWNER_DISTANCE_WEIGHT =
+            BUILDER.comment("Base weight for the exponential owner-distance penalty per second.")
+                    .defineInRange("reward_owner_distance_weight", 0.05, 0.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_OWNER_DISTANCE_EXPONENT =
+            BUILDER.comment("Exponential growth rate for each block beyond the owner-distance threshold.")
+                    .defineInRange("reward_owner_distance_exponent", 0.2, 0.0, 2.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_OWNER_DISTANCE_MAX_PER_SECOND =
+            BUILDER.comment("Maximum owner-distance penalty magnitude applied per second.")
+                    .defineInRange("reward_owner_distance_max_per_second", 2.0, 0.0, 1000.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_BLOCK_BONUS =
             BUILDER.comment("One-time reward for each successful shield block.")
                     .defineInRange("reward_shield_block_bonus", 1.0, -1000.0, 1000.0);
