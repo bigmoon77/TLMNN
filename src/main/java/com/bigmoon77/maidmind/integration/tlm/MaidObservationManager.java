@@ -1,8 +1,11 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,8 +70,32 @@ public final class MaidObservationManager {
         tickCounter = 0;
 
         for (EntityMaid maid : trackedMaids.values()) {
-            if (!maid.isRemoved() && maid.isAlive()) {
-                CombatRewardTracker.INSTANCE.recordSurvivalSecond(maid.getUUID());
+            if (maid.isRemoved() || !maid.isAlive()) {
+                continue;
+            }
+
+            CombatRewardTracker.INSTANCE.recordSurvivalSecond(maid.getUUID());
+
+            LivingEntity owner = maid.getOwner();
+            if (owner == null || owner.isRemoved() || !owner.isAlive()
+                    || owner.level() != maid.level()) {
+                continue;
+            }
+
+            double ownerDistance = maid.distanceTo(owner);
+            if (ownerDistance <= MaidMindConfig.REWARD_OWNER_DISTANCE_START.get()
+                    || hasNearbyHostile(maid)) {
+                continue;
+            }
+
+            double penalty = CombatRewardTracker.INSTANCE.recordOwnerDistancePenalty(
+                    maid.getUUID(), ownerDistance
+            );
+            if (penalty > 0.0) {
+                MaidMind.LOGGER.debug(
+                        "[CombatReward] OwnerDistance: maid={} distance={} penalty={}",
+                        maid.getUUID(), ownerDistance, -penalty
+                );
             }
         }
 
@@ -93,6 +120,21 @@ public final class MaidObservationManager {
                 logChanges(previous, current, previousBlockPosition, maid.blockPosition());
             }
         }
+    }
+
+    /**
+     * Checks the same broad neighborhood used by combat perception. Owner-distance
+     * pressure is paused while an enemy is close so pursuit remains worthwhile.
+     */
+    private boolean hasNearbyHostile(EntityMaid maid) {
+        double searchRadius = 64.0;
+        return maid.level().getEntitiesOfClass(
+                LivingEntity.class,
+                maid.getBoundingBox().inflate(searchRadius),
+                entity -> entity instanceof Enemy
+                        && !maid.isAlliedTo(entity)
+                        && maid.distanceToSqr(entity) <= searchRadius * searchRadius
+        ).size() > 0;
     }
 
     private void logChanges(
