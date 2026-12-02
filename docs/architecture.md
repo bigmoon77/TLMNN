@@ -558,3 +558,13 @@ Current limitations: crossbow firework rockets, multishot, and the native crossb
 ## Movement efficiency reward
 
 Each completed unified-policy sequence receives `reward_move_action_penalty` once per explicit `MOVE_TO_CELL` token (default `-0.005`). The value is configurable in the server TOML and is added to the sequence reward together with combat-event and formation rewards. The cost applies to policy-selected waypoint actions only; automatic movement used by `ATTACK_TARGET` to close distance is excluded so the policy can still pursue enemies. This reward-only change does not alter the observation schema, action vocabulary, or checkpoint compatibility. It affects newly recorded experiences and leaves existing world data untouched.
+
+
+## Owner-follow distance reward and teleport policy
+
+- While a unified NN action sequence is active, the executor suppresses TLM owner-follow teleport and restores the maid's original restriction center/radius when the sequence ends or is cancelled.
+- Waypoint and attack-approach timeouts cancel the sequence without teleporting the maid to its owner. This keeps movement failures visible to the policy and avoids teleport-based reward shortcuts.
+- The observation manager samples owner distance once per second on the logical server thread. It only considers a living owner in the same dimension.
+- When no hostile entity is within the 64-block combat-perception radius, distance beyond `reward_owner_distance_start` incurs an exponential per-second penalty: `weight * (exp(exponent * excessDistance) - 1)`. The result is capped by `reward_owner_distance_max_per_second`.
+- The penalty is added only through the active sequence reward window. Idle periods, unloaded/dead owners, cross-dimension owners, and nearby-hostile pursuit do not contribute distance penalties.
+- All four parameters are configurable in the server TOML. This reward-only change does not alter the observation schema, action vocabulary, or existing world experience.
