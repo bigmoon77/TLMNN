@@ -5,28 +5,45 @@ import com.bigmoon77.maidmind.config.MaidMindConfig;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.UUID;
 
 /**
  * Accumulates value-only combat feedback for each maid.
  *
- * All mutation is expected on the logical server thread. Call drain() at a
- * training-step boundary to obtain an immutable reward batch and reset the
- * accumulated values. Reward magnitudes are read from the server config.
+ * All mutation is expected on the logical server thread. Rewards are accepted
+ * only while a maid has an active policy sequence. beginSequence() opens a
+ * fresh accumulator; drain() closes it and returns its immutable reward batch.
+ * Reward magnitudes are read from the server config.
  */
 public final class CombatRewardTracker {
     public static final CombatRewardTracker INSTANCE = new CombatRewardTracker();
 
     private final Map<UUID, MutableReward> rewards = new LinkedHashMap<>();
+    private final Set<UUID> activeSequences = new LinkedHashSet<>();
 
     private CombatRewardTracker() {
+    }
+
+    /** Opens an isolated reward window for one accepted policy sequence. */
+    public void beginSequence(UUID maidUuid) {
+        activeSequences.add(maidUuid);
+        rewards.put(maidUuid, new MutableReward());
+    }
+
+    public boolean isSequenceActive(UUID maidUuid) {
+        return activeSequences.contains(maidUuid);
     }
 
     public void recordDamageDealt(UUID maidUuid, float amount) {
         if (amount <= 0.0F) {
             return;
         }
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.damageDealt += amount;
         reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_DEALT_WEIGHT.get();
     }
@@ -35,14 +52,20 @@ public final class CombatRewardTracker {
         if (amount <= 0.0F) {
             return;
         }
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.damageReceived += amount;
         reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_RECEIVED_WEIGHT.get();
     }
 
     public void recordShieldBlock(UUID maidUuid, float blockedDamage, boolean shieldTakesDamage) {
         if (blockedDamage <= 0.0F) return;
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.shieldBlocks++;
         reward.shieldBlockedDamage += blockedDamage;
         if (shieldTakesDamage) {
@@ -54,26 +77,36 @@ public final class CombatRewardTracker {
     }
 
     public void recordDefeat(UUID maidUuid) {
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.defeats++;
         reward.totalReward += MaidMindConfig.REWARD_DEFEAT_BONUS.get();
     }
 
     public void recordDeath(UUID maidUuid) {
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.deaths++;
         reward.totalReward += MaidMindConfig.REWARD_DEATH_PENALTY.get();
     }
 
     public void recordSurvivalSecond(UUID maidUuid) {
-        MutableReward reward = getOrCreate(maidUuid);
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return;
+        }
         reward.survivalSeconds++;
         reward.totalReward += MaidMindConfig.REWARD_SURVIVAL_PER_SECOND.get();
     }
 
     /** Applies a small cost for ammunition lost between two server-thread snapshots. */
     public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
-        if (previous == null || current == null || !previous.uuid().equals(current.uuid())) {
+        if (previous == null || current == null || !previous.uuid().equals(current.uuid())
+                || !activeSequences.contains(previous.uuid())) {
             return;
         }
         int consumedArrows = Math.max(0, previous.arrowCount() - current.arrowCount());
@@ -81,7 +114,10 @@ public final class CombatRewardTracker {
         if (consumedArrows == 0 && consumedFireworks == 0) {
             return;
         }
-        MutableReward reward = getOrCreate(previous.uuid());
+        MutableReward reward = getActiveReward(previous.uuid());
+        if (reward == null) {
+            return;
+        }
         reward.arrowsConsumed += consumedArrows;
         reward.fireworksConsumed += consumedFireworks;
         reward.totalReward += consumedArrows * MaidMindConfig.REWARD_ARROW_CONSUMED_PENALTY.get();
@@ -103,6 +139,7 @@ public final class CombatRewardTracker {
      * Removes and returns one maid's accumulated reward.
      */
     public CombatReward drain(UUID maidUuid) {
+        activeSequences.remove(maidUuid);
         MutableReward reward = rewards.remove(maidUuid);
         return reward == null ? CombatReward.EMPTY : reward.toImmutable();
     }
@@ -113,6 +150,7 @@ public final class CombatRewardTracker {
     public Map<UUID, CombatReward> drainAll() {
         Map<UUID, CombatReward> result = snapshot();
         rewards.clear();
+        activeSequences.clear();
         return result;
     }
 
@@ -184,8 +222,11 @@ public final class CombatRewardTracker {
         return Math.max(minimum, Math.min(maximum, value));
     }
 
-    private MutableReward getOrCreate(UUID maidUuid) {
-        return rewards.computeIfAbsent(maidUuid, ignored -> new MutableReward());
+    private MutableReward getActiveReward(UUID maidUuid) {
+        if (!activeSequences.contains(maidUuid)) {
+            return null;
+        }
+        return rewards.get(maidUuid);
     }
 
     public record CombatReward(

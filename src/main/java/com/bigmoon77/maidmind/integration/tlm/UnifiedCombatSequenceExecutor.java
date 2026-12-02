@@ -134,6 +134,7 @@ public final class UnifiedCombatSequenceExecutor {
 
         Execution execution = new Execution(maid, observation, sequence);
         execution.suppressOwnerFollowTeleport();
+        CombatRewardTracker.INSTANCE.beginSequence(maid.getUUID());
         executions.put(maid.getUUID(), execution);
         MaidMind.LOGGER.info(
                 "[UnifiedPolicy] Sequence accepted: maid={} tokens={}",
@@ -561,6 +562,9 @@ public final class UnifiedCombatSequenceExecutor {
         for (Execution execution : executions.values()) {
             execution.restoreOwnerFollowTeleport();
             execution.maid.stopUsingItem();
+        }
+        for (UUID maidUuid : executions.keySet()) {
+            CombatRewardTracker.INSTANCE.drain(maidUuid);
         }
         executions.clear();
         rangedCooldowns.clear();
