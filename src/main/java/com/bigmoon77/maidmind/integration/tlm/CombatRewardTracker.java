@@ -13,7 +13,7 @@ import java.util.UUID;
  * Accumulates value-only combat feedback for each maid.
  *
  * All mutation is expected on the logical server thread. Rewards are accepted
- * only while a maid has an active policy sequence. beginSequence() opens a
+ * only while a maid has an active sequence reward window. beginSequence() opens a
  * fresh accumulator; drain() closes it and returns its immutable reward batch.
  * Reward magnitudes are read from the server config.
  */
@@ -22,14 +22,21 @@ public final class CombatRewardTracker {
 
     private final Map<UUID, MutableReward> rewards = new LinkedHashMap<>();
     private final Set<UUID> activeSequences = new LinkedHashSet<>();
+    private final Map<UUID, Long> sequenceGenerations = new LinkedHashMap<>();
 
     private CombatRewardTracker() {
     }
 
-    /** Opens an isolated reward window for one accepted policy sequence. */
+    /** Opens a fresh reward window for one sequence. */
     public void beginSequence(UUID maidUuid) {
         activeSequences.add(maidUuid);
         rewards.put(maidUuid, new MutableReward());
+        sequenceGenerations.merge(maidUuid, 1L, Long::sum);
+    }
+
+    /** Returns the current reward-window generation, or zero before the first window. */
+    public long getSequenceGeneration(UUID maidUuid) {
+        return sequenceGenerations.getOrDefault(maidUuid, 0L);
     }
 
     public boolean isSequenceActive(UUID maidUuid) {
