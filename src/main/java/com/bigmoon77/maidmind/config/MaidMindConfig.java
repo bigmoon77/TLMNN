@@ -145,6 +145,17 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("reward_move_action_penalty", -0.005, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_MOVE_MIN_PROGRESS_PER_SECOND =
+            BUILDER.comment(
+                            "Minimum horizontal reduction in waypoint distance expected per second while executing MOVE_TO_CELL.",
+                            "A negative reward is applied when progress is below this threshold."
+                    )
+                    .defineInRange("reward_move_min_progress_per_second", 0.25, 0.0, 10.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_MOVE_NO_PROGRESS_PENALTY_PER_SECOND =
+            BUILDER.comment("Reward adjustment applied once per second when MOVE_TO_CELL makes insufficient progress.")
+                    .defineInRange("reward_move_no_progress_penalty_per_second", -0.05, -1000.0, 0.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
             BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")
                     .defineInRange("reward_formation_owner_target_distance", 6.0, 0.0, 64.0);
