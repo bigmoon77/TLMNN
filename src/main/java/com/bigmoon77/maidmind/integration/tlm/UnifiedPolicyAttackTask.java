@@ -12,8 +12,8 @@ public interface UnifiedPolicyAttackTask extends IAttackTask {
     double getExplorationNoiseScale();
 
     /**
-     * Whether this task samples from the policy distribution even when
-     * continuous learning mode is not selected.
+     * Whether this task samples from the policy distribution during
+     * continuous or batch learning, even when the default policy is greedy.
      */
     default boolean isStochasticExploration() {
         return false;
