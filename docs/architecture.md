@@ -38,7 +38,7 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `EntityJoinLevelEvent` detects maid entities on the logical server.
 - `EntityLeaveLevelEvent` removes observations when a maid leaves the loaded world and logs the maid's health/alive/removal-reason state for death-path diagnosis.
 - `MaidObservationManager` tracks loaded maids by UUID and refreshes their observations every 20 server ticks.
-- `MaidSnapshot` copies coordinates, health, velocity, yaw/pitch, grounded state, task metadata, and inventory values into an immutable snapshot. Task metadata is retained for diagnostics and excluded from the NN input.
+- `MaidSnapshot` copies health, velocity, yaw/pitch, grounded state, task metadata, and inventory values into an immutable snapshot; it deliberately contains no absolute world coordinates. The observation manager keeps block positions separately for movement diagnostics. Task metadata is retained for diagnostics and excluded from the NN input.
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
