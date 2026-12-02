@@ -42,7 +42,7 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - `MaidObservationManager.INSTANCE.getSnapshots()` exposes a read-only copy of the latest observations.
 - `captureTerrain(UUID)` captures a terrain grid on demand for a loaded maid.
 - `captureCombatObservation(UUID)` captures a fresh, complete combat input on demand.
-- CombatRewardTracker accumulates damage dealt/received, successful shield blocks and blocked damage, shield durability use, defeats, deaths, and survival time per maid.
+- CombatRewardTracker opens a fresh reward accumulator when a unified-policy sequence is accepted. Damage dealt/received, successful shield blocks, shield durability use, defeats, deaths, survival time, and ammunition consumption are recorded only while that sequence is active. Completion drains the accumulator into that sequence; cancellation and unload discard it. Idle-time rewards are ignored, so rewards cannot leak into a later sequence.
 - `LivingHurtEvent` records damage attributed to a maid and damage received by a maid.
 - ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
 - ShieldBlockEvent records successful maid shield blocks and whether the shield consumes durability.
@@ -51,8 +51,8 @@ MaidMind is an addon mod. Its gameplay event integration is registered directly 
 - Every server-side `LivingDeathEvent` emits an INFO-level `[CombatReward] LivingDeathEvent received` line with the entity UUID, type, and whether it is an `EntityMaid`. Maid deaths additionally emit an INFO-level `[CombatReward] Death` line after the tracker is updated.
 - When a maid leaves the level, an INFO-level `[CombatReward] Maid entity leaving level` line records health, alive state, removed state, and removal reason. This determines whether TLM's death flow reaches `LivingDeathEvent` or only the entity-removal path.
 - Damage and defeat attribution logs remain at DEBUG level. Event logs verify event delivery and attribution; they do not expose the accumulated reward total.
-- The server tick manager adds one survival second per loaded, living maid every 20 server ticks.
-- `CombatRewardTracker.snapshot()` exposes immutable accumulated rewards; `drain(UUID)` and `drainAll()` consume rewards at a training-step boundary.
+- The server tick manager offers one survival second per loaded, living maid every 20 server ticks; CombatRewardTracker accepts it only while that maid has an active policy sequence.
+- `CombatRewardTracker.beginSequence(UUID)` opens a fresh reward window; `snapshot()` exposes active accumulators; `drain(UUID)` closes and consumes one sequence's rewards, while `drainAll()` closes all windows.
 
 The manager retains live entity references only while those entities are loaded, and all world/entity access occurs on the logical server thread. Reward state is currently in-memory and resets when the server process stops; world-scoped persistence and neural-network integration are later milestones.
 
