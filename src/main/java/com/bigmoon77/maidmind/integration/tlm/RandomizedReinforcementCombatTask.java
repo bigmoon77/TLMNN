@@ -1,7 +1,6 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
-import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
@@ -25,7 +24,12 @@ public final class RandomizedReinforcementCombatTask implements UnifiedPolicyAtt
 
     @Override
     public double getExplorationNoiseScale() {
-        return MaidMindConfig.RANDOMIZED_COMBAT_LOGIT_NOISE_SCALE.get();
+        return 0.0;
+    }
+
+    @Override
+    public boolean isStochasticExploration() {
+        return true;
     }
 
     @Override
