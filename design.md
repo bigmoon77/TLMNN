@@ -103,9 +103,10 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 
 ## Owner-follow distance reward and teleport policy
 
-- During an active unified NN action sequence, suppress Touhou Little Maid's owner-follow teleport. Restore the maid's original restriction center and radius when the sequence finishes or is cancelled.
-- A waypoint or attack-approach timeout cancels the sequence without teleporting the maid to the owner. A teleport would hide failed movement and bypass the policy's learned navigation.
-- Once per second, an active sequence receives an owner-distance penalty when the owner is alive and in the same dimension and no hostile entity is within the 64-block combat-perception radius.
-- The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
-- The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
-- Pausing the penalty near hostiles allows the maid to leave formation to pursue enemies without being punished for useful combat movement.
+- During an active unified NN action sequence, the executor retains its owner-follow restriction handling and cancels movement timeouts without teleporting the maid to its owner.
+- Touhou Little Maid's owner-follow brain task and chunk-unload safety Mixin both call `EntityMaid.teleportToOwner(LivingEntity)`. A restriction-radius change cannot prevent these direct calls.
+- MaidMind's `EntityMaidTeleportMixin` intercepts the shared method at its head. While the maid UUID exists in `UnifiedCombatSequenceExecutor`'s active execution map, the injection cancels the call and returns false. This suppresses both TLM teleport paths for the full NN sequence.
+- The Mixin is loaded from the MaidMind jar manifest. MixinGradle generates the refmap for production method remapping. Touhou Little Maid's source and jar remain unmodified.
+- When no NN sequence is active, the original TLM teleport implementation runs unchanged.
+- The owner-distance penalty is sampled once per second during an active sequence. It starts beyond `reward_owner_distance_start`, grows exponentially, and is capped by `reward_owner_distance_max_per_second`.
+- The penalty pauses while hostiles are nearby and ignores absent, dead, unloaded, or cross-dimension owners. Idle time is excluded from the sequence reward.
