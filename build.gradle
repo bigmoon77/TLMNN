@@ -1,9 +1,21 @@
+buildscript {
+    repositories {
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+    }
+}
+
 plugins {
     id 'eclipse'
     id 'idea'
     id 'maven-publish'
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
 }
+
+apply plugin: 'org.spongepowered.mixin'
 
 version = mod_version
 group = mod_group_id
@@ -62,6 +74,11 @@ minecraft {
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
+mixin {
+    add sourceSets.main, "maidmind.refmap.json"
+    config "maidmind.mixins.json"
+}
+
 repositories {
     mavenCentral()
 
@@ -79,6 +96,9 @@ dependencies {
 
     // Touhou Little Maid API and runtime dependency (1.20.1 Forge).
     implementation fg.deobf('curse.maven:touhou-little-maid-355044:6613821')
+
+    // Forge supplies the Mixin runtime; MixinGradle generates the remapped refmap.
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
 tasks.named('processResources', ProcessResources).configure {
@@ -111,7 +131,8 @@ tasks.named('jar', Jar).configure {
                 'Specification-Version'   : '1',
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
-                'Implementation-Vendor'   : mod_authors
+                'Implementation-Vendor'   : mod_authors,
+                'MixinConfigs'            : 'maidmind.mixins.json'
         ])
     }
     finalizedBy 'reobfJar'
