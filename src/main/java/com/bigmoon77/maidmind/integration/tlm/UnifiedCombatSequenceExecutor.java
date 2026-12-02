@@ -76,7 +76,7 @@ public final class UnifiedCombatSequenceExecutor {
                 && !maid.isRemoved()
                 && !maid.isMaidInSittingPose()
                 && !maid.isSleeping()
-                && maid.getTask() instanceof UnifiedCombatTask;
+                && maid.getTask() instanceof UnifiedPolicyAttackTask;
     }
 
     /**
@@ -92,7 +92,7 @@ public final class UnifiedCombatSequenceExecutor {
                 || observation == null || sequence == null
                 || !maid.getUUID().equals(observation.maid().uuid())
                 || executions.containsKey(maid.getUUID())
-                || !(maid.getTask() instanceof UnifiedCombatTask attackTask)) {
+                || !(maid.getTask() instanceof UnifiedPolicyAttackTask attackTask)) {
             return false;
         }
 
@@ -163,7 +163,7 @@ public final class UnifiedCombatSequenceExecutor {
         }
         execution.totalTicks++;
         if (!isMaidEligibleForPolicy(maid)
-                || !(maid.getTask() instanceof UnifiedCombatTask attackTask)) {
+                || !(maid.getTask() instanceof UnifiedPolicyAttackTask attackTask)) {
             cancel(maid, "maid unavailable, in standby, or task changed");
             return;
         }

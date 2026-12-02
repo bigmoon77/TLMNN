@@ -77,6 +77,22 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
 
+    def test_predict_accepts_configured_logit_noise(self):
+        observation = self.make_observation()
+        observation["noiseScale"] = 1.25
+
+        response = self.inference.predict(observation)
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
+
+    def test_predict_rejects_negative_logit_noise(self):
+        observation = self.make_observation()
+        observation["noiseScale"] = -0.1
+
+        with self.assertRaisesRegex(InferenceError, "noiseScale"):
+            self.inference.predict(observation)
+
     def test_memory_conditioned_worker_uses_prior_retrieved_context(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model_config = {
