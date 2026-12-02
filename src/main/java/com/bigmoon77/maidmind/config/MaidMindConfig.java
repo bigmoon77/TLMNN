@@ -47,6 +47,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("noisy_combat_logit_noise_scale", 1.0, 0.0, 10.0);
 
+    public static final ForgeConfigSpec.DoubleValue RANDOMIZED_COMBAT_LOGIT_NOISE_SCALE =
+            BUILDER.comment(
+                            "Gaussian noise standard deviation added to valid policy logits for the randomized reinforcement-combat task.",
+                            "The high default makes action types and their arguments exploratory while preserving live validity masks."
+                    )
+                    .defineInRange("randomized_combat_logit_noise_scale", 10.0, 0.0, 100.0);
+
     public static final ForgeConfigSpec.ConfigValue<String> UNIFIED_POLICY_PYTHON =
             BUILDER.comment("Python executable used by the unified policy worker.")
                     .define("unified_policy_python", "py");
