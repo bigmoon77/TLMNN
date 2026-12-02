@@ -255,14 +255,37 @@ public final class UnifiedCombatSequenceExecutor {
             advance(execution);
             return;
         }
-        if (execution.elapsedTicks > MAX_MOVE_TICKS) {
-            String timeoutReason = String.format(
-                    "waypoint movement timed out: target=(%.2f, %.2f, %.2f) current=(%.2f, %.2f, %.2f) distance=%.2f",
-                    targetX, targetY, targetZ,
-                    maid.getX(), maid.getY(), maid.getZ(),
-                    Math.sqrt(distanceSquared)
+
+        double horizontalDistance = Math.hypot(
+                targetX - maid.getX(),
+                targetZ - maid.getZ()
+        );
+        if (execution.moveProgressSampleTicks == 0) {
+            execution.moveProgressSampleStartDistance = horizontalDistance;
+        }
+        execution.moveProgressSampleTicks++;
+        if (execution.moveProgressSampleTicks >= 20) {
+            double progressBlocks = execution.moveProgressSampleStartDistance - horizontalDistance;
+            double penalty = CombatRewardTracker.INSTANCE.recordMoveProgressPenalty(
+                    maid.getUUID(),
+                    progressBlocks
             );
-            cancel(maid, timeoutReason);
+            if (penalty < 0.0) {
+                MaidMind.LOGGER.debug(
+                        "[CombatReward] MoveProgress: maid={} progressBlocks={} penalty={}",
+                        maid.getUUID(), progressBlocks, penalty
+                );
+            }
+            execution.moveProgressSampleTicks = 0;
+            execution.moveProgressSampleStartDistance = horizontalDistance;
+        }
+
+        if (execution.elapsedTicks > MAX_MOVE_TICKS) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] Waypoint timed out and was skipped: maid={} target=({}, {}, {}) distance={}",
+                    maid.getUUID(), targetX, targetY, targetZ, Math.sqrt(distanceSquared)
+            );
+            advance(execution);
             return;
         }
 
@@ -456,6 +479,8 @@ public final class UnifiedCombatSequenceExecutor {
     private void advance(Execution execution) {
         execution.stepIndex++;
         execution.elapsedTicks = 0;
+        execution.moveProgressSampleTicks = 0;
+        execution.moveProgressSampleStartDistance = Double.NaN;
     }
 
     private void finish(EntityMaid maid, Execution execution) {
@@ -564,6 +589,8 @@ public final class UnifiedCombatSequenceExecutor {
         private int stepIndex;
         private int elapsedTicks;
         private int totalTicks;
+        private int moveProgressSampleTicks;
+        private double moveProgressSampleStartDistance = Double.NaN;
         private final boolean ownerFollowTeleportSuppressed;
         private final net.minecraft.core.BlockPos originalRestrictCenter;
         private final float originalRestrictRadius;
