@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class UnifiedPolicyProcess implements AutoCloseable {
     private static final Gson GSON = new Gson();
-    private static final Request STOP_REQUEST = new Request(null, 0, null, null);
+    private static final Request STOP_REQUEST = new Request(null, 0, null, null, 0L, 0.0);
 
     private final String pythonExecutable;
     private final Path workerScript;
@@ -114,15 +114,22 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         if (closed.get()) {
             throw new IllegalStateException("Inference process is closed");
         }
+        long serializationStartedNanos = System.nanoTime();
         JsonObject request = JsonParser.parseString(GSON.toJson(observation)).getAsJsonObject();
         request.addProperty("stochastic", stochastic);
         request.addProperty("noiseScale", noiseScale);
+        String requestJson = GSON.toJson(request);
+        double requestSerializationMillis = nanosToMillis(
+                System.nanoTime() - serializationStartedNanos
+        );
         CompletableFuture<InferenceResult> result = new CompletableFuture<>();
         requests.add(new Request(
-                GSON.toJson(request),
+                requestJson,
                 observation.schemaVersion(),
                 observation.schemaFingerprint(),
-                result
+                result,
+                System.nanoTime(),
+                requestSerializationMillis
         ));
         return result;
     }
@@ -187,19 +194,37 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                         break;
                     }
                     pending.add(request);
+                    long dequeuedNanos = System.nanoTime();
+                    long writeStartedNanos = System.nanoTime();
                     writer.write(request.json());
                     writer.newLine();
                     writer.flush();
+                    double writeMillis = nanosToMillis(System.nanoTime() - writeStartedNanos);
 
+                    long responseStartedNanos = System.nanoTime();
                     String responseLine = reader.readLine();
+                    double responseWaitMillis = nanosToMillis(
+                            System.nanoTime() - responseStartedNanos
+                    );
                     if (responseLine == null) {
                         throw new IOException("Inference worker exited while processing a request");
                     }
                     try {
-                        InferenceResult inferenceResult = parseSequence(
+                        long parseStartedNanos = System.nanoTime();
+                        InferenceResult parsedResult = parseSequence(
                                 responseLine,
                                 request.schemaVersion(),
                                 request.schemaFingerprint()
+                        );
+                        double responseParseMillis = nanosToMillis(
+                                System.nanoTime() - parseStartedNanos
+                        );
+                        InferenceResult inferenceResult = parsedResult.withTransportTimings(
+                                request.requestSerializationMillis(),
+                                nanosToMillis(dequeuedNanos - request.enqueuedNanos()),
+                                writeMillis,
+                                responseWaitMillis,
+                                responseParseMillis
                         );
                         request.result().complete(inferenceResult);
                     } catch (Exception exception) {
@@ -325,11 +350,38 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             return new InferenceResult(
                     new CombatActionSequence(steps),
                     inferenceTimeMs,
+                    numericOrZero(response, "preparationTimeMs"),
+                    numericOrZero(response, "memoryRetrievalTimeMs"),
+                    numericOrZero(response, "policyGenerateTimeMs"),
+                    numericOrZero(response, "predictTotalTimeMs"),
+                    numericOrZero(response, "requestParseMs"),
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                     List.copyOf(memories)
             );
         } catch (RuntimeException exception) {
             throw new IOException("Inference worker returned an invalid action sequence", exception);
         }
+    }
+
+    private static double numericOrZero(JsonObject object, String key) throws IOException {
+        JsonElement element = object.get(key);
+        if (element == null || !element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IOException("Inference worker response does not contain numeric " + key);
+        }
+        double value = element.getAsDouble();
+        if (!Double.isFinite(value) || value < 0.0) {
+            throw new IOException("Inference worker response contains invalid " + key);
+        }
+        return value;
+    }
+
+    private static double nanosToMillis(long nanos) {
+        return nanos / 1_000_000.0;
     }
 
     private static void failPending(List<Request> pending, Exception exception) {
@@ -393,15 +445,50 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
     public record InferenceResult(
             CombatActionSequence sequence,
             double inferenceTimeMs,
+            double preparationTimeMs,
+            double memoryRetrievalTimeMs,
+            double policyGenerateTimeMs,
+            double predictTotalTimeMs,
+            double requestParseTimeMs,
+            double requestSerializationTimeMs,
+            double queueWaitTimeMs,
+            double processWriteTimeMs,
+            double responseWaitTimeMs,
+            double responseParseTimeMs,
             List<RetrievedMemory> memories
     ) {
+        private InferenceResult withTransportTimings(
+                double requestSerializationMillis,
+                double queueWaitMillis,
+                double processWriteMillis,
+                double responseWaitMillis,
+                double responseParseMillis
+        ) {
+            return new InferenceResult(
+                    sequence,
+                    inferenceTimeMs,
+                    preparationTimeMs,
+                    memoryRetrievalTimeMs,
+                    policyGenerateTimeMs,
+                    predictTotalTimeMs,
+                    requestParseTimeMs,
+                    requestSerializationMillis,
+                    queueWaitMillis,
+                    processWriteMillis,
+                    responseWaitMillis,
+                    responseParseMillis,
+                    memories
+            );
+        }
     }
 
     private record Request(
             String json,
             int schemaVersion,
             String schemaFingerprint,
-            CompletableFuture<InferenceResult> result
+            CompletableFuture<InferenceResult> result,
+            long enqueuedNanos,
+            double requestSerializationMillis
     ) {
     }
 }

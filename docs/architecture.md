@@ -504,6 +504,17 @@ At server startup, both the inference runtime and learning manager resolve and v
 
 For a development checkout, point `unified_policy_worker_script` at the absolute path ending in `TLMNN/tools/training/inference_worker.py`. Point `unified_policy_checkpoint` at a file under the active world's `maidmind/` data directory, for example `run/saves/<world>/maidmind/unified_combat_policy.pt` resolved to an absolute path on the server machine. Preserve the existing experience JSONL, schema, and checkpoint files when changing these settings.
 
+## Live inference performance instrumentation
+
+The unified-policy runtime reports interval averages and wall-clock `observedHz` in `[UnifiedPolicy][Performance]` and emits a per-request `[UnifiedPolicy][InferenceBreakdown]` DEBUG record. The reporting window closes every 100 server ticks, while its elapsed duration is measured with a monotonic clock so server lag does not masquerade as low worker throughput. Timings are intentionally split across execution boundaries:
+
+- Minecraft server thread: observation capture, feature encoding, server-thread dispatch delay, and sequence activation.
+- Java-to-worker transport: request serialization, worker queue wait, process input write/flush, response wait, and response JSON parsing.
+- Python worker: request JSON parsing, input validation and tensor preparation, episodic-memory retrieval, and autoregressive policy generation.
+- `endToEndMs` is the measured submit-to-server-thread completion time; worker compute and server-thread dispatch are separately visible.
+
+Worker timing fields are diagnostic only and do not alter action selection, inference cadence, rewards, datasets, or checkpoint compatibility. Compare the largest stage averages before changing model size, device, inference interval, or server workload.
+
 ## Combat policy performance evaluation
 
 - `tools/training/evaluate_combat_policy.py` evaluates a saved unified-policy checkpoint against a separately collected sequence dataset.
