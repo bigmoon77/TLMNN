@@ -385,7 +385,6 @@ public final class UnifiedCombatInferenceRuntime {
         serverDispatchNanos += serverDispatchElapsedNanos;
         sequenceApplyNanos += sequenceApplyElapsedNanos;
         roundTripNanos += roundTripElapsedNanos;
-        workerInferenceMillis += inferenceResult.inferenceTimeMs();
         workerPreparationMillis += inferenceResult.preparationTimeMs();
         workerMemoryRetrievalMillis += inferenceResult.memoryRetrievalTimeMs();
         workerPolicyGenerateMillis += inferenceResult.policyGenerateTimeMs();
