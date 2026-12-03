@@ -6,6 +6,7 @@
 - Minecraft entity and world access stays on the logical server thread.
 - Combat-event and survival rewards are accumulated only inside an active sequence reward window. Policy sequences and bootstrap demonstrations use generation-tagged windows so a demonstration cannot drain or consume a newer policy sequence's rewards. Demonstrations open a reward window only when no policy sequence is active; optional demonstrations overlapping policy execution retain their action labels with zero demonstration reward.
 - Python inference, dataset conversion, and training run outside the server thread.
+- Inference profiling measures each boundary independently: observation capture, feature encoding, request serialization, worker queue wait, process I/O, worker request parsing, input/tensor preparation, episodic-memory retrieval, policy generation, response parsing, server-thread dispatch, and action-sequence activation. Worker compute and Minecraft server scheduling delay remain separate metrics so optimization targets are evidence-based.
 - Training consumes immutable snapshots of world-scoped sequence experience data.
 - Every training run writes to a uniquely named candidate checkpoint. A candidate checkpoint is validated by a candidate worker and activated only at a safe synchronization point. The training lock remains held until activation succeeds or fails, preventing a later run from deleting or competing for a pending candidate.
 
