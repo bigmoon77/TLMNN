@@ -20,6 +20,7 @@ from torch.nn import functional as F
 
 from checkpoint_metadata import resolve_checkpoint_version
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
+from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
 from unified_combat_policy import (
     ATTACK_TARGET,
     END_SEQUENCE,
@@ -222,6 +223,7 @@ def train(args: argparse.Namespace) -> None:
     generator = torch.Generator(device=device).manual_seed(args.seed)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best_loss = math.inf
+    reset_peak_device_memory(device)
     training_started = time.perf_counter()
     print(
         f"training_started samples={sample_count} epochs={args.epochs} "
@@ -257,7 +259,8 @@ def train(args: argparse.Namespace) -> None:
             f"mean_reward={rewards.mean().item():.6f} "
             f"reward_std={reward_std.item():.6f} device={device} "
             f"epoch_seconds={time.perf_counter() - epoch_started:.2f} "
-            f"samples_per_second={sample_count / max(time.perf_counter() - epoch_started, 1.0e-6):.1f}",
+            f"samples_per_second={sample_count / max(time.perf_counter() - epoch_started, 1.0e-6):.1f} "
+            f"{format_device_memory_metrics(device)}",
             flush=True,
         )
         if mean_loss < best_loss:

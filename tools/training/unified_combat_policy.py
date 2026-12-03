@@ -17,6 +17,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from checkpoint_metadata import build_checkpoint_metadata
+from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
 
 MOVE_TO_CELL = 0
 ATTACK_TARGET = 1
@@ -983,6 +984,7 @@ def train(args: argparse.Namespace) -> None:
     epochs_without_improvement = 0
     epochs_completed = 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    reset_peak_device_memory(device)
     training_started = time.perf_counter()
     print(
         f"training_started samples={len(dataset)} "
@@ -1024,7 +1026,8 @@ def train(args: argparse.Namespace) -> None:
             f"validation_loss={validation_loss:.6f} device={device} "
             f"epoch_seconds={epoch_elapsed:.1f} "
             f"elapsed_seconds={total_elapsed:.1f} "
-            f"eta_seconds={eta_seconds:.1f}",
+            f"eta_seconds={eta_seconds:.1f} "
+            f"{format_device_memory_metrics(device)}",
             flush=True,
         )
 
