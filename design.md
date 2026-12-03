@@ -100,6 +100,11 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 - Movement performed internally by `ATTACK_TARGET` to approach a valid enemy is excluded. Necessary pursuit must remain possible even when the explicit waypoint cost is negative.
 - This changes reward values for newly recorded experiences only. Existing JSONL experience and checkpoints are preserved; the observation/action schema does not change.
 
+- While a `MOVE_TO_CELL` action is active, the executor samples horizontal distance to its waypoint once per second. If that distance decreases by less than `reward_move_min_progress_per_second` (default `0.25` blocks), it adds `reward_move_no_progress_penalty_per_second` (default `-0.05`).
+- Measuring reduction in distance to the requested waypoint avoids treating vertical jumping or sideways sliding against a wall as successful movement. The penalty is limited to active waypoint commands; waiting and normal attack pursuit are not penalized by this check.
+- A waypoint that exceeds the existing movement timeout is skipped and the sequence continues, preserving the failed movement attempt and its accumulated penalty in the completed training experience.
+- Both progress parameters are server-configurable. This changes rewards for newly recorded experiences only; the observation/action schema and existing checkpoints remain compatible.
+
 
 ## Owner-follow distance reward and teleport policy
 

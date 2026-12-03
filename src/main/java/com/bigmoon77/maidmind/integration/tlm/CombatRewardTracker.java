@@ -143,6 +143,27 @@ public final class CombatRewardTracker {
         return penalty;
     }
 
+    /**
+     * Penalizes a MOVE_TO_CELL sample when the horizontal distance to its
+     * waypoint has not decreased enough during the latest one-second window.
+     *
+     * @return the negative reward applied, or zero when progress was sufficient
+     */
+    public double recordMoveProgressPenalty(UUID maidUuid, double progressBlocks) {
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null || !Double.isFinite(progressBlocks)) {
+            return 0.0;
+        }
+
+        if (progressBlocks >= MaidMindConfig.REWARD_MOVE_MIN_PROGRESS_PER_SECOND.get()) {
+            return 0.0;
+        }
+
+        double penalty = MaidMindConfig.REWARD_MOVE_NO_PROGRESS_PENALTY_PER_SECOND.get();
+        reward.totalReward += penalty;
+        return penalty;
+    }
+
     /** Applies a small cost for ammunition lost between two server-thread snapshots. */
     public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
         if (previous == null || current == null || !previous.uuid().equals(current.uuid())
