@@ -653,7 +653,6 @@ public final class UnifiedCombatInferenceRuntime {
         serverDispatchNanos = 0L;
         sequenceApplyNanos = 0L;
         roundTripNanos = 0L;
-        workerInferenceMillis = 0.0;
         workerPreparationMillis = 0.0;
         workerMemoryRetrievalMillis = 0.0;
         workerPolicyGenerateMillis = 0.0;
