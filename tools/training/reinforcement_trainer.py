@@ -19,6 +19,7 @@ from torch import Tensor
 from torch.nn import functional as F
 
 from checkpoint_metadata import resolve_checkpoint_version
+from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
 from unified_combat_policy import (
@@ -179,6 +180,13 @@ def _sequence_log_probability(
 def train(args: argparse.Namespace) -> None:
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     resolve_checkpoint_version(checkpoint)
+    checkpoint, checkpoint_upgraded = upgrade_checkpoint_for_recent_history(checkpoint)
+    if checkpoint_upgraded:
+        print(
+            "legacy_checkpoint_upgraded recent_history_entries=10 "
+            "policy_gate=0.0",
+            flush=True,
+        )
     data = _load_dataset(args.dataset, checkpoint)
     device_name = args.device
     if device_name == "auto":
@@ -186,7 +194,6 @@ def train(args: argparse.Namespace) -> None:
     device = torch.device(device_name)
 
     model_config = dict(checkpoint["model_config"])
-    model_config.setdefault("recent_history_feature_size", 16)
     memory_size = int(model_config.get("memory_size", 0))
     if memory_size > 0:
         if args.episodic_query_checkpoint is None or args.episodic_memory is None:
@@ -212,17 +219,7 @@ def train(args: argparse.Namespace) -> None:
         data["episodic_memory"] = torch.from_numpy(memory_features)
     data = {key: value.to(device) for key, value in data.items()}
     model = UnifiedCombatPolicy(**model_config).to(device)
-    incompatible = model.load_state_dict(checkpoint["model_state_dict"], strict=False)
-    allowed_missing = {
-        "recent_history_projection.weight",
-        "recent_history_projection.bias",
-        "recent_history_position_embedding.weight",
-    } if "recent_history_feature_size" not in checkpoint["model_config"] else set()
-    if set(incompatible.missing_keys) != allowed_missing or incompatible.unexpected_keys:
-        raise ValueError(
-            "checkpoint is incompatible with recent-sequence working memory: "
-            f"missing={incompatible.missing_keys} unexpected={incompatible.unexpected_keys}"
-        )
+    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=args.learning_rate,
@@ -291,6 +288,15 @@ def train(args: argparse.Namespace) -> None:
                 "mean_reward": float(rewards.mean().item()),
                 "reward_std": float(reward_std.item()),
                 "loss": mean_loss,
+            }
+            updated["recent_sequence_working_memory"] = {
+                "enabled": True,
+                "history_size": 10,
+                "feature_size": 16,
+                "initialized_from_legacy": checkpoint_upgraded,
+                "gate_value": float(model.recent_history_gate.detach().cpu().item()),
+                "trained_epochs": epoch,
+                "requires_reinforce_finetuning": False,
             }
             torch.save(updated, args.output)
 

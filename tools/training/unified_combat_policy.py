@@ -229,6 +229,15 @@ class UnifiedCombatPolicy(nn.Module):
             nn.Embedding(RECENT_SEQUENCE_HISTORY_SIZE, model_width)
             if recent_history_feature_size > 0 else None
         )
+        self.recent_history_attention = (
+            nn.MultiheadAttention(model_width, attention_heads, batch_first=True)
+            if recent_history_feature_size > 0 else None
+        )
+        # A zero gate preserves legacy policy outputs until history is trained.
+        self.recent_history_gate = (
+            nn.Parameter(torch.zeros(()))
+            if recent_history_feature_size > 0 else None
+        )
 
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=model_width,
@@ -280,7 +289,7 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_counts: Tensor,
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
-    ) -> tuple[Tensor, Tensor]:
+    ) -> tuple[Tensor, Tensor, Tensor | None, Tensor | None, Tensor | None]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
         entity_end = maid_end + MAX_ENTITY_TARGETS * 12
@@ -355,6 +364,9 @@ class UnifiedCombatPolicy(nn.Module):
             memory_padding = torch.cat((memory_padding, ~has_memory.unsqueeze(1)), dim=1)
         elif episodic_memory is not None:
             raise ValueError("episodic_memory was provided to a policy without memory conditioning")
+        history_tokens = None
+        history_padding = None
+        history_available = None
         if self.recent_history_feature_size > 0:
             if recent_history is None:
                 recent_history = torch.zeros(
@@ -374,20 +386,22 @@ class UnifiedCombatPolicy(nn.Module):
             history_positions = torch.arange(
                 RECENT_SEQUENCE_HISTORY_SIZE, device=states.device
             ).unsqueeze(0)
+            history_valid = recent_history[:, :, 8] > 0.0
             history_tokens = (
                 self.recent_history_projection(recent_history)
                 + self.recent_history_position_embedding(history_positions)
             )
-            history_padding = recent_history[:, :, 8] <= 0.0
-            memory = torch.cat((memory, history_tokens), dim=1)
-            memory_padding = torch.cat((memory_padding, history_padding), dim=1)
+            history_tokens = history_tokens * history_valid.unsqueeze(-1).to(history_tokens.dtype)
+            history_available = history_valid.any(dim=1)
+            history_padding = ~history_valid
+            history_padding[:, 0] = history_padding[:, 0] & history_available
         elif recent_history is not None:
             raise ValueError("recent_history was provided to a policy without recent-history conditioning")
         encoded_memory = self.environment_encoder(
             memory,
             src_key_padding_mask=memory_padding,
         )
-        return encoded_memory, memory_padding
+        return encoded_memory, memory_padding, history_tokens, history_padding, history_available
 
     def _embed_previous_tokens(
         self,
@@ -430,7 +444,13 @@ class UnifiedCombatPolicy(nn.Module):
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
     ) -> dict[str, Tensor]:
-        memory, memory_padding = self.encode_environment(
+        (
+            memory,
+            memory_padding,
+            history_tokens,
+            history_padding,
+            history_available,
+        ) = self.encode_environment(
             states,
             entity_type_indices,
             terrain_block_indices,
@@ -480,6 +500,16 @@ class UnifiedCombatPolicy(nn.Module):
             tgt_mask=causal_mask,
             memory_key_padding_mask=memory_padding,
         )
+        if history_tokens is not None:
+            history_attention_output, _ = self.recent_history_attention(
+                decoded,
+                history_tokens,
+                history_tokens,
+                key_padding_mask=history_padding,
+                need_weights=False,
+            )
+            history_attention_output = history_attention_output * history_available[:, None, None]
+            decoded = decoded + self.recent_history_gate * history_attention_output
         return {
             "action_types": self.action_type_head(decoded),
             "move_cells": self.move_cell_head(decoded),
@@ -571,7 +601,13 @@ class UnifiedCombatPolicy(nn.Module):
             .repeat_interleave(GRID_WIDTH)
             - GRID_RADIUS
         )
-        memory, memory_padding = self.encode_environment(
+        (
+            memory,
+            memory_padding,
+            history_tokens,
+            history_padding,
+            history_available,
+        ) = self.encode_environment(
             states,
             entity_type_indices,
             terrain_block_indices,
@@ -629,6 +665,16 @@ class UnifiedCombatPolicy(nn.Module):
                 tgt_mask=causal_mask,
                 memory_key_padding_mask=memory_padding,
             )
+            if history_tokens is not None:
+                history_attention_output, _ = self.recent_history_attention(
+                    decoded,
+                    history_tokens,
+                    history_tokens,
+                    key_padding_mask=history_padding,
+                    need_weights=False,
+                )
+                history_attention_output = history_attention_output * history_available[:, None, None]
+                decoded = decoded + self.recent_history_gate * history_attention_output
             last = decoded[:, -1]
             action_logits = self.action_type_head(last)
             if not torch.any(valid_targets):

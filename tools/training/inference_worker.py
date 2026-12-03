@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from checkpoint_metadata import CheckpointMetadataError, resolve_checkpoint_version
+from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from unified_combat_policy import (
     GRID_WIDTH,
     MAX_ENTITY_TARGETS,
@@ -53,8 +54,9 @@ class UnifiedPolicyInference:
 
         try:
             checkpoint_version = resolve_checkpoint_version(checkpoint)
-        except CheckpointMetadataError as exception:
-            raise InferenceError(f"checkpoint version resolution failed: {exception}") from exception
+            checkpoint, self.checkpoint_upgraded = upgrade_checkpoint_for_recent_history(checkpoint)
+        except (CheckpointMetadataError, ValueError) as exception:
+            raise InferenceError(f"checkpoint compatibility resolution failed: {exception}") from exception
 
         self.model_config = checkpoint["model_config"]
         self.schema_version = checkpoint_version.feature_schema_version
@@ -70,7 +72,7 @@ class UnifiedPolicyInference:
             device_name = "cuda" if torch.cuda.is_available() else "cpu"
         self.device = torch.device(device_name)
         self.model = UnifiedCombatPolicy(**self.model_config)
-        self.model.load_state_dict(checkpoint["model_state_dict"])
+        self.model.load_state_dict(checkpoint["model_state_dict"], strict=True)
         self.model.to(self.device)
         self.model.eval()
         self.episodic_memory_runtime: EpisodicMemoryRuntime | None = None
@@ -332,6 +334,8 @@ def main() -> int:
         "device": str(inference.device),
         "episodicMemoryEnabled": inference.episodic_memory_runtime is not None,
         "episodicMemoryConditioningEnabled": int(inference.model_config.get("memory_size", 0)) > 0,
+        "recentSequenceHistoryEnabled": int(inference.model_config.get("recent_history_feature_size", 0)) > 0,
+        "recentSequenceHistoryCheckpointUpgraded": inference.checkpoint_upgraded,
         "episodicMemoryEntries": (
             inference.episodic_memory_runtime.entry_count
             if inference.episodic_memory_runtime is not None else 0

@@ -67,6 +67,22 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
             "legacy_top_level_fields",
         )
 
+    def test_legacy_checkpoint_is_upgraded_for_recent_history(self):
+        self.assertTrue(self.inference.checkpoint_upgraded)
+        self.assertEqual(
+            self.inference.model_config["recent_history_feature_size"],
+            16,
+        )
+        self.assertEqual(float(self.inference.model.recent_history_gate), 0.0)
+
+        observation = self.make_observation()
+        history_entry = [0.0] * 16
+        history_entry[0] = 0.5
+        history_entry[8] = 0.25
+        observation["recentSequenceHistory"] = [history_entry]
+        response = self.inference.predict(observation)
+        self.assertTrue(response["ok"])
+
     def test_predict_returns_valid_sequence_protocol(self):
         response = self.inference.predict(self.make_observation())
 
