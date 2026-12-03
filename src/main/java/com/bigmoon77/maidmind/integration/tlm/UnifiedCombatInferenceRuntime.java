@@ -49,7 +49,6 @@ public final class UnifiedCombatInferenceRuntime {
     private long serverDispatchNanos;
     private long sequenceApplyNanos;
     private long roundTripNanos;
-    private double workerInferenceMillis;
     private double workerPreparationMillis;
     private double workerMemoryRetrievalMillis;
     private double workerPolicyGenerateMillis;
