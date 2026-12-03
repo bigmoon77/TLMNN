@@ -18,6 +18,10 @@ RECENT_HISTORY_MISSING_KEYS = {
     "recent_history_projection.weight",
     "recent_history_projection.bias",
     "recent_history_position_embedding.weight",
+    "recent_history_attention.in_proj_weight",
+    "recent_history_attention.in_proj_bias",
+    "recent_history_attention.out_proj.weight",
+    "recent_history_attention.out_proj.bias",
     "recent_history_gate",
 }
 
