@@ -100,7 +100,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         equipment_items = torch.zeros(1, 4, dtype=torch.long)
         equipment_counts = torch.zeros(1, 4)
 
-        _, memory_padding = model.encode_environment(
+        _, memory_padding, history_context = model.encode_environment(
             states,
             entity_types,
             terrain_blocks,
@@ -109,6 +109,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         )
 
         self.assertFalse(memory_padding[0, 1].item())
+        self.assertIsNone(history_context)
 
     def test_memory_conditioned_policy_accepts_retrieved_context(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
@@ -156,7 +157,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
 
 
-    def test_recent_sequence_history_is_encoded_as_attention_memory(self):
+    def test_recent_sequence_history_is_encoded_as_gated_decoder_context(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
@@ -180,7 +181,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         recent_history[0, -1, 8] = 0.25
         recent_history[0, -1, 6] = 0.5
 
-        memory, memory_padding = model.encode_environment(
+        memory, memory_padding, history_context = model.encode_environment(
             states,
             entity_types,
             terrain_blocks,
@@ -189,10 +190,31 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
             recent_history=recent_history,
         )
 
-        self.assertEqual(memory.shape[1], 1 + 32 + 289 + 4 + 10)
-        self.assertTrue(memory_padding[0, -10:-1].all())
-        self.assertFalse(memory_padding[0, -1].item())
+        self.assertEqual(memory.shape[1], 1 + 32 + 289 + 4)
+        self.assertEqual(history_context.shape, (1, 24))
+        self.assertTrue(memory_padding[:, 1:].all())
         self.assertTrue(torch.isfinite(memory).all())
+        self.assertTrue(torch.isfinite(history_context).all())
+
+        model.recent_history_gate.data.fill_(0.25)
+        action_types = torch.tensor([[END_SEQUENCE]])
+        zeros = torch.zeros(1, 1, dtype=torch.long)
+        outputs = model(
+            states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            action_types,
+            zeros,
+            zeros,
+            torch.full((1, 1), -1, dtype=torch.long),
+            zeros,
+            recent_history=recent_history,
+        )
+        outputs["action_types"].sum().backward()
+        self.assertIsNotNone(model.recent_history_gate.grad)
+        self.assertIsNotNone(model.recent_history_projection.weight.grad)
 
     def test_episode_split_keeps_each_combat_episode_together(self):
         game_times = np.asarray([0, 0, 20, 20, 2000, 2000, 2020, 2020])

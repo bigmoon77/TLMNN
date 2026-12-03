@@ -11,6 +11,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from checkpoint_metadata import resolve_checkpoint_version
+from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from unified_combat_policy import (
     SequenceDataset,
@@ -52,6 +53,9 @@ def train(args: argparse.Namespace) -> None:
         base_checkpoint = torch.load(args.checkpoint, map_location="cpu")
 
     resolve_checkpoint_version(base_checkpoint)
+    base_checkpoint, history_checkpoint_upgraded = upgrade_checkpoint_for_recent_history(
+        base_checkpoint
+    )
     if str(base_checkpoint["schema_fingerprint"]) != dataset.schema_fingerprint:
         raise ValueError("base policy and sequence dataset schema fingerprints differ")
 
@@ -100,7 +104,6 @@ def train(args: argparse.Namespace) -> None:
     conditioned_dataset = MemoryConditionedDataset(dataset, memory_features)
 
     model_config = dict(base_checkpoint["model_config"])
-    model_config.setdefault("recent_history_feature_size", 16)
     configured_memory_size = int(model_config.get("memory_size", 0))
     if configured_memory_size not in (0, memory_runtime.latent_size):
         raise ValueError("base policy already uses an incompatible episodic-memory size")
@@ -115,12 +118,6 @@ def train(args: argparse.Namespace) -> None:
         allowed_missing.update({
             "episodic_memory_projection.weight",
             "episodic_memory_projection.bias",
-        })
-    if "recent_history_feature_size" not in base_checkpoint["model_config"]:
-        allowed_missing.update({
-            "recent_history_projection.weight",
-            "recent_history_projection.bias",
-            "recent_history_position_embedding.weight",
         })
     if set(incompatible.missing_keys) != allowed_missing or incompatible.unexpected_keys:
         raise ValueError(
@@ -177,6 +174,14 @@ def train(args: argparse.Namespace) -> None:
                 "query_schema_fingerprint": dataset.schema_fingerprint,
                 "validation_loss": best_validation_loss,
                 "epochs": epoch,
+            }
+            candidate["recent_sequence_working_memory"] = {
+                "enabled": True,
+                "history_size": 10,
+                "feature_size": 16,
+                "initialized_from_legacy": history_checkpoint_upgraded,
+                "gate_value": float(model.recent_history_gate.detach().cpu().item()),
+                "requires_reinforce_finetuning": True,
             }
             torch.save(candidate, args.output)
 

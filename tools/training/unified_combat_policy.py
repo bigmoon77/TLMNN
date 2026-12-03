@@ -229,6 +229,11 @@ class UnifiedCombatPolicy(nn.Module):
             nn.Embedding(RECENT_SEQUENCE_HISTORY_SIZE, model_width)
             if recent_history_feature_size > 0 else None
         )
+        # A zero gate preserves legacy policy outputs until history is trained.
+        self.recent_history_gate = (
+            nn.Parameter(torch.zeros(()))
+            if recent_history_feature_size > 0 else None
+        )
 
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=model_width,
@@ -280,7 +285,7 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_counts: Tensor,
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
-    ) -> tuple[Tensor, Tensor]:
+    ) -> tuple[Tensor, Tensor, Tensor | None]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
         entity_end = maid_end + MAX_ENTITY_TARGETS * 12
@@ -355,6 +360,7 @@ class UnifiedCombatPolicy(nn.Module):
             memory_padding = torch.cat((memory_padding, ~has_memory.unsqueeze(1)), dim=1)
         elif episodic_memory is not None:
             raise ValueError("episodic_memory was provided to a policy without memory conditioning")
+        history_context = None
         if self.recent_history_feature_size > 0:
             if recent_history is None:
                 recent_history = torch.zeros(
@@ -378,16 +384,17 @@ class UnifiedCombatPolicy(nn.Module):
                 self.recent_history_projection(recent_history)
                 + self.recent_history_position_embedding(history_positions)
             )
-            history_padding = recent_history[:, :, 8] <= 0.0
-            memory = torch.cat((memory, history_tokens), dim=1)
-            memory_padding = torch.cat((memory_padding, history_padding), dim=1)
+            history_valid = recent_history[:, :, 8] > 0.0
+            history_weights = history_valid.unsqueeze(-1).to(history_tokens.dtype)
+            history_context = (history_tokens * history_weights).sum(dim=1)
+            history_context = history_context / history_weights.sum(dim=1).clamp_min(1.0)
         elif recent_history is not None:
             raise ValueError("recent_history was provided to a policy without recent-history conditioning")
         encoded_memory = self.environment_encoder(
             memory,
             src_key_padding_mask=memory_padding,
         )
-        return encoded_memory, memory_padding
+        return encoded_memory, memory_padding, history_context
 
     def _embed_previous_tokens(
         self,
@@ -430,7 +437,7 @@ class UnifiedCombatPolicy(nn.Module):
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
     ) -> dict[str, Tensor]:
-        memory, memory_padding = self.encode_environment(
+        memory, memory_padding, history_context = self.encode_environment(
             states,
             entity_type_indices,
             terrain_block_indices,
@@ -480,6 +487,8 @@ class UnifiedCombatPolicy(nn.Module):
             tgt_mask=causal_mask,
             memory_key_padding_mask=memory_padding,
         )
+        if history_context is not None:
+            decoded = decoded + self.recent_history_gate * history_context.unsqueeze(1)
         return {
             "action_types": self.action_type_head(decoded),
             "move_cells": self.move_cell_head(decoded),
@@ -571,7 +580,7 @@ class UnifiedCombatPolicy(nn.Module):
             .repeat_interleave(GRID_WIDTH)
             - GRID_RADIUS
         )
-        memory, memory_padding = self.encode_environment(
+        memory, memory_padding, history_context = self.encode_environment(
             states,
             entity_type_indices,
             terrain_block_indices,
@@ -629,6 +638,8 @@ class UnifiedCombatPolicy(nn.Module):
                 tgt_mask=causal_mask,
                 memory_key_padding_mask=memory_padding,
             )
+            if history_context is not None:
+                decoded = decoded + self.recent_history_gate * history_context.unsqueeze(1)
             last = decoded[:, -1]
             action_logits = self.action_type_head(last)
             if not torch.any(valid_targets):
