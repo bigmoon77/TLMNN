@@ -119,6 +119,7 @@ class UnifiedPolicyInference:
         return vocabulary
 
     def predict(self, observation: dict[str, Any]) -> dict[str, Any]:
+        predict_started = time.perf_counter()
         if not isinstance(observation, dict):
             raise InferenceError("request must be a JSON object")
         if observation.get("schemaVersion") != self.schema_version:
@@ -202,7 +203,9 @@ class UnifiedPolicyInference:
         terrain_tensor = torch.from_numpy(terrain_indices[None, :, :]).to(self.device)
         item_tensor = torch.from_numpy(item_indices[None, :]).to(self.device)
         count_tensor = torch.from_numpy(item_counts[None, :]).to(self.device)
+        preparation_time_ms = (time.perf_counter() - predict_started) * 1000.0
 
+        memory_started = time.perf_counter()
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         inference_started = time.perf_counter()
@@ -234,7 +237,9 @@ class UnifiedPolicyInference:
         ):
             raise InferenceError("noiseScale must be a finite non-negative number")
         noise_scale = float(noise_scale_value)
+        memory_retrieval_time_ms = (time.perf_counter() - memory_started) * 1000.0
 
+        policy_started = time.perf_counter()
         with torch.inference_mode():
             actions = self.model.generate(
                 states_tensor,
@@ -248,12 +253,18 @@ class UnifiedPolicyInference:
             )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
+        policy_generate_time_ms = (time.perf_counter() - policy_started) * 1000.0
         inference_time_ms = (time.perf_counter() - inference_started) * 1000.0
+        predict_total_time_ms = (time.perf_counter() - predict_started) * 1000.0
         return {
             "ok": True,
             "schemaVersion": self.schema_version,
             "schemaFingerprint": self.schema_fingerprint,
             "inferenceTimeMs": inference_time_ms,
+            "preparationTimeMs": preparation_time_ms,
+            "memoryRetrievalTimeMs": memory_retrieval_time_ms,
+            "policyGenerateTimeMs": policy_generate_time_ms,
+            "predictTotalTimeMs": predict_total_time_ms,
             "actions": actions,
             "memories": retrieved_memories,
         }
