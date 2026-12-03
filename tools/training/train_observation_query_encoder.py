@@ -10,6 +10,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
+from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
+
 from episodic_memory import (
     ObservationQueryTwoHeadEncoder,
     fit_descriptor_normalizer,
@@ -119,6 +121,7 @@ def main() -> int:
         latent_size=64,
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
+    reset_peak_device_memory(device)
     started = time.perf_counter()
     print(
         f"[ObservationQueryTwoHead] start train={training_indices.size} "
@@ -178,7 +181,8 @@ def main() -> int:
             f"reward_loss={total_reward_loss / batch_count:.6f} "
             f"contrastive_loss={total_contrastive_loss / batch_count:.6f} "
             f"reward_mae={total_reward_mae / batch_count:.6f} "
-            f"seconds={time.perf_counter() - started:.2f}",
+            f"seconds={time.perf_counter() - started:.2f} "
+            f"{format_device_memory_metrics(device)}",
             flush=True,
         )
 

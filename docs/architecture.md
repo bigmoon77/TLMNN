@@ -584,3 +584,13 @@ During each active `MOVE_TO_CELL` action, the executor samples horizontal distan
 - The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
 - The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
 - Pausing the penalty near hostiles allows the maid to leave formation to pursue enemies without being punished for useful combat movement.
+
+## Training resource and server tick profiling
+
+Background training keeps its existing per-stage wall-clock summaries (Python stage started/completed) and adds [Learning][Resource] samples every five seconds while a Python stage is running. Each sample includes the child process PID, CPU time converted to machine-wide CPU percentage, host CPU load, host physical-memory usage, and JVM heap usage. These samples are emitted independently of Python stdout so long GPU batches still produce resource telemetry.
+
+CUDA training scripts append per-epoch GPU utilization and memory metrics: device name, device-wide memory use, PyTorch allocated/reserved memory, and peak allocated/reserved memory. CUDA utilization is reported as -1 when the installed PyTorch/driver cannot expose it. CPU-only runs report CUDA metrics as unavailable.
+
+ServerTickPerformanceMonitor measures both start-to-start tick intervals and the duration from the mod's server-tick START handler to its END handler. [ServerPerformance] summarizes 100 ticks; [ServerPerformance][LongTickInterval] and [ServerPerformance][LongTickWork] immediately report intervals or handler work of at least one second. Each long-tick record indicates whether a training run overlapped the measured time range. The monitor uses monotonic time and does not change tick scheduling or training behavior.
+
+The tick-work duration covers the server tick from Forge's START event through this mod's END-event handler, including the mod's registered END-event work. It is not a full profiler for every other mod's event listener. Start-to-start interval also includes time spent between ticks, making it useful for detecting scheduler stalls and long pauses.

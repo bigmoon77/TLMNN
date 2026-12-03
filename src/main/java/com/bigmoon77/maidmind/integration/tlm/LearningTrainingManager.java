@@ -7,15 +7,21 @@ import net.minecraft.server.MinecraftServer;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Runs dataset conversion and reward-driven training outside the server thread.
@@ -24,6 +30,16 @@ public final class LearningTrainingManager {
     public static final LearningTrainingManager INSTANCE = new LearningTrainingManager();
 
     private static final int CHECK_INTERVAL_TICKS = 20;
+    private static final long RESOURCE_SAMPLE_INTERVAL_SECONDS = 5L;
+
+    /** Samples process and host resource usage without blocking the training output reader. */
+    private static final ScheduledExecutorService RESOURCE_MONITOR = Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+                Thread thread = new Thread(runnable, "MaidMind-TrainingResourceMonitor");
+                thread.setDaemon(true);
+                return thread;
+            }
+    );
 
     private final ExecutorService trainingExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "MaidMind-BackgroundTraining");
@@ -55,6 +71,10 @@ public final class LearningTrainingManager {
     private volatile String lastEpisodicMemoryResult = "未実行";
     private volatile String phase = "待機中";
     private volatile boolean stopping;
+    /** Monotonic start timestamp of the latest complete training pipeline. */
+    private volatile long lastTrainingStartedNanos;
+    /** Monotonic finish timestamp used to correlate training with long server tick intervals. */
+    private volatile long lastTrainingFinishedNanos;
 
     private LearningTrainingManager() {
     }
@@ -82,6 +102,8 @@ public final class LearningTrainingManager {
         lastTrainingSampleCount = 0L;
         lastAttemptedSampleCount = 0L;
         tickCounter = 0;
+        lastTrainingStartedNanos = 0L;
+        lastTrainingFinishedNanos = 0L;
         if (!MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()) {
             lastResult = "統合方策は無効";
             MaidMind.LOGGER.info("[Learning] Unified combat policy is disabled; path validation and training setup are skipped");
@@ -300,6 +322,8 @@ public final class LearningTrainingManager {
 
         lastResult = "学習中";
         phase = "スナップショット作成";
+        lastTrainingStartedNanos = System.nanoTime();
+        lastTrainingFinishedNanos = 0L;
         LearningChatNotifier.broadcast(
                 server,
                 "学習を開始しました。mode=" + LearningModeController.getMode().id()
@@ -321,11 +345,17 @@ public final class LearningTrainingManager {
         long startedNanos = System.nanoTime();
         boolean trainingSucceeded = false;
         AtomicBoolean activationQueued = new AtomicBoolean(false);
+        AtomicLong activationQueuedNanos = new AtomicLong();
         AtomicBoolean activationCompleted = new AtomicBoolean(false);
         AtomicBoolean trainingFinalized = new AtomicBoolean(false);
         try {
             phase = "スナップショット作成";
+            long snapshotStartedNanos = System.nanoTime();
             CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
+            MaidMind.LOGGER.info(
+                    "[Learning][Stage] stage=snapshot_creation elapsedMs={}",
+                    elapsedMillis(snapshotStartedNanos)
+            );
             MaidMind.LOGGER.info(
                     "[Learning] Snapshot ready: samples={} size={} bytes",
                     sampleCount, fileSize(trainingSnapshotPath)
@@ -413,10 +443,19 @@ public final class LearningTrainingManager {
             }
             phase = "モデル切り替え待ち";
             activationQueued.set(true);
+            activationQueuedNanos.set(System.nanoTime());
             boolean swapQueued = UnifiedCombatInferenceRuntime.INSTANCE.requestCheckpointSwap(
                     candidatePath,
                     () -> promoteCandidate(candidatePath),
                     activated -> {
+                        long activationStartedNanos = activationQueuedNanos.get();
+                        if (activationStartedNanos > 0L) {
+                            MaidMind.LOGGER.info(
+                                    "[Learning][Stage] stage=checkpoint_activation activated={} elapsedMs={}",
+                                    activated,
+                                    elapsedMillis(activationStartedNanos)
+                            );
+                        }
                         if (!activated) {
                             lastResult = "候補モデルの有効化に失敗";
                             phase = "失敗";
@@ -475,6 +514,7 @@ public final class LearningTrainingManager {
             } catch (IOException exception) {
                 MaidMind.LOGGER.warn("[Learning] Could not remove temporary training files", exception);
             }
+            lastTrainingFinishedNanos = System.nanoTime();
             trainingProcess = null;
             trainingFinalized.set(true);
             if (!activationQueued.get() || activationCompleted.get()) {
@@ -611,8 +651,23 @@ public final class LearningTrainingManager {
                 .start();
         trainingProcess = process;
         MaidMind.LOGGER.info(
-                "[Learning] Python stage started: stage={} command={}",
-                stage, command
+                "[Learning] Python stage started: stage={} pid={} command={}",
+                stage, process.pid(), command
+        );
+
+        AtomicLong previousCpuNanos = new AtomicLong(readProcessCpuNanos(process));
+        AtomicLong previousSampleNanos = new AtomicLong(System.nanoTime());
+        ScheduledFuture<?> resourceMonitor = RESOURCE_MONITOR.scheduleAtFixedRate(
+                () -> logResourceSample(
+                        stage,
+                        process,
+                        startedNanos,
+                        previousCpuNanos,
+                        previousSampleNanos
+                ),
+                RESOURCE_SAMPLE_INTERVAL_SECONDS,
+                RESOURCE_SAMPLE_INTERVAL_SECONDS,
+                TimeUnit.SECONDS
         );
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 process.getInputStream(), StandardCharsets.UTF_8
@@ -621,6 +676,8 @@ public final class LearningTrainingManager {
             while ((line = reader.readLine()) != null) {
                 MaidMind.LOGGER.info("[Learning][Python] {}", line);
             }
+        } finally {
+            resourceMonitor.cancel(false);
         }
         int exitCode = process.waitFor();
         if (exitCode != 0) {
@@ -630,6 +687,93 @@ public final class LearningTrainingManager {
                 "[Learning] Python stage completed: stage={} elapsedMs={}",
                 stage, elapsedMillis(startedNanos)
         );
+    }
+
+    private static void logResourceSample(
+            String stage,
+            Process process,
+            long stageStartedNanos,
+            AtomicLong previousCpuNanos,
+            AtomicLong previousSampleNanos
+    ) {
+        long now = System.nanoTime();
+        long cpuNanos = readProcessCpuNanos(process);
+        long previousCpu = previousCpuNanos.getAndSet(cpuNanos);
+        long previousSample = previousSampleNanos.getAndSet(now);
+        long elapsedNanos = Math.max(1L, now - previousSample);
+        long cpuDeltaNanos = Math.max(0L, cpuNanos - previousCpu);
+        int processorCount = Math.max(1, Runtime.getRuntime().availableProcessors());
+        double processCpuPercent = cpuNanos >= 0L && previousCpu >= 0L
+                ? cpuDeltaNanos * 100.0 / elapsedNanos / processorCount
+                : -1.0;
+
+        double systemCpuPercent = -1.0;
+        long totalSystemMemoryBytes = -1L;
+        long freeSystemMemoryBytes = -1L;
+        java.lang.management.OperatingSystemMXBean operatingSystem =
+                ManagementFactory.getOperatingSystemMXBean();
+        if (operatingSystem instanceof com.sun.management.OperatingSystemMXBean extended) {
+            double cpuLoad = extended.getCpuLoad();
+            if (Double.isFinite(cpuLoad) && cpuLoad >= 0.0) {
+                systemCpuPercent = cpuLoad * 100.0;
+            }
+            totalSystemMemoryBytes = extended.getTotalMemorySize();
+            freeSystemMemoryBytes = extended.getFreeMemorySize();
+        }
+
+        Runtime runtime = Runtime.getRuntime();
+        long jvmHeapUsedBytes = runtime.totalMemory() - runtime.freeMemory();
+        MaidMind.LOGGER.info(
+                "[Learning][Resource] stage={} pid={} elapsedMs={} processCpuPercent={} "
+                        + "systemCpuPercent={} systemMemoryUsedMb={} systemMemoryTotalMb={} "
+                        + "jvmHeapUsedMb={} jvmHeapCommittedMb={}",
+                stage,
+                process.pid(),
+                elapsedMillis(stageStartedNanos),
+                processCpuPercent,
+                systemCpuPercent,
+                bytesToMegabytes(totalSystemMemoryBytes >= 0L && freeSystemMemoryBytes >= 0L
+                        ? totalSystemMemoryBytes - freeSystemMemoryBytes : -1L),
+                bytesToMegabytes(totalSystemMemoryBytes),
+                bytesToMegabytes(jvmHeapUsedBytes),
+                bytesToMegabytes(runtime.totalMemory())
+        );
+    }
+
+    private static long readProcessCpuNanos(Process process) {
+        long processCpuNanos = process.toHandle().info().totalCpuDuration()
+                .map(Duration::toNanos)
+                .orElse(-1L);
+        long descendantCpuNanos = process.toHandle().descendants()
+                .mapToLong(handle -> handle.info().totalCpuDuration()
+                        .map(Duration::toNanos)
+                        .orElse(0L))
+                .sum();
+        if (processCpuNanos < 0L && descendantCpuNanos == 0L) {
+            return -1L;
+        }
+        return Math.max(0L, processCpuNanos) + descendantCpuNanos;
+    }
+
+    private static double bytesToMegabytes(long bytes) {
+        return bytes < 0L ? -1.0 : bytes / (1024.0 * 1024.0);
+    }
+
+    public boolean isTrainingActive() {
+        return training.get();
+    }
+
+    public String getCurrentPhase() {
+        return phase;
+    }
+
+    /** Returns whether the latest training pipeline overlaps a monotonic time interval. */
+    public boolean wasTrainingActiveBetween(long startNanos, long endNanos) {
+        long startedNanos = lastTrainingStartedNanos;
+        long finishedNanos = lastTrainingFinishedNanos;
+        return startedNanos > 0L
+                && startedNanos <= endNanos
+                && (finishedNanos == 0L || finishedNanos >= startNanos);
     }
 
     private boolean validatePaths() {
