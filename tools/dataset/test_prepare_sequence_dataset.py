@@ -200,6 +200,33 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 self.assertEqual(int(dataset["categorical_schema_version"]), 2)
                 self.assertEqual(dataset["action_types"][0, :4].tolist(), [0, 1, 2, 3])
 
+    def test_conversion_builds_strictly_prior_per_maid_history(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "combat_sequence_dataset.npz"
+            earlier = self.make_record()
+            earlier["experience"]["gameTime"] = 100
+            later = self.make_record(terminal=True)
+            later["experience"]["gameTime"] = 120
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(later) + "\n" + json.dumps(earlier) + "\n",
+                encoding="utf-8",
+            )
+
+            convert_dataset(input_path, schema_path, output_path, strict=True)
+
+            with np.load(output_path, allow_pickle=False) as dataset:
+                history = dataset["recent_history"]
+                self.assertEqual(history.shape, (2, 10, 16))
+                earlier_row = int(np.flatnonzero(dataset["game_times"] == 100)[0])
+                later_row = int(np.flatnonzero(dataset["game_times"] == 120)[0])
+                self.assertTrue(np.all(history[earlier_row] == 0.0))
+                self.assertAlmostEqual(float(history[later_row, -1, 8]), 4.0 / 32.0)
+                self.assertAlmostEqual(float(history[later_row, -1, 6]), np.tanh(1.25 / 5.0))
+
     def test_end_token_must_be_last(self):
         record = self.make_record()
         end_token = record["experience"]["actions"].pop()

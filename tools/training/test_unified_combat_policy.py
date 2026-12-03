@@ -156,6 +156,44 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
 
 
+    def test_recent_sequence_history_is_encoded_as_attention_memory(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=9,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+            recent_history_feature_size=16,
+        )
+        states = torch.zeros(1, input_size)
+        entity_types = torch.zeros(1, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(1, 289, 3, dtype=torch.long)
+        equipment_items = torch.zeros(1, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(1, 4)
+        recent_history = torch.zeros(1, 10, 16)
+        recent_history[0, -1, 8] = 0.25
+        recent_history[0, -1, 6] = 0.5
+
+        memory, memory_padding = model.encode_environment(
+            states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            recent_history=recent_history,
+        )
+
+        self.assertEqual(memory.shape[1], 1 + 32 + 289 + 4 + 10)
+        self.assertTrue(memory_padding[0, -10:-1].all())
+        self.assertFalse(memory_padding[0, -1].item())
+        self.assertTrue(torch.isfinite(memory).all())
+
     def test_episode_split_keeps_each_combat_episode_together(self):
         game_times = np.asarray([0, 0, 20, 20, 2000, 2000, 2020, 2020])
 

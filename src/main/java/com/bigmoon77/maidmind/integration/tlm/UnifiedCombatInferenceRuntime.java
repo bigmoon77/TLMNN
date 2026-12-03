@@ -65,6 +65,7 @@ public final class UnifiedCombatInferenceRuntime {
     }
 
     public void start(MinecraftServer minecraftServer) {
+        RecentSequenceHistory.clear();
         stop();
         server = minecraftServer;
         firstInferenceAnnounced.set(false);
@@ -294,7 +295,12 @@ public final class UnifiedCombatInferenceRuntime {
                 boolean stochastic = (policyTask.isStochasticExploration()
                         && learningMode != LearningMode.INFERENCE_ONLY)
                         || (noiseScale == 0.0 && learningMode == LearningMode.CONTINUOUS);
-                policyProcess.submit(encoded, stochastic, noiseScale)
+                policyProcess.submit(
+                        encoded,
+                        stochastic,
+                        noiseScale,
+                        RecentSequenceHistory.get(maidUuid)
+                )
                         .whenComplete((inferenceResult, exception) -> {
                     try {
                         long callbackReceivedNanos = System.nanoTime();
@@ -583,6 +589,7 @@ public final class UnifiedCombatInferenceRuntime {
     }
 
     public synchronized void stop() {
+        RecentSequenceHistory.clear();
         UnifiedPolicyProcess currentProcess = policyProcess;
         UnifiedPolicyProcess pendingProcess = candidateProcess;
         policyProcess = null;

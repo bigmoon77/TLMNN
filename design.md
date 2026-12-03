@@ -119,3 +119,11 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 - When no NN sequence is active, the original TLM teleport implementation runs unchanged.
 - The owner-distance penalty is sampled once per second during an active sequence. It starts beyond `reward_owner_distance_start`, grows exponentially, and is capped by `reward_owner_distance_max_per_second`.
 - The penalty pauses while hostiles are nearby and ignores absent, dead, unloaded, or cross-dimension owners. Idle time is excluded from the sequence reward.
+
+## Recent sequence working memory
+
+- The unified combat policy receives a per-maid short-term history of up to ten previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.
+- Runtime history is maintained in memory on the logical server thread and updated only after a complete sequence has been recorded. It is reset when the inference runtime starts/stops; no world save, experience log, or checkpoint is rewritten to seed the live buffer.
+- Dataset conversion reconstructs strictly earlier history entries per maid in game-time order from the existing append-only sequence log. Histories are left-padded with zeros and never include the sample being predicted.
+- The history encoder appends ten projected history tokens to the environment encoder memory. The recent-history feature size of 16 is stored in new checkpoints. Older checkpoints default to history-disabled inference; the next REINFORCE update expands them with freshly initialized history-projection parameters while preserving all existing weights.
+- This short-term context is separate from optional Episodic Memory retrieval. The two may be used together.

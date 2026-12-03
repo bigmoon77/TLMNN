@@ -63,6 +63,8 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
     ]
     if "episodic_memory" in data:
         names.append("episodic_memory")
+    if model.recent_history_feature_size > 0:
+        names.append("recent_history")
     dataset = TensorDataset(*(data[name] for name in names))
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     totals: dict[str, int] = {
@@ -91,6 +93,7 @@ def compute_metrics(model: UnifiedCombatPolicy, data: dict[str, Tensor],
                 batch["move_grid_x"], batch["move_grid_z"],
                 batch["target_indices"], batch["wait_ticks"],
                 batch.get("episodic_memory"),
+                batch.get("recent_history"),
             )
             valid = batch["action_mask"]
             action_types = batch["action_types"]

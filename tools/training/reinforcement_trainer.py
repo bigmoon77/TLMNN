@@ -88,6 +88,11 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
             "wait_ticks": data["wait_ticks"].astype(np.int64),
             "action_mask": data["action_mask"].astype(np.bool_),
             "rewards": data["rewards"].astype(np.float32),
+            "recent_history": (
+                data["recent_history"].astype(np.float32)
+                if "recent_history" in data.files
+                else np.zeros((data["states"].shape[0], 10, 16), dtype=np.float32)
+            ),
         }
 
     arrays["entity_type_indices"] = _remap_vocabulary_indices(
@@ -134,6 +139,7 @@ def _sequence_log_probability(
         target_indices=batch["target_indices"],
         wait_ticks=batch["wait_ticks"],
         episodic_memory=batch.get("episodic_memory"),
+        recent_history=batch.get("recent_history"),
     )
     action_types = batch["action_types"]
     valid = batch["action_mask"]
@@ -179,7 +185,8 @@ def train(args: argparse.Namespace) -> None:
         device_name = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(device_name)
 
-    model_config = checkpoint["model_config"]
+    model_config = dict(checkpoint["model_config"])
+    model_config.setdefault("recent_history_feature_size", 16)
     memory_size = int(model_config.get("memory_size", 0))
     if memory_size > 0:
         if args.episodic_query_checkpoint is None or args.episodic_memory is None:
@@ -205,7 +212,17 @@ def train(args: argparse.Namespace) -> None:
         data["episodic_memory"] = torch.from_numpy(memory_features)
     data = {key: value.to(device) for key, value in data.items()}
     model = UnifiedCombatPolicy(**model_config).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    incompatible = model.load_state_dict(checkpoint["model_state_dict"], strict=False)
+    allowed_missing = {
+        "recent_history_projection.weight",
+        "recent_history_projection.bias",
+        "recent_history_position_embedding.weight",
+    } if "recent_history_feature_size" not in checkpoint["model_config"] else set()
+    if set(incompatible.missing_keys) != allowed_missing or incompatible.unexpected_keys:
+        raise ValueError(
+            "checkpoint is incompatible with recent-sequence working memory: "
+            f"missing={incompatible.missing_keys} unexpected={incompatible.unexpected_keys}"
+        )
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=args.learning_rate,
@@ -266,6 +283,7 @@ def train(args: argparse.Namespace) -> None:
         if mean_loss < best_loss:
             best_loss = mean_loss
             updated = dict(checkpoint)
+            updated["model_config"] = model_config
             updated["model_state_dict"] = model.state_dict()
             updated["reinforcement_learning"] = {
                 "algorithm": "REINFORCE",

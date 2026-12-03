@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Convert unified combat action-sequence JSONL records into a NumPy dataset."""
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ MAX_ENTITY_TARGETS = 32
 TERRAIN_CELL_COUNT = 17 * 17
 CATEGORICAL_SCHEMA_VERSION = 2
 MAX_WAIT_TICKS = 200
+RECENT_SEQUENCE_HISTORY_SIZE = 10
+RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
 
 
 class DatasetError(Exception):
@@ -338,6 +340,43 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
 
     sample_count = len(records)
     input_size = schema["inputSize"]
+    recent_history = np.zeros(
+        (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
+        dtype=np.float32,
+    )
+    history_by_maid: dict[str, list[np.ndarray]] = {}
+    grouped_indices: dict[tuple[str, int], list[int]] = {}
+    for record_index, record in enumerate(records):
+        grouped_indices.setdefault(
+            (record["maid_uuid"], record["game_time"]), []
+        ).append(record_index)
+    chronological_groups = sorted(grouped_indices.items(), key=lambda item: item[0])
+    for (maid_uuid, _), group_indices in chronological_groups:
+        history = history_by_maid.setdefault(maid_uuid, [])
+        for record_index in group_indices:
+            if history:
+                recent_history[record_index, -len(history):] = np.asarray(
+                    history[-RECENT_SEQUENCE_HISTORY_SIZE:],
+                    dtype=np.float32,
+                )
+        current_summaries: list[np.ndarray] = []
+        for record_index in group_indices:
+            record = records[record_index]
+            summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
+            action_counts = np.bincount(
+                np.asarray([action[0] for action in record["actions"]], dtype=np.int64),
+                minlength=len(ACTION_TYPES),
+            )[:len(ACTION_TYPES)].astype(np.float32)
+            summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
+            summary[6] = np.tanh(record["reward"] / 5.0)
+            summary[7] = float(record["terminal"])
+            summary[8] = len(record["actions"]) / float(MAX_STEPS)
+            maid_feature_count = min(7, len(record["state"]["values"]))
+            summary[9:9 + maid_feature_count] = record["state"]["values"][:maid_feature_count]
+            current_summaries.append(summary)
+        history.extend(current_summaries)
+        if len(history) > RECENT_SEQUENCE_HISTORY_SIZE:
+            del history[:-RECENT_SEQUENCE_HISTORY_SIZE]
     states = np.zeros((sample_count, input_size), dtype=np.float32)
     next_states = np.zeros((sample_count, input_size), dtype=np.float32)
     action_types = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
@@ -445,6 +484,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         terminals=terminals,
         maid_uuids=np.asarray(maid_uuids, dtype=np.str_),
         game_times=game_times,
+        recent_history=recent_history,
         schema_version=np.asarray(schema["schemaVersion"], dtype=np.int32),
         categorical_schema_version=np.asarray(CATEGORICAL_SCHEMA_VERSION, dtype=np.int32),
         schema_fingerprint=np.asarray(schema["fingerprint"]),
@@ -476,6 +516,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "equipment_item_indices": list(equipment_item_indices.shape),
             "next_equipment_item_indices": list(next_equipment_item_indices.shape),
             "next_states": list(next_states.shape),
+            "recent_history": list(recent_history.shape),
         },
     }
 
