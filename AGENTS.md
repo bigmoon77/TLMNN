@@ -39,3 +39,10 @@
 - Preserve checkpoint and episodic-memory pairing when evaluating memory-conditioned policies.
 - Run `py -m unittest discover -s tools/training -p "test_*.py"` after evaluator changes.
 
+## Recent sequence working memory
+
+- The unified combat policy receives a per-maid short-term history of up to ten previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.
+- Runtime history is maintained in memory on the logical server thread and updated only after a complete sequence has been recorded. It is reset when the inference runtime starts/stops; no world save, experience log, or checkpoint is rewritten to seed the live buffer.
+- Dataset conversion reconstructs strictly earlier history entries per maid in game-time order from the existing append-only sequence log. Histories are left-padded with zeros and never include the sample being predicted.
+- The history encoder appends ten projected history tokens to the environment encoder memory. The recent-history feature size of 16 is stored in new checkpoints. Older checkpoints default to history-disabled inference; the next REINFORCE update expands them with freshly initialized history-projection parameters while preserving all existing weights.
+- This short-term context is separate from optional Episodic Memory retrieval. The two may be used together.

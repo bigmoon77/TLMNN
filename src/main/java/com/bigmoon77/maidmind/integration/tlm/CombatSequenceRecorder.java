@@ -40,6 +40,7 @@ public final class CombatSequenceRecorder {
                 observation,
                 nextObservation
         );
+        RecentSequenceHistory.record(experience, observation);
 
         MaidMind.LOGGER.info(
                 "[CombatSequence] Stored: maid={} steps={} reward={} terminal={} inputSize={} schemaFingerprint={}",

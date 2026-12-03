@@ -88,6 +88,53 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
 
+    def test_predict_accepts_recent_sequence_history(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model_config = {
+            "input_size": input_size,
+            "maid_feature_count": 9,
+            "entity_vocabulary_size": 2,
+            "terrain_block_vocabulary_size": 2,
+            "equipment_vocabulary_size": 2,
+            "inventory_slot_count": 4,
+            "model_width": 32,
+            "attention_heads": 4,
+            "encoder_layers": 1,
+            "decoder_layers": 1,
+            "recent_history_feature_size": 16,
+        }
+        model = UnifiedCombatPolicy(**model_config)
+        checkpoint_path = Path(self.temporary_directory.name) / "history-policy.pt"
+        torch.save({
+            "model_state_dict": model.state_dict(),
+            "model_config": model_config,
+            "schema_version": 2,
+            "categorical_schema_version": 2,
+            "schema_fingerprint": "test-schema",
+            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+        }, checkpoint_path)
+        inference = UnifiedPolicyInference(checkpoint_path, "cpu")
+        observation = self.make_observation()
+        summary = [0.0] * 16
+        summary[0] = 0.75
+        summary[6] = 0.2
+        summary[8] = 0.25
+        observation["recentSequenceHistory"] = [summary]
+
+        response = inference.predict(observation)
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
+
+    def test_predict_rejects_malformed_recent_sequence_history(self):
+        observation = self.make_observation()
+        observation["recentSequenceHistory"] = [[0.0] * 15]
+
+        with self.assertRaisesRegex(InferenceError, "exactly 16 features"):
+            self.inference.predict(observation)
+
     def test_predict_accepts_configured_logit_noise(self):
         observation = self.make_observation()
         observation["noiseScale"] = 1.25

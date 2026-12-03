@@ -100,6 +100,7 @@ def train(args: argparse.Namespace) -> None:
     conditioned_dataset = MemoryConditionedDataset(dataset, memory_features)
 
     model_config = dict(base_checkpoint["model_config"])
+    model_config.setdefault("recent_history_feature_size", 16)
     configured_memory_size = int(model_config.get("memory_size", 0))
     if configured_memory_size not in (0, memory_runtime.latent_size):
         raise ValueError("base policy already uses an incompatible episodic-memory size")
@@ -109,10 +110,18 @@ def train(args: argparse.Namespace) -> None:
         base_checkpoint["model_state_dict"],
         strict=False,
     )
-    allowed_missing = {
-        "episodic_memory_projection.weight",
-        "episodic_memory_projection.bias",
-    } if configured_memory_size == 0 else set()
+    allowed_missing: set[str] = set()
+    if configured_memory_size == 0:
+        allowed_missing.update({
+            "episodic_memory_projection.weight",
+            "episodic_memory_projection.bias",
+        })
+    if "recent_history_feature_size" not in base_checkpoint["model_config"]:
+        allowed_missing.update({
+            "recent_history_projection.weight",
+            "recent_history_projection.bias",
+            "recent_history_position_embedding.weight",
+        })
     if set(incompatible.missing_keys) != allowed_missing or incompatible.unexpected_keys:
         raise ValueError(
             "base policy checkpoint is incompatible with memory conditioning: "

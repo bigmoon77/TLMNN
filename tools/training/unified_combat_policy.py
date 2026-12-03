@@ -33,6 +33,8 @@ MAX_STEPS = 32
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32
+RECENT_SEQUENCE_HISTORY_SIZE = 10
+RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
 
 
 class SequenceDataset(Dataset):
@@ -53,6 +55,11 @@ class SequenceDataset(Dataset):
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
             self.game_times = data["game_times"].astype(np.int64)
+            self.recent_history = (
+                data["recent_history"].astype(np.float32)
+                if "recent_history" in data.files
+                else np.zeros((self.states.shape[0], RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE), dtype=np.float32)
+            )
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
@@ -79,6 +86,7 @@ class SequenceDataset(Dataset):
             "rewards": (sample_count,),
             "terminals": (sample_count,),
             "game_times": (sample_count,),
+            "recent_history": (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
         }
         for name, expected in expected_shapes.items():
             actual = getattr(self, name).shape
@@ -102,7 +110,11 @@ class SequenceDataset(Dataset):
             raise ValueError("equipment item index is outside its vocabulary")
         if np.any(self.equipment_counts < 0):
             raise ValueError("equipment counts must be non-negative")
-        if not np.isfinite(self.states).all() or not np.isfinite(self.rewards).all():
+        if (
+            not np.isfinite(self.states).all()
+            or not np.isfinite(self.rewards).all()
+            or not np.isfinite(self.recent_history).all()
+        ):
             raise ValueError("dataset contains non-finite numeric values")
         if self.action_mask.dtype != np.bool_:
             raise ValueError("action_mask must be boolean")
@@ -134,6 +146,7 @@ class SequenceDataset(Dataset):
             "target_indices": torch.from_numpy(self.target_indices[index]),
             "wait_ticks": torch.from_numpy(self.wait_ticks[index]),
             "action_mask": torch.from_numpy(self.action_mask[index]),
+            "recent_history": torch.from_numpy(self.recent_history[index]),
         }
 
 
@@ -153,12 +166,15 @@ class UnifiedCombatPolicy(nn.Module):
         encoder_layers: int = 3,
         decoder_layers: int = 3,
         memory_size: int = 0,
+        recent_history_feature_size: int = 0,
     ) -> None:
         super().__init__()
         if model_width % attention_heads != 0:
             raise ValueError("model_width must be divisible by attention_heads")
         if memory_size < 0:
             raise ValueError("memory_size must be non-negative")
+        if recent_history_feature_size not in (0, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE):
+            raise ValueError("recent_history_feature_size must be zero or the supported 16 features")
         expected_input_size = (
             maid_feature_count
             + MAX_ENTITY_TARGETS * 12
@@ -174,6 +190,7 @@ class UnifiedCombatPolicy(nn.Module):
         self.inventory_slot_count = inventory_slot_count
         self.model_width = model_width
         self.memory_size = memory_size
+        self.recent_history_feature_size = recent_history_feature_size
 
         self.maid_projection = nn.Linear(maid_feature_count, model_width)
         self.entity_projection = nn.Linear(12, model_width)
@@ -203,6 +220,14 @@ class UnifiedCombatPolicy(nn.Module):
         )
         self.episodic_memory_projection = (
             nn.Linear(memory_size, model_width) if memory_size > 0 else None
+        )
+        self.recent_history_projection = (
+            nn.Linear(recent_history_feature_size, model_width)
+            if recent_history_feature_size > 0 else None
+        )
+        self.recent_history_position_embedding = (
+            nn.Embedding(RECENT_SEQUENCE_HISTORY_SIZE, model_width)
+            if recent_history_feature_size > 0 else None
         )
 
         encoder_layer = nn.TransformerEncoderLayer(
@@ -254,6 +279,7 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
         episodic_memory: Tensor | None = None,
+        recent_history: Tensor | None = None,
     ) -> tuple[Tensor, Tensor]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
@@ -329,6 +355,34 @@ class UnifiedCombatPolicy(nn.Module):
             memory_padding = torch.cat((memory_padding, ~has_memory.unsqueeze(1)), dim=1)
         elif episodic_memory is not None:
             raise ValueError("episodic_memory was provided to a policy without memory conditioning")
+        if self.recent_history_feature_size > 0:
+            if recent_history is None:
+                recent_history = torch.zeros(
+                    batch_size,
+                    RECENT_SEQUENCE_HISTORY_SIZE,
+                    self.recent_history_feature_size,
+                    dtype=states.dtype,
+                    device=states.device,
+                )
+            expected_history_shape = (
+                batch_size,
+                RECENT_SEQUENCE_HISTORY_SIZE,
+                self.recent_history_feature_size,
+            )
+            if tuple(recent_history.shape) != expected_history_shape:
+                raise ValueError(f"recent_history must have shape {expected_history_shape}")
+            history_positions = torch.arange(
+                RECENT_SEQUENCE_HISTORY_SIZE, device=states.device
+            ).unsqueeze(0)
+            history_tokens = (
+                self.recent_history_projection(recent_history)
+                + self.recent_history_position_embedding(history_positions)
+            )
+            history_padding = recent_history[:, :, 8] <= 0.0
+            memory = torch.cat((memory, history_tokens), dim=1)
+            memory_padding = torch.cat((memory_padding, history_padding), dim=1)
+        elif recent_history is not None:
+            raise ValueError("recent_history was provided to a policy without recent-history conditioning")
         encoded_memory = self.environment_encoder(
             memory,
             src_key_padding_mask=memory_padding,
@@ -374,6 +428,7 @@ class UnifiedCombatPolicy(nn.Module):
         target_indices: Tensor,
         wait_ticks: Tensor,
         episodic_memory: Tensor | None = None,
+        recent_history: Tensor | None = None,
     ) -> dict[str, Tensor]:
         memory, memory_padding = self.encode_environment(
             states,
@@ -382,6 +437,7 @@ class UnifiedCombatPolicy(nn.Module):
             equipment_item_indices,
             equipment_counts,
             episodic_memory,
+            recent_history,
         )
 
         batch_size, sequence_length = action_types.shape
@@ -481,6 +537,7 @@ class UnifiedCombatPolicy(nn.Module):
         stochastic: bool = False,
         episodic_memory: Tensor | None = None,
         noise_scale: float = 0.0,
+        recent_history: Tensor | None = None,
     ) -> list[dict[str, int | str]]:
         self.eval()
         if states.ndim != 2 or states.shape[0] != 1:
@@ -521,6 +578,7 @@ class UnifiedCombatPolicy(nn.Module):
             equipment_item_indices,
             equipment_counts,
             episodic_memory,
+            recent_history,
         )
 
         for _ in range(min(max_steps, MAX_STEPS - 1)):
@@ -735,6 +793,7 @@ def train_epoch(
             batch["target_indices"],
             batch["wait_ticks"],
             batch.get("episodic_memory"),
+            batch.get("recent_history"),
         )
         loss = model.sequence_loss(outputs, batch, action_class_weights)
         loss.backward()
@@ -785,6 +844,7 @@ def evaluate(
             batch["target_indices"],
             batch["wait_ticks"],
             batch.get("episodic_memory"),
+            batch.get("recent_history"),
         )
         loss = model.sequence_loss(outputs, batch, action_class_weights)
         total_loss += float(loss.item()) * batch["states"].shape[0]
@@ -916,6 +976,7 @@ def train(args: argparse.Namespace) -> None:
         attention_heads=args.attention_heads,
         encoder_layers=args.encoder_layers,
         decoder_layers=args.decoder_layers,
+        recent_history_feature_size=RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
     ).to(device)
 
     training_indices, validation_indices, split_mode, episode_count = (
@@ -1048,6 +1109,7 @@ def train(args: argparse.Namespace) -> None:
                     "attention_heads": args.attention_heads,
                     "encoder_layers": args.encoder_layers,
                     "decoder_layers": args.decoder_layers,
+                    "recent_history_feature_size": RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
                 },
                 "schema_version": dataset.schema_version,
                 "categorical_schema_version": dataset.categorical_schema_version,

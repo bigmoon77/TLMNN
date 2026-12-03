@@ -24,6 +24,8 @@ from unified_combat_policy import (
     GRID_WIDTH,
     MAX_ENTITY_TARGETS,
     UnifiedCombatPolicy,
+    RECENT_SEQUENCE_HISTORY_SIZE,
+    RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
 )
 from memory_conditioning import EpisodicMemoryRuntime
 
@@ -237,6 +239,24 @@ class UnifiedPolicyInference:
         ):
             raise InferenceError("noiseScale must be a finite non-negative number")
         noise_scale = float(noise_scale_value)
+        raw_history = observation.get("recentSequenceHistory", [])
+        if not isinstance(raw_history, list) or len(raw_history) > RECENT_SEQUENCE_HISTORY_SIZE:
+            raise InferenceError("recentSequenceHistory must contain at most 10 sequence summaries")
+        history_array = np.zeros(
+            (RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
+            dtype=np.float32,
+        )
+        for history_index, summary in enumerate(raw_history):
+            if not isinstance(summary, list) or len(summary) != RECENT_SEQUENCE_HISTORY_FEATURE_SIZE:
+                raise InferenceError("each recent sequence summary must contain exactly 16 features")
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                for value in summary
+            ):
+                raise InferenceError("recent sequence history features must be finite numbers")
+            history_array[-len(raw_history) + history_index] = np.asarray(summary, dtype=np.float32)
+        history_tensor = torch.from_numpy(history_array[None, :, :]).to(self.device)
         memory_retrieval_time_ms = (time.perf_counter() - memory_started) * 1000.0
 
         policy_started = time.perf_counter()
@@ -250,6 +270,7 @@ class UnifiedPolicyInference:
                 stochastic=observation.get("stochastic", False) is True,
                 episodic_memory=memory_context_tensor,
                 noise_scale=noise_scale,
+                recent_history=history_tensor if int(self.model_config.get("recent_history_feature_size", 0)) > 0 else None,
             )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)

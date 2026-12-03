@@ -104,6 +104,15 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
             boolean stochastic,
             double noiseScale
     ) {
+        return submit(observation, stochastic, noiseScale, List.of());
+    }
+
+    public CompletableFuture<InferenceResult> submit(
+            CombatObservationEncoder.EncodedCombatObservation observation,
+            boolean stochastic,
+            double noiseScale,
+            List<List<Double>> recentHistory
+    ) {
         Objects.requireNonNull(observation, "observation");
         if (!Double.isFinite(noiseScale) || noiseScale < 0.0) {
             throw new IllegalArgumentException("noiseScale must be finite and non-negative");
@@ -118,6 +127,7 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
         JsonObject request = JsonParser.parseString(GSON.toJson(observation)).getAsJsonObject();
         request.addProperty("stochastic", stochastic);
         request.addProperty("noiseScale", noiseScale);
+        request.add("recentSequenceHistory", GSON.toJsonTree(recentHistory));
         String requestJson = GSON.toJson(request);
         double requestSerializationMillis = nanosToMillis(
                 System.nanoTime() - serializationStartedNanos
