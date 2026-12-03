@@ -43,6 +43,7 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile Path episodicMemoryPath;
     private int tickCounter;
     private int metricsTickCounter;
+    private long metricsWindowStartedNanos;
     private long inferenceCount;
     private long captureObservationNanos;
     private long encodeNanos;
@@ -623,9 +624,15 @@ public final class UnifiedCombatInferenceRuntime {
             return;
         }
 
+        long windowElapsedNanos = System.nanoTime() - metricsWindowStartedNanos;
+        double windowSeconds = windowElapsedNanos / 1_000_000_000.0;
+        double observedInferenceHz = windowSeconds > 0.0
+                ? inferenceCount / windowSeconds : 0.0;
         MaidMind.LOGGER.info(
-                "[UnifiedPolicy][Performance] samples={} avgCaptureMs={} avgEncodeMs={} avgRequestSerializeMs={} avgQueueWaitMs={} avgProcessWriteMs={} avgWorkerRequestParseMs={} avgWorkerPrepareMs={} avgWorkerMemoryMs={} avgWorkerGenerateMs={} avgWorkerTotalMs={} avgResponseWaitMs={} avgResponseParseMs={} avgServerDispatchMs={} avgSequenceApplyMs={} avgEndToEndMs={}",
+                "[UnifiedPolicy][Performance] samples={} windowSeconds={} observedHz={} avgCaptureMs={} avgEncodeMs={} avgRequestSerializeMs={} avgQueueWaitMs={} avgProcessWriteMs={} avgWorkerRequestParseMs={} avgWorkerPrepareMs={} avgWorkerMemoryMs={} avgWorkerGenerateMs={} avgWorkerTotalMs={} avgResponseWaitMs={} avgResponseParseMs={} avgServerDispatchMs={} avgSequenceApplyMs={} avgEndToEndMs={}",
                 inferenceCount,
+                windowSeconds,
+                observedInferenceHz,
                 nanosToMillis(captureObservationNanos) / inferenceCount,
                 nanosToMillis(encodeNanos) / inferenceCount,
                 requestSerializationMillis / inferenceCount,
@@ -647,6 +654,7 @@ public final class UnifiedCombatInferenceRuntime {
 
     private void resetMetrics() {
         metricsTickCounter = 0;
+        metricsWindowStartedNanos = System.nanoTime();
         inferenceCount = 0;
         captureObservationNanos = 0L;
         encodeNanos = 0L;
