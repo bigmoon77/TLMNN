@@ -298,6 +298,7 @@ public final class UnifiedCombatInferenceRuntime {
                         .whenComplete((inferenceResult, exception) -> {
                     try {
                         long callbackReceivedNanos = System.nanoTime();
+                        long roundTripElapsedNanos = callbackReceivedNanos - submittedNanos;
                         minecraftServer.execute(() -> completeInference(
                                 maid,
                                 observation,
@@ -307,7 +308,7 @@ public final class UnifiedCombatInferenceRuntime {
                                 exception,
                                 captureObservationElapsedNanos,
                                 encodeElapsedNanos,
-                                System.nanoTime() - submittedNanos,
+                                roundTripElapsedNanos,
                                 System.nanoTime() - callbackReceivedNanos
                         ));
                     } catch (RuntimeException rejected) {
