@@ -44,9 +44,22 @@ public final class UnifiedCombatInferenceRuntime {
     private int tickCounter;
     private int metricsTickCounter;
     private long inferenceCount;
-    private long captureEncodeNanos;
+    private long captureObservationNanos;
+    private long encodeNanos;
+    private long serverDispatchNanos;
+    private long sequenceApplyNanos;
     private long roundTripNanos;
     private double workerInferenceMillis;
+    private double workerPreparationMillis;
+    private double workerMemoryRetrievalMillis;
+    private double workerPolicyGenerateMillis;
+    private double workerPredictTotalMillis;
+    private double workerRequestParseMillis;
+    private double requestSerializationMillis;
+    private double queueWaitMillis;
+    private double processWriteMillis;
+    private double responseWaitMillis;
+    private double responseParseMillis;
 
     private UnifiedCombatInferenceRuntime() {
     }
@@ -267,9 +280,11 @@ public final class UnifiedCombatInferenceRuntime {
             try {
                 long captureStartedNanos = System.nanoTime();
                 CombatObservation observation = CombatObservation.capture(maid);
+                long captureObservationElapsedNanos = System.nanoTime() - captureStartedNanos;
+                long encodeStartedNanos = System.nanoTime();
                 CombatObservationEncoder.EncodedCombatObservation encoded =
                         CombatObservationEncoder.defaultEncoder().encode(observation);
-                long captureEncodeElapsedNanos = System.nanoTime() - captureStartedNanos;
+                long encodeElapsedNanos = System.nanoTime() - encodeStartedNanos;
                 long submittedNanos = System.nanoTime();
                 inFlightMaids.add(maidUuid);
                 UnifiedPolicyAttackTask policyTask =
@@ -282,6 +297,7 @@ public final class UnifiedCombatInferenceRuntime {
                 policyProcess.submit(encoded, stochastic, noiseScale)
                         .whenComplete((inferenceResult, exception) -> {
                     try {
+                        long callbackReceivedNanos = System.nanoTime();
                         minecraftServer.execute(() -> completeInference(
                                 maid,
                                 observation,
@@ -289,8 +305,10 @@ public final class UnifiedCombatInferenceRuntime {
                                 observation.gameTime(),
                                 inferenceResult,
                                 exception,
-                                captureEncodeElapsedNanos,
-                                System.nanoTime() - submittedNanos
+                                captureObservationElapsedNanos,
+                                encodeElapsedNanos,
+                                System.nanoTime() - submittedNanos,
+                                System.nanoTime() - callbackReceivedNanos
                         ));
                     } catch (RuntimeException rejected) {
                         // Server shutdown owns cleanup; never mutate server-thread state here.
@@ -314,8 +332,10 @@ public final class UnifiedCombatInferenceRuntime {
             long observationGameTime,
             UnifiedPolicyProcess.InferenceResult inferenceResult,
             Throwable exception,
-            long captureEncodeElapsedNanos,
-            long roundTripElapsedNanos
+            long captureObservationElapsedNanos,
+            long encodeElapsedNanos,
+            long roundTripElapsedNanos,
+            long serverDispatchElapsedNanos
     ) {
         inFlightMaids.remove(maidUuid);
         if (server == null) {
@@ -349,25 +369,53 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         CombatActionSequence sequence = inferenceResult.sequence();
-        if (UnifiedCombatSequenceExecutor.isMaidEligibleForPolicy(maid)
-                && !UnifiedCombatSequenceExecutor.INSTANCE.start(maid, observation, sequence)) {
+        long sequenceApplyStartedNanos = System.nanoTime();
+        boolean sequenceStarted = UnifiedCombatSequenceExecutor.isMaidEligibleForPolicy(maid)
+                && UnifiedCombatSequenceExecutor.INSTANCE.start(maid, observation, sequence);
+        long sequenceApplyElapsedNanos = System.nanoTime() - sequenceApplyStartedNanos;
+        if (UnifiedCombatSequenceExecutor.isMaidEligibleForPolicy(maid) && !sequenceStarted) {
             MaidMind.LOGGER.warn(
                     "[UnifiedPolicy] Generated sequence rejected by live executor: maid={} gameTime={}",
                     maidUuid, observationGameTime
             );
         }
         inferenceCount++;
-        captureEncodeNanos += captureEncodeElapsedNanos;
+        captureObservationNanos += captureObservationElapsedNanos;
+        encodeNanos += encodeElapsedNanos;
+        serverDispatchNanos += serverDispatchElapsedNanos;
+        sequenceApplyNanos += sequenceApplyElapsedNanos;
         roundTripNanos += roundTripElapsedNanos;
         workerInferenceMillis += inferenceResult.inferenceTimeMs();
+        workerPreparationMillis += inferenceResult.preparationTimeMs();
+        workerMemoryRetrievalMillis += inferenceResult.memoryRetrievalTimeMs();
+        workerPolicyGenerateMillis += inferenceResult.policyGenerateTimeMs();
+        workerPredictTotalMillis += inferenceResult.predictTotalTimeMs();
+        workerRequestParseMillis += inferenceResult.requestParseTimeMs();
+        requestSerializationMillis += inferenceResult.requestSerializationTimeMs();
+        queueWaitMillis += inferenceResult.queueWaitTimeMs();
+        processWriteMillis += inferenceResult.processWriteTimeMs();
+        responseWaitMillis += inferenceResult.responseWaitTimeMs();
+        responseParseMillis += inferenceResult.responseParseTimeMs();
         MaidMind.LOGGER.debug(
-                "[UnifiedPolicy] Inference completed: maid={} gameTime={} tokens={} captureEncodeMs={} workerInferenceMs={} roundTripMs={}",
+                "[UnifiedPolicy][InferenceBreakdown] maid={} gameTime={} tokens={} captureObservationMs={} encodeMs={} requestSerializeMs={} queueWaitMs={} processWriteMs={} workerRequestParseMs={} workerPrepareMs={} workerMemoryMs={} workerGenerateMs={} workerTotalMs={} responseWaitMs={} responseParseMs={} serverDispatchMs={} sequenceApplyMs={} endToEndMs={}",
                 maidUuid,
                 observationGameTime,
                 sequence.steps().size(),
-                nanosToMillis(captureEncodeElapsedNanos),
-                inferenceResult.inferenceTimeMs(),
-                nanosToMillis(roundTripElapsedNanos)
+                nanosToMillis(captureObservationElapsedNanos),
+                nanosToMillis(encodeElapsedNanos),
+                inferenceResult.requestSerializationTimeMs(),
+                inferenceResult.queueWaitTimeMs(),
+                inferenceResult.processWriteTimeMs(),
+                inferenceResult.requestParseTimeMs(),
+                inferenceResult.preparationTimeMs(),
+                inferenceResult.memoryRetrievalTimeMs(),
+                inferenceResult.policyGenerateTimeMs(),
+                inferenceResult.predictTotalTimeMs(),
+                inferenceResult.responseWaitTimeMs(),
+                inferenceResult.responseParseTimeMs(),
+                nanosToMillis(serverDispatchElapsedNanos),
+                nanosToMillis(sequenceApplyElapsedNanos),
+                nanosToMillis(roundTripElapsedNanos + serverDispatchElapsedNanos)
         );
         if (!inferenceResult.memories().isEmpty()) {
             MaidMind.LOGGER.debug(
@@ -577,11 +625,23 @@ public final class UnifiedCombatInferenceRuntime {
         }
 
         MaidMind.LOGGER.info(
-                "[UnifiedPolicy][Performance] samples={} avgCaptureEncodeMs={} avgWorkerInferenceMs={} avgRoundTripMs={}",
+                "[UnifiedPolicy][Performance] samples={} avgCaptureMs={} avgEncodeMs={} avgRequestSerializeMs={} avgQueueWaitMs={} avgProcessWriteMs={} avgWorkerRequestParseMs={} avgWorkerPrepareMs={} avgWorkerMemoryMs={} avgWorkerGenerateMs={} avgWorkerTotalMs={} avgResponseWaitMs={} avgResponseParseMs={} avgServerDispatchMs={} avgSequenceApplyMs={} avgEndToEndMs={}",
                 inferenceCount,
-                nanosToMillis(captureEncodeNanos) / inferenceCount,
-                workerInferenceMillis / inferenceCount,
-                nanosToMillis(roundTripNanos) / inferenceCount
+                nanosToMillis(captureObservationNanos) / inferenceCount,
+                nanosToMillis(encodeNanos) / inferenceCount,
+                requestSerializationMillis / inferenceCount,
+                queueWaitMillis / inferenceCount,
+                processWriteMillis / inferenceCount,
+                workerRequestParseMillis / inferenceCount,
+                workerPreparationMillis / inferenceCount,
+                workerMemoryRetrievalMillis / inferenceCount,
+                workerPolicyGenerateMillis / inferenceCount,
+                workerPredictTotalMillis / inferenceCount,
+                responseWaitMillis / inferenceCount,
+                responseParseMillis / inferenceCount,
+                nanosToMillis(serverDispatchNanos) / inferenceCount,
+                nanosToMillis(sequenceApplyNanos) / inferenceCount,
+                nanosToMillis(roundTripNanos + serverDispatchNanos) / inferenceCount
         );
         resetMetrics();
     }
@@ -589,9 +649,22 @@ public final class UnifiedCombatInferenceRuntime {
     private void resetMetrics() {
         metricsTickCounter = 0;
         inferenceCount = 0;
-        captureEncodeNanos = 0L;
+        captureObservationNanos = 0L;
+        encodeNanos = 0L;
+        serverDispatchNanos = 0L;
+        sequenceApplyNanos = 0L;
         roundTripNanos = 0L;
         workerInferenceMillis = 0.0;
+        workerPreparationMillis = 0.0;
+        workerMemoryRetrievalMillis = 0.0;
+        workerPolicyGenerateMillis = 0.0;
+        workerPredictTotalMillis = 0.0;
+        workerRequestParseMillis = 0.0;
+        requestSerializationMillis = 0.0;
+        queueWaitMillis = 0.0;
+        processWriteMillis = 0.0;
+        responseWaitMillis = 0.0;
+        responseParseMillis = 0.0;
     }
 
     private static double nanosToMillis(long nanos) {
