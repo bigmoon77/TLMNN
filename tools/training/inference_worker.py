@@ -321,8 +321,11 @@ def main() -> int:
         if not line.strip():
             continue
         try:
+            request_parse_started = time.perf_counter()
             request = json.loads(line)
+            request_parse_time_ms = (time.perf_counter() - request_parse_started) * 1000.0
             response = inference.predict(request)
+            response["requestParseMs"] = request_parse_time_ms
         except Exception as exception:
             response = {"ok": False, "error": str(exception)}
         print(json.dumps(response, ensure_ascii=False, separators=(",", ":")), flush=True)
