@@ -3,6 +3,7 @@
 ## Runtime architecture
 - Minecraft 1.20.1 / Forge / Java 17.
 - The unified combat policy is a single neural policy that observes the maid and environment and generates complete movement-and-attack action sequences.
+- During inference_only, NN movement destinations are projected onto a horizontal owner-centered radius based on the smaller of server view distance and simulation distance, minus one chunk of safety margin. The guard covers waypoint movement and attack pursuit; learning modes and normal TLM tasks retain their existing movement behavior.
 - Minecraft entity and world access stays on the logical server thread.
 - Combat-event and survival rewards are accumulated only inside an active sequence reward window. Policy sequences and bootstrap demonstrations use generation-tagged windows so a demonstration cannot drain or consume a newer policy sequence's rewards. Demonstrations open a reward window only when no policy sequence is active; optional demonstrations overlapping policy execution retain their action labels with zero demonstration reward.
 - Python inference, dataset conversion, and training run outside the server thread.

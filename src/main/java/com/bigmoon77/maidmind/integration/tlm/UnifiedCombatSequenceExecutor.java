@@ -21,8 +21,9 @@ import net.minecraftforge.items.ItemStackHandler;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.List;
@@ -47,6 +48,10 @@ public final class UnifiedCombatSequenceExecutor {
     private static final double ATTACK_RANGE_SQUARED = 6.25;
 
     private static final int MAX_MOVE_TICKS = 200;
+    /** Keeps one complete chunk between policy movement and the active chunk-distance edge. */
+    private static final int OWNER_RANGE_SAFETY_CHUNKS = 1;
+    /** Horizontal width of one Minecraft chunk. */
+    private static final double BLOCKS_PER_CHUNK = 16.0;
 
     private final Map<UUID, Execution> executions = new HashMap<>();
     private final Map<UUID, Integer> rangedCooldowns = new HashMap<>();
@@ -292,8 +297,71 @@ public final class UnifiedCombatSequenceExecutor {
         maid.getNavigation().stop();
         maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        setMovementTarget(
+                maid,
+                targetX,
+                targetY,
+                targetZ,
+                MAX_MOVEMENT_SPEED_MODIFIER
+        );
+    }
+
+    /**
+     * Applies the inference-only owner chunk-range boundary to NN movement.
+     *
+     * The boundary uses the smaller of the server view and simulation distances,
+     * leaving one chunk of margin so an actively controlled maid remains inside
+     * the owner's loaded and entity-ticking area.
+     */
+    private void setMovementTarget(
+            EntityMaid maid,
+            double targetX,
+            double targetY,
+            double targetZ,
+            double speedModifier
+    ) {
+        Vec3 requestedTarget = new Vec3(targetX, targetY, targetZ);
+        Vec3 constrainedTarget = constrainMovementTarget(maid, requestedTarget);
         maid.getMoveControl().setWantedPosition(
-                targetX, targetY, targetZ, MAX_MOVEMENT_SPEED_MODIFIER
+                constrainedTarget.x,
+                constrainedTarget.y,
+                constrainedTarget.z,
+                speedModifier
+        );
+    }
+
+    private Vec3 constrainMovementTarget(EntityMaid maid, Vec3 requestedTarget) {
+        if (LearningModeController.getMode() != LearningMode.INFERENCE_ONLY
+                || !(maid.level() instanceof ServerLevel serverLevel)) {
+            return requestedTarget;
+        }
+
+        LivingEntity owner = maid.getOwner();
+        if (owner == null || owner.level() != maid.level() || !owner.isAlive()) {
+            return requestedTarget;
+        }
+
+        int viewDistance = serverLevel.getServer().getPlayerList().getViewDistance();
+        int simulationDistance = serverLevel.getServer().getPlayerList().getSimulationDistance();
+        int effectiveChunkDistance = Math.min(viewDistance, simulationDistance);
+        int safeChunkDistance = Math.max(
+                1,
+                effectiveChunkDistance - OWNER_RANGE_SAFETY_CHUNKS
+        );
+        double maximumDistance = safeChunkDistance * BLOCKS_PER_CHUNK;
+
+        double offsetX = requestedTarget.x - owner.getX();
+        double offsetZ = requestedTarget.z - owner.getZ();
+        double targetDistance = Math.hypot(offsetX, offsetZ);
+        if (targetDistance <= maximumDistance || targetDistance <= 1.0e-6) {
+            return requestedTarget;
+        }
+
+        double scale = maximumDistance / targetDistance;
+        return new Vec3(
+                owner.getX() + offsetX * scale,
+                requestedTarget.y,
+                owner.getZ() + offsetZ * scale
         );
     }
 
@@ -353,8 +421,12 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
-        maid.getMoveControl().setWantedPosition(
-                target.getX(), target.getY(), target.getZ(), MAX_MOVEMENT_SPEED_MODIFIER
+        setMovementTarget(
+                maid,
+                target.getX(),
+                target.getY(),
+                target.getZ(),
+                MAX_MOVEMENT_SPEED_MODIFIER
         );
     }
 
