@@ -506,7 +506,7 @@ For a development checkout, point `unified_policy_worker_script` at the absolute
 
 ## Live inference performance instrumentation
 
-The unified-policy runtime reports interval averages in `[UnifiedPolicy][Performance]` and emits a per-request `[UnifiedPolicy][InferenceBreakdown]` DEBUG record. Timings are intentionally split across execution boundaries:
+The unified-policy runtime reports interval averages and wall-clock `observedHz` in `[UnifiedPolicy][Performance]` and emits a per-request `[UnifiedPolicy][InferenceBreakdown]` DEBUG record. The reporting window closes every 100 server ticks, while its elapsed duration is measured with a monotonic clock so server lag does not masquerade as low worker throughput. Timings are intentionally split across execution boundaries:
 
 - Minecraft server thread: observation capture, feature encoding, server-thread dispatch delay, and sequence activation.
 - Java-to-worker transport: request serialization, worker queue wait, process input write/flush, response wait, and response JSON parsing.
