@@ -4,6 +4,7 @@
 - This repository contains the MaidMind Forge 1.20.1 mod and its Python training/inference tools.
 - Preserve the single unified combat policy: one model generates ordered movement and attack sequences.
 - NN-controlled movement must cap its TLM speed modifier at 1.0; retain Touhou Little Maid's native 3x swimming behavior through `MaidMoveControl`.
+- In inference_only mode, clamp unified-policy movement destinations to a horizontal radius around the maid's live owner derived from the smaller server view/simulation distance, with a one-chunk safety margin. Apply the same guard to waypoint movement and attack pursuit; leave continuous/batch learning behavior and non-NN maid tasks unchanged.
 - Reward explicit `MOVE_TO_CELL` actions for insufficient horizontal progress toward their waypoint, sampled once per second; a timed-out waypoint is skipped so the failed attempt remains in the completed sequence experience.
 - Keep Minecraft world/entity access on the logical server thread. Run dataset conversion, model training, and Python inference in background processes.
 - Keep inference performance instrumentation split by stage: observation capture, encoding, request serialization, worker queue wait, process write, worker JSON parsing, input/tensor preparation, episodic-memory retrieval, policy generation, response wait/parsing, server-thread dispatch, and sequence application. Report interval averages and per-request DEBUG breakdowns without changing policy behavior; do not conflate worker compute time with Minecraft server-thread delay.
