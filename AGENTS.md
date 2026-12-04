@@ -3,6 +3,7 @@
 ## Project scope
 - This repository contains the MaidMind Forge 1.20.1 mod and its Python training/inference tools.
 - Preserve the single unified combat policy: one model generates ordered movement and attack sequences.
+- Short-sequence experiment (branch `experiment/short-sequence-2`): sequences are capped at 2 non-END actions plus END_SEQUENCE (3 tokens total); 32-token datasets and checkpoints are incompatible.
 - NN-controlled movement must cap its TLM speed modifier at 1.0; retain Touhou Little Maid's native 3x swimming behavior through `MaidMoveControl`.
 - In inference_only mode, clamp unified-policy movement destinations to a horizontal radius around the maid's live owner derived from the smaller server view/simulation distance, with a one-chunk safety margin. Apply the same guard to waypoint movement and attack pursuit; leave continuous/batch learning behavior and non-NN maid tasks unchanged.
 - Reward explicit `MOVE_TO_CELL` actions for insufficient horizontal progress toward their waypoint, sampled once per second; a timed-out waypoint is skipped so the failed attempt remains in the completed sequence experience.

@@ -1,5 +1,10 @@
 # MaidMind Design
 
+## Short-sequence experiment (branch `experiment/short-sequence-2`)
+
+- Sequences are capped at 2 non-END actions plus the final END_SEQUENCE token (3 tokens total), so the maid replans from a fresh observation every few ticks. Inference runs every 5 ticks, only when no sequence is executing.
+- Existing 32-token datasets and checkpoints are incompatible with this branch and must be re-collected / re-converted. The 32-token limit is restored by reverting `MAX_STEPS` to 32 in Java and Python.
+
 ## Runtime architecture
 - Minecraft 1.20.1 / Forge / Java 17.
 - The unified combat policy is a single neural policy that observes the maid and environment and generates complete movement-and-attack action sequences.

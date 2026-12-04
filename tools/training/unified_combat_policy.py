@@ -29,7 +29,11 @@ ACTION_TYPE_COUNT = 6
 BEGIN_SEQUENCE = ACTION_TYPE_COUNT
 SHIELD_HOLDING_FEATURE_INDEX = 13
 SHIELD_RAISED_FEATURE_INDEX = 14
-MAX_STEPS = 32
+# Experiment (branch experiment/short-sequence-2): MAX_STEPS counts every
+# token including the final END_SEQUENCE, so at most 2 non-END actions.
+# Short sequences force frequent replanning from fresh observations.
+# 32-token datasets and checkpoints are incompatible with this branch.
+MAX_STEPS = 3
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32

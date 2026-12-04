@@ -10,7 +10,12 @@ import java.util.Objects;
  * ordered token stream and are never delegated to separate policies.
  */
 public record CombatActionSequence(List<ActionStep> steps) {
-    public static final int MAX_STEPS = 32;
+    // Experiment (branch experiment/short-sequence-2): at most 2 non-END
+    // actions plus the final END_SEQUENCE token, i.e. 3 tokens total.
+    // Short sequences force frequent replanning from fresh observations
+    // (inference runs every 5 ticks, only when no sequence is executing).
+    // 32-token datasets and checkpoints are incompatible with this branch.
+    public static final int MAX_STEPS = 3;
     public static final int GRID_RADIUS = 8;
     public static final int GRID_WIDTH = GRID_RADIUS * 2 + 1;
     public static final int MAX_ENTITY_TARGETS = 32;

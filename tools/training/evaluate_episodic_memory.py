@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from episodic_memory import (
+    MAX_STEPS,
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
     denormalize_descriptors,
@@ -118,7 +119,7 @@ def compute_reconstruction_metrics(descriptors: np.ndarray, reconstruction: np.n
     """Report reconstruction error for each semantic section of an episode descriptor."""
     target = np.asarray(descriptors, dtype=np.float32)
     predicted = np.asarray(reconstruction, dtype=np.float32)
-    action_end = 2 * observation_size + 32 * 9
+    action_end = 2 * observation_size + MAX_STEPS * 9
     if target.ndim != 2 or target.shape != predicted.shape or observation_size <= 0 or action_end + 2 != target.shape[1]:
         raise ValueError("descriptor shapes do not match the expected episode layout")
     sections = {
@@ -296,7 +297,7 @@ def main() -> int:
     global_positive_rate = float(np.mean(dataset_rewards > 0.0))
     latent_statistics = compute_latent_statistics(vectors)
     reconstruction_metrics = compute_reconstruction_metrics(
-        descriptors, reconstructions, observation_size=(descriptors.shape[1] - 290) // 2
+        descriptors, reconstructions, observation_size=(descriptors.shape[1] - (MAX_STEPS * 9 + 2)) // 2
     )
     random_baseline = compute_random_neighbor_baseline(dataset_rewards, action_histograms, args.top_k)
     print(

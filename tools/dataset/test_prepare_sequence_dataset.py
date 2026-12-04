@@ -37,6 +37,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         }
 
     def make_record(self, terminal=False):
+        # Short-sequence experiment: at most 2 non-END actions + END_SEQUENCE.
         return {
             "schemaVersion": 1,
             "experience": {
@@ -45,7 +46,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 "actions": [
                     {"actionType": "MOVE_TO_CELL", "gridX": 1, "gridZ": -1, "targetIndex": -1, "durationTicks": 0},
                     {"actionType": "ATTACK_TARGET", "gridX": 0, "gridZ": 0, "targetIndex": 0, "durationTicks": 0},
-                    {"actionType": "WAIT", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 10},
                     {"actionType": "END_SEQUENCE", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
                 ],
                 "reward": 1.25,
@@ -57,10 +57,9 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
     def test_ordered_movement_and_attack_sequence_is_parsed(self):
         parsed = parse_record(self.make_record(), self.schema)
-        self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 2, 3])
+        self.assertEqual([action[0] for action in parsed["actions"]], [0, 1, 3])
         self.assertEqual(parsed["actions"][0][1:3], (1, -1))
         self.assertEqual(parsed["actions"][1][3], 0)
-        self.assertEqual(parsed["actions"][2][4], 10)
         self.assertEqual(parsed["state"]["inventory"][0], (0, "minecraft:iron_sword", 1))
 
     def test_shield_actions_are_parsed_as_distinct_tokens(self):
@@ -98,7 +97,10 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
     def test_wait_duration_is_bounded(self):
         record = self.make_record()
-        record["experience"]["actions"][2]["durationTicks"] = 201
+        record["experience"]["actions"] = [
+            {"actionType": "WAIT", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 201},
+            {"actionType": "END_SEQUENCE", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+        ]
         with self.assertRaisesRegex(ValueError, "invalid WAIT"):
             parse_record(record, self.schema)
 
@@ -173,7 +175,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             summary = convert_dataset(input_path, schema_path, output_path, strict=True)
 
             self.assertEqual(summary["counts"]["accepted"], 1)
-            self.assertEqual(summary["total_action_tokens"], 4)
+            self.assertEqual(summary["total_action_tokens"], 3)
             self.assertEqual(
                 {
                     name: item["count"]
@@ -182,7 +184,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 {
                     "MOVE_TO_CELL": 1,
                     "ATTACK_TARGET": 1,
-                    "WAIT": 1,
+                    "WAIT": 0,
                     "END_SEQUENCE": 1,
                     "RAISE_SHIELD": 0,
                     "LOWER_SHIELD": 0,
@@ -194,11 +196,11 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             )
             with np.load(output_path, allow_pickle=False) as dataset:
                 self.assertEqual(dataset["states"].shape, (1, 2))
-                self.assertEqual(dataset["action_types"].shape, (1, 32))
+                self.assertEqual(dataset["action_types"].shape, (1, 3))
                 self.assertEqual(dataset["terrain_block_indices"].shape, (1, 289, 3))
                 self.assertEqual(dataset["next_terrain_block_indices"].shape, (1, 289, 3))
                 self.assertEqual(int(dataset["categorical_schema_version"]), 2)
-                self.assertEqual(dataset["action_types"][0, :4].tolist(), [0, 1, 2, 3])
+                self.assertEqual(dataset["action_types"][0, :3].tolist(), [0, 1, 3])
 
     def test_conversion_builds_strictly_prior_per_maid_history(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -224,7 +226,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 earlier_row = int(np.flatnonzero(dataset["game_times"] == 100)[0])
                 later_row = int(np.flatnonzero(dataset["game_times"] == 120)[0])
                 self.assertTrue(np.all(history[earlier_row] == 0.0))
-                self.assertAlmostEqual(float(history[later_row, -1, 8]), 4.0 / 32.0)
+                self.assertAlmostEqual(float(history[later_row, -1, 8]), 3.0 / 3.0)
                 self.assertAlmostEqual(float(history[later_row, -1, 6]), np.tanh(1.25 / 5.0))
 
     def test_end_token_must_be_last(self):

@@ -221,7 +221,7 @@ The required policy output is a complete ordered sequence, not a single high-lev
 
 ### Output contract
 
-CombatActionSequence is the shared output contract. It contains 1–32 ordered steps:
+CombatActionSequence is the shared output contract. It contains 1–3 ordered steps:
 
 | Token | ID | Arguments | Meaning |
 |---|---:|---|---|
@@ -233,8 +233,10 @@ CombatActionSequence is the shared output contract. It contains 1–32 ordered s
 - Movement coordinates are relative to the observation center and bounded to the 17×17 grid.
 - Attack targets are indices 0–31 into the same nearest-first entity list.
 - WAIT durations are bounded to 1–200 ticks.
-- END_SEQUENCE is an explicit learned stop token. The 32-token limit includes this token, leaving up to 31 movement/attack/wait tokens. The sequence is the indivisible supervised label and reward unit.
+- END_SEQUENCE is an explicit learned stop token. The 3-token limit includes this token, leaving up to 2 movement/attack/wait tokens. The sequence is the indivisible supervised label and reward unit.
 - The model may generate movement, attack, and wait tokens in any valid order, including moving between attacks.
+
+> **Short-sequence experiment (branch `experiment/short-sequence-2`):** this branch caps sequences at 2 actions plus END_SEQUENCE (3 tokens total) so the maid replans from a fresh observation every few ticks — inference runs every 5 ticks, only when no sequence is executing. Existing 32-token datasets and checkpoints are incompatible and must be re-collected / re-converted; the 32-token limit is restored by reverting `MAX_STEPS` to 32 in Java and Python.
 
 ### Runtime boundary
 

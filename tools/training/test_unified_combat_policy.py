@@ -74,7 +74,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         )
 
         self.assertGreaterEqual(len(actions), 1)
-        self.assertLessEqual(len(actions), 32)
+        self.assertLessEqual(len(actions), 3)
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
     def test_invisible_entities_remain_in_attention_memory(self):
@@ -287,7 +287,8 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
 
     def test_shared_decoder_predicts_all_sequence_token_types(self):
         batch_size = 2
-        sequence_length = 4
+        # Short-sequence experiment: at most 2 non-END actions + END_SEQUENCE.
+        sequence_length = 3
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
@@ -308,13 +309,13 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         equipment_items = torch.zeros(batch_size, 4, dtype=torch.long)
         equipment_counts = torch.zeros(batch_size, 4)
         action_types = torch.tensor([
-            [MOVE_TO_CELL, ATTACK_TARGET, WAIT, END_SEQUENCE],
-            [ATTACK_TARGET, MOVE_TO_CELL, WAIT, END_SEQUENCE],
+            [MOVE_TO_CELL, ATTACK_TARGET, END_SEQUENCE],
+            [ATTACK_TARGET, WAIT, END_SEQUENCE],
         ])
-        move_x = torch.tensor([[1, 0, 0, 0], [0, -1, 0, 0]])
-        move_z = torch.tensor([[0, 0, 0, 0], [0, 1, 0, 0]])
-        targets = torch.tensor([[-1, 0, -1, -1], [1, -1, -1, -1]])
-        waits = torch.tensor([[0, 0, 5, 0], [0, 0, 8, 0]])
+        move_x = torch.tensor([[1, 0, 0], [0, 0, 0]])
+        move_z = torch.tensor([[0, 0, 0], [0, 0, 0]])
+        targets = torch.tensor([[-1, 0, -1], [1, -1, -1]])
+        waits = torch.tensor([[0, 0, 0], [0, 8, 0]])
         mask = torch.ones(batch_size, sequence_length, dtype=torch.bool)
 
         outputs = model(

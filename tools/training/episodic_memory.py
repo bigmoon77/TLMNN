@@ -14,7 +14,10 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-MAX_STEPS = 32
+# Experiment (branch experiment/short-sequence-2): MAX_STEPS counts every
+# token including the final END_SEQUENCE, so at most 2 non-END actions.
+# Descriptor width follows MAX_STEPS; 32-token datasets are incompatible.
+MAX_STEPS = 3
 ACTION_TYPE_COUNT = 6
 ACTION_FEATURES = 11
 

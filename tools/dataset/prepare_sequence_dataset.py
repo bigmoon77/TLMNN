@@ -14,7 +14,10 @@ from typing import Any
 
 SUPPORTED_RECORD_VERSIONS = {1, 2}
 ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3, "RAISE_SHIELD": 4, "LOWER_SHIELD": 5}
-MAX_STEPS = 32
+# Experiment (branch experiment/short-sequence-2): MAX_STEPS counts every
+# token including the final END_SEQUENCE, so at most 2 non-END actions.
+# 32-token datasets are incompatible with this branch and must be re-converted.
+MAX_STEPS = 3
 GRID_RADIUS = 8
 MAX_ENTITY_TARGETS = 32
 TERRAIN_CELL_COUNT = 17 * 17

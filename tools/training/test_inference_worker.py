@@ -102,7 +102,7 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
             response["preparationTimeMs"],
         )
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
-        self.assertLessEqual(len(response["actions"]), 32)
+        self.assertLessEqual(len(response["actions"]), 3)
 
     def test_predict_accepts_recent_sequence_history(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9

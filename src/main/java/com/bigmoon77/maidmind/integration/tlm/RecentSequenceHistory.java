@@ -46,7 +46,7 @@ public final class RecentSequenceHistory {
         }
         summary[6] = Math.tanh(experience.reward() / 5.0);
         summary[7] = experience.terminal() ? 1.0 : 0.0;
-        summary[8] = experience.actions().size() / 32.0;
+        summary[8] = experience.actions().size() / (double) CombatActionSequence.MAX_STEPS;
 
         double[] values = observation.values();
         for (int index = 0; index < 7 && index < values.length; index++) {

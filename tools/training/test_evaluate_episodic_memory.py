@@ -34,7 +34,7 @@ class EpisodicMemoryEvaluationTests(unittest.TestCase):
         self.assertTrue(np.isfinite(metrics["random_pair_cosine_mean"]))
 
     def test_reconstruction_metrics_split_descriptor_sections(self):
-        descriptor = np.zeros((2, 2 * 5 + 32 * 9 + 2), dtype=np.float32)
+        descriptor = np.zeros((2, 2 * 5 + 3 * 9 + 2), dtype=np.float32)
         reconstruction = descriptor.copy()
         reconstruction[:, :5] = 1.0
         metrics = compute_reconstruction_metrics(descriptor, reconstruction, observation_size=5)

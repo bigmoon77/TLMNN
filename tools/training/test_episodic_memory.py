@@ -25,12 +25,12 @@ class EpisodicMemoryTests(unittest.TestCase):
         return {
             "states": np.zeros((count, input_size), dtype=np.float32),
             "next_states": np.ones((count, input_size), dtype=np.float32),
-            "action_types": np.zeros((count, 32), dtype=np.int64),
-            "move_grid_x": np.zeros((count, 32), dtype=np.int8),
-            "move_grid_z": np.zeros((count, 32), dtype=np.int8),
-            "target_indices": np.full((count, 32), -1, dtype=np.int16),
-            "wait_ticks": np.zeros((count, 32), dtype=np.int16),
-            "action_mask": np.zeros((count, 32), dtype=np.bool_),
+            "action_types": np.zeros((count, 3), dtype=np.int64),
+            "move_grid_x": np.zeros((count, 3), dtype=np.int8),
+            "move_grid_z": np.zeros((count, 3), dtype=np.int8),
+            "target_indices": np.full((count, 3), -1, dtype=np.int16),
+            "wait_ticks": np.zeros((count, 3), dtype=np.int16),
+            "action_mask": np.zeros((count, 3), dtype=np.bool_),
             "rewards": np.asarray([0.0, 1.0, -1.0][:count], dtype=np.float32),
             "terminals": np.zeros(count, dtype=np.bool_),
         }
@@ -39,7 +39,7 @@ class EpisodicMemoryTests(unittest.TestCase):
         dataset = self.make_dataset()
         dataset["action_mask"][0, 0] = True
         descriptors = build_episode_descriptors(dataset)
-        self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 11 + 2))
+        self.assertEqual(descriptors.shape, (3, 2 * 5 + 3 * 11 + 2))
         self.assertTrue(np.isfinite(descriptors).all())
 
     def test_descriptor_normalization_round_trip(self):
