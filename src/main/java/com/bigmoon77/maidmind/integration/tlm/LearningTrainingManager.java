@@ -528,9 +528,6 @@ public final class LearningTrainingManager {
             }
         } finally {
             try {
-                if (trainingSnapshotPath != null) {
-                    Files.deleteIfExists(trainingSnapshotPath);
-                }
                 if (trainingSucceeded && datasetPath != null) {
                     Files.deleteIfExists(datasetPath);
                 }
