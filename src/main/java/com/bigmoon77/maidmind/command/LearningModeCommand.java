@@ -24,7 +24,9 @@ public final class LearningModeCommand {
                                 .then(Commands.literal("status")
                                         .executes(context -> showStatus(context.getSource())))
                                 .then(Commands.literal("train")
-                                        .executes(context -> startBatchTraining(context.getSource())))
+                                        .executes(context -> startBatchTraining(context.getSource(), false))
+                                        .then(Commands.literal("episodic")
+                                                .executes(context -> startBatchTraining(context.getSource(), true))))
                                 .then(Commands.literal("mode")
                                         .then(Commands.argument("mode", StringArgumentType.word())
                                                 .suggests((context, builder) ->
@@ -55,21 +57,26 @@ public final class LearningModeCommand {
         return 1;
     }
 
-    private static int startBatchTraining(CommandSourceStack source) {
+    private static int startBatchTraining(CommandSourceStack source, boolean forceEpisodic) {
         if (LearningModeController.getMode() != LearningMode.BATCH) {
             source.sendFailure(Component.literal(
                     "先に /maidmind learning mode batch を実行してください。"
             ));
             return 0;
         }
-        if (!LearningTrainingManager.INSTANCE.requestBatchTraining()) {
+        boolean started = forceEpisodic
+                ? LearningTrainingManager.INSTANCE.requestBatchTrainingWithEpisodic()
+                : LearningTrainingManager.INSTANCE.requestBatchTraining();
+        if (!started) {
             source.sendFailure(Component.literal(
                     "バッチ学習を開始できません。経験データが2件未満、学習中、または設定パスに問題があります。"
             ));
             return 0;
         }
         source.sendSuccess(
-                () -> Component.literal("バッチ強化学習をバックグラウンドで開始しました。"),
+                () -> Component.literal(forceEpisodic
+                        ? "バッチ強化学習とEpisodic学習・評価を一回限りで開始しました。"
+                        : "バッチ強化学習をバックグラウンドで開始しました。"),
                 true
         );
         return 1;
