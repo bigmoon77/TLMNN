@@ -33,7 +33,7 @@ MAX_STEPS = 32
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32
-RECENT_SEQUENCE_HISTORY_SIZE = 10
+RECENT_SEQUENCE_HISTORY_SIZE = 30
 RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
 
 
@@ -563,7 +563,7 @@ class UnifiedCombatPolicy(nn.Module):
         terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
-        max_steps: int = MAX_STEPS - 1,
+        max_steps: int = 2,
         stochastic: bool = False,
         episodic_memory: Tensor | None = None,
         noise_scale: float = 0.0,
