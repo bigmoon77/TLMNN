@@ -284,6 +284,21 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("learning_episodic_memory_epochs", 40, 1, 100);
 
+    public static final ForgeConfigSpec.BooleanValue LEARNING_EPISODIC_BACKGROUND_ENABLED =
+            BUILDER.comment(
+                            "Enables automatic episodic-memory background training and evaluation after policy dataset conversion.",
+                            "Configured memory-conditioned inference/training remains active when this is disabled.",
+                            "Explicit /maidmind learning train episodic requests can run this stage once regardless of this setting."
+                    )
+                    .define("learning_episodic_background_enabled", false);
+
+    public static final ForgeConfigSpec.IntValue LEARNING_EPISODIC_BACKGROUND_INTERVAL_SAMPLES =
+            BUILDER.comment(
+                            "Minimum newly recorded sequences between automatic episodic background attempts.",
+                            "The last attempt sample count is persisted per world; failures also start the interval."
+                    )
+                    .defineInRange("learning_episodic_background_interval_samples", 4096, 1, 1000000);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {
