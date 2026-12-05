@@ -61,6 +61,35 @@ def _remap_vocabulary_indices(
     return remap[indices]
 
 
+def _filter_hostile_noop_samples(
+    arrays: dict[str, np.ndarray],
+    model_config: dict[str, Any],
+) -> tuple[dict[str, np.ndarray], int]:
+    """Drop legacy immediate-END samples when the observation contains attack targets."""
+    maid_feature_count = int(model_config["maid_feature_count"])
+    entity_feature_count = int(model_config.get("entity_feature_count", 16))
+    entity_start = maid_feature_count
+    entity_end = entity_start + 32 * entity_feature_count
+    entity_features = arrays["states"][:, entity_start:entity_end].reshape(
+        -1, 32, entity_feature_count
+    )
+    valid_attack_targets = (
+        (entity_features[:, :, 0] > 0.0)
+        & (entity_features[:, :, 7] > 0.0)
+        & (entity_features[:, :, 9] < 0.5)
+    ).any(axis=1)
+    immediate_end = (
+        arrays["action_mask"][:, 0]
+        & (arrays["action_types"][:, 0] == END_SEQUENCE)
+        & valid_attack_targets
+    )
+    filtered_count = int(immediate_end.sum())
+    if filtered_count:
+        keep = ~immediate_end
+        arrays = {key: value[keep] for key, value in arrays.items()}
+    return arrays, filtered_count
+
+
 def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
     with np.load(path, allow_pickle=False) as data:
         schema_version = int(data["schema_version"])
@@ -121,31 +150,10 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
     if not arrays["action_mask"].any(axis=1).all():
         raise ValueError("dataset contains an empty action sequence")
 
-    model_config = checkpoint["model_config"]
-    maid_feature_count = int(model_config["maid_feature_count"])
-    entity_feature_count = int(model_config.get("entity_feature_count", 16))
-    entity_start = maid_feature_count
-    entity_end = entity_start + 32 * entity_feature_count
-    entity_features = arrays["states"][:, entity_start:entity_end].reshape(
-        -1, 32, entity_feature_count
+    arrays, filtered_count = _filter_hostile_noop_samples(
+        arrays, checkpoint["model_config"]
     )
-    valid_attack_targets = (
-        (entity_features[:, :, 0] > 0.0)
-        & (entity_features[:, :, 7] > 0.0)
-        & (entity_features[:, :, 9] < 0.5)
-    ).any(axis=1)
-    immediate_end = (
-        arrays["action_mask"][:, 0]
-        & (arrays["action_types"][:, 0] == END_SEQUENCE)
-        & valid_attack_targets
-    )
-    filtered_count = int(immediate_end.sum())
     if filtered_count:
-        keep = ~immediate_end
-        arrays = {
-            key: value[keep]
-            for key, value in arrays.items()
-        }
         print(
             f"reinforce_filtered_hostile_noop_sequences={filtered_count} "
             f"remaining_samples={arrays['states'].shape[0]}",
