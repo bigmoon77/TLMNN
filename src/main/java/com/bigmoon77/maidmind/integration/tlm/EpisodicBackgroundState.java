@@ -11,9 +11,9 @@ import java.util.Properties;
 /** Small world-local checkpoint for episodic background scheduling. */
 final class EpisodicBackgroundState {
     private final Path statePath;
-    private long lastAttemptSampleCount = -1L;
-    private long lastSuccessSampleCount = -1L;
-    private String lastStatus = "未実行";
+    private volatile long lastAttemptSampleCount = -1L;
+    private volatile long lastSuccessSampleCount = -1L;
+    private volatile String lastStatus = "未実行";
 
     EpisodicBackgroundState(Path statePath) {
         this.statePath = statePath;
