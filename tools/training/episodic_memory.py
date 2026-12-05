@@ -48,7 +48,7 @@ def build_episode_descriptors(
         "target_indices", "wait_ticks", "action_mask",
     )
     for name in sequence_names:
-        if dataset[name].shape != expected_sequence_shape:
+        if source[name].shape != expected_sequence_shape:
             raise ValueError(f"{name} must have shape {expected_sequence_shape}")
     if source["rewards"].shape[0] != sample_count or source["terminals"].shape[0] != sample_count:
         raise ValueError("reward and terminal arrays must match the sample count")
