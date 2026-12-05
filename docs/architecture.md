@@ -26,6 +26,12 @@ The noisy_reinforcement_combat TLM task shares the unified inference worker, che
 
 The `randomized_reinforcement_combat` TLM task is intended for broad early action exploration. It uses the same unified policy checkpoint, observation encoder, sequence executor, reward tracker, and world-scoped experience dataset as the standard and noisy combat tasks. It samples action types and their arguments autoregressively from the policy's masked categorical distributions, while continuous or batch learning is selected. This retains an on-policy sampling distribution for the existing sequence-level REINFORCE trainer. The policy's validity masks are applied before sampling, and the Java executor revalidates targets and movement waypoints against the live world. Shield actions remain available only when a shield is held or raised; attacks require a valid observed target. Sampling explores the current policy distribution over many sequences but does not guarantee every action type in each individual sequence.
 
+## Reward-driven training safeguards
+
+- REINFORCE normalizes completed-sequence rewards into advantages. When every reward in a training snapshot is equal (standard deviation below `1e-6`), the snapshot cannot rank actions and must not produce a policy gradient update.
+- In that case, the trainer writes the already validated input checkpoint unchanged as a no-op candidate and exits successfully. This keeps the asynchronous candidate-validation pipeline intact while preserving the active policy; it must not apply entropy-only updates or fail the entire training cycle.
+- The skip reason, sample count, mean reward, and reward standard deviation are logged. Once varied rewards are collected, normal REINFORCE updates resume.
+
 ## Runtime boundaries
 
 - Minecraft world/entity access is performed on the logical server thread.
