@@ -156,6 +156,45 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward adjustment applied once per second when MOVE_TO_CELL makes insufficient progress.")
                     .defineInRange("reward_move_no_progress_penalty_per_second", -0.05, -1000.0, 0.0);
 
+    public static final ForgeConfigSpec.IntValue COMBAT_COVER_MAX_HOSTILES =
+            BUILDER.comment(
+                            "Maximum number of nearest hostile entities sampled for per-cell block line-of-sight exposure.",
+                            "Each selected hostile is within combat_cover_hostile_radius blocks."
+                    )
+                    .defineInRange("combat_cover_max_hostiles", 4, 1, 8);
+
+    public static final ForgeConfigSpec.DoubleValue COMBAT_COVER_HOSTILE_RADIUS =
+            BUILDER.comment("Maximum distance in blocks for hostile line-of-sight cover sampling.")
+                    .defineInRange("combat_cover_hostile_radius", 32.0, 8.0, 64.0);
+
+    public static final ForgeConfigSpec.BooleanValue REWARD_BREAK_CONTACT_ENABLED =
+            BUILDER.comment("Enables conditional sequence-level reward for reducing hostile exposure and disengaging at low health.")
+                    .define("reward_break_contact_enabled", true);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_LOW_HEALTH_RATIO =
+            BUILDER.comment("Break-contact trigger when maid health ratio is at or below this value.")
+                    .defineInRange("reward_break_contact_low_health_ratio", 0.35, 0.01, 1.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_DAMAGE_THRESHOLD =
+            BUILDER.comment("Break-contact trigger when damage received during the active sequence reaches this amount.")
+                    .defineInRange("reward_break_contact_damage_threshold", 2.0, 0.0, 1000.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_DISTANCE =
+            BUILDER.comment("Maximum hostile separation distance credited by the break-contact potential, in blocks.")
+                    .defineInRange("reward_break_contact_distance", 8.0, 1.0, 32.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_EXPOSURE_WEIGHT =
+            BUILDER.comment("Reward weight for reducing the fraction of sampled hostiles with block line of sight.")
+                    .defineInRange("reward_break_contact_exposure_weight", 0.25, -10.0, 10.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_DISTANCE_WEIGHT =
+            BUILDER.comment("Reward weight for increasing distance from the nearest hostile, normalized by the disengagement distance.")
+                    .defineInRange("reward_break_contact_distance_weight", 0.25, -10.0, 10.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_BREAK_CONTACT_MAX_ABS =
+            BUILDER.comment("Maximum absolute break-contact reward added to one completed sequence.")
+                    .defineInRange("reward_break_contact_max_abs", 0.5, 0.0, 10.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_FORMATION_OWNER_TARGET_DISTANCE =
             BUILDER.comment("Owner distance in blocks at which the owner-follow formation reward stops increasing.")
                     .defineInRange("reward_formation_owner_target_distance", 6.0, 0.0, 64.0);
