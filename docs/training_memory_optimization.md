@@ -1,113 +1,83 @@
-# Training Memory Optimization and Native Boundary
+# Training Memory and Storage Policy
 
 ## Goal
 
-Reduce the host RAM and accelerator memory required by training as experience data grows. Keep the unified movement/combat policy and its checkpoint format compatible. Move data-heavy preprocessing into a native component only after profiling identifies the remaining dominant allocations.
+Keep training-time working data in RAM and avoid using the SSD as an extension of memory. SSD activity is reserved for durable experience data, model checkpoints, and explicitly requested result artifacts.
 
-## Findings from the current implementation
+Do not introduce temporary memory-mapped arrays, swap-like staging files, per-batch disk reads/writes, or intermediate files whose purpose is to reduce RAM usage. If the available RAM is insufficient, reduce the in-memory working set or batch size and report the requirement; do not silently spill training buffers to disk.
 
-The following are code-level findings, not measured runtime allocation figures.
+## Storage policy
 
-### Episodic-memory training
+### Allowed persistent I/O
 
-`tools/training/train_episodic_memory.py` previously held several large representations at once:
+- Append newly collected experience records to the durable JSONL experience log.
+- Read the source experience log for conversion/training.
+- Write a completed dataset archive when the pipeline requires a reusable dataset artifact.
+- Save model checkpoints, episodic-memory banks, metrics, and explicitly requested CSV results.
+- Read existing legacy NPZ or NPY-directory datasets. Legacy NPY directories are loaded into RAM eagerly.
 
-1. Full descriptor matrix returned by `build_episode_descriptors`.
-2. A copied training subset created by NumPy advanced indexing.
-3. A second full training matrix created by descriptor normalization.
-4. A Torch tensor wrapping that normalized matrix.
-5. A list of float32 latent batches followed by a concatenated float32 matrix and a final float16 matrix during export.
+### Disallowed memory-staging I/O
 
-The training subset is now normalized in place after the full descriptor matrix is released. Latent export now writes each encoded batch directly into a preallocated float16 array. This avoids the additional full-size normalized copy and the float32 list-plus-concatenate export peak.
+- Temporary `.npy` memmaps for sequence conversion.
+- Temporary descriptor memmaps for episodic-memory training.
+- Copy-on-write or read-only mapped replay arrays used as RAM substitutes.
+- Repeated per-minibatch reads from mapped dataset files.
+- Temporary dataset copies or snapshots made solely to give training a stable copy of the experience log, unless a concurrency-safe alternative has been ruled out and the user explicitly approves the extra I/O.
 
-The NPZ source and descriptor construction still require substantial host memory. The current implementation also still materializes the complete descriptor matrix before selecting the training split. That is the next host-RAM bottleneck to address.
+Every new training feature must document its expected persistent reads/writes. Disk traffic and bytes written are part of performance review, alongside RSS, peak RSS, GPU VRAM, and elapsed time.
 
-### REINFORCE training
-
-`tools/training/reinforcement_trainer.py` loaded the dataset into CPU tensors and then copied every tensor to the selected device before slicing minibatches. It now keeps the dataset and advantages on the CPU, creates the epoch permutation on the CPU, and transfers only the current minibatch to the device.
-
-This bounds accelerator memory by minibatch size. It does not yet reduce the full dataset's host-RAM footprint; the complete arrays remain resident for the duration of the run.
-
-### Episodic-memory runtime
-
-`tools/training/memory_conditioning.py` expands the saved latent bank to float32 and creates another array during normalization. Query-time retrieval also creates a full similarity vector per query. These are secondary targets after training input allocations are measured.
-
-## Telemetry
-
-Training logs now include best-effort process RSS and virtual-memory values when `psutil` is installed. If it is unavailable, the host-memory fields report `-1`. CUDA allocator and device metrics remain separate so host RAM, allocated VRAM, and reserved VRAM are not conflated.
-
-## Native implementation boundary
-
-Do not port the neural network training loop first. PyTorch already performs tensor operations and automatic differentiation in native code; replacing Python syntax around those operations would not automatically reduce tensor storage.
-
-The proposed boundary is:
-
-- **Native data layer (Rust candidate):** stream JSONL records, validate schema/version, decode numeric observations, construct compact fixed-width records, build sequence indexes, and provide bounded batch reads. Prefer contiguous typed buffers and memory-mapped or chunked binary storage over per-record object graphs.
-- **Python/PyTorch training layer:** retain model definitions, losses, optimizers, CUDA execution, checkpoint loading/saving, and training orchestration.
-- **Interop:** begin with a Rust library exposed through a narrow Python extension or C ABI. Keep the interface batch-oriented and typed; do not transfer one Python object per sample. C++/LibTorch remains an option only if later profiling demonstrates that model execution or tensor ownership is the bottleneck.
-
-The native data layer must preserve sample ordering, schema fingerprints, vocabulary mappings, terminal flags, rewards, and recent-history features. Existing JSONL and NPZ data remain readable during migration. No destructive conversion or dataset deletion is part of this work.
-
-## Next phases
-
-1. **Measure:** collect process RSS, peak RSS where available, dataset row counts, array byte sizes, and CUDA allocated/reserved peaks for the same representative training run.
-2. **Bound Python allocations:** stream descriptor construction and episodic-memory feature generation in chunks; avoid full-dataset intermediate arrays.
-3. **Prototype native ingestion:** implement a Rust batch reader and compare decoded values byte-for-byte or numerically against the Python reference implementation.
-4. **Integrate and validate:** run the same train/validation split, sample order, and model settings through both readers. Compare losses, rewards, action distributions, and checkpoint compatibility.
-5. **Expand only with evidence:** consider moving feature encoding or search indexing into native code if profiling still identifies them as dominant.
-
-## Safety and compatibility
-
-- Keep the unified movement-and-combat policy as one model.
-- Preserve the current checkpoint and feature-schema compatibility rules.
-- Keep original JSONL experience data intact.
-- Require equivalence tests before replacing the Python reference path.
-- Do not change live Minecraft world data or restart a running game as part of offline training-memory optimization.
-
+## Current in-memory data path
 
 ### Sequence dataset conversion
 
-`tools/dataset/prepare_sequence_dataset.py` previously retained every parsed JSONL record, including decoded observation vectors, categorical terrain/entity identifiers, inventory tuples, and action lists. It then allocated the final dense NumPy arrays while the full parsed record graph was still resident.
+`tools/dataset/prepare_sequence_dataset.py` performs two passes over the source JSONL:
 
-The converter now uses two input passes:
+1. Validate records and collect compact categorical vocabularies.
+2. Parse one record at a time and populate fixed-width NumPy arrays allocated in resident RAM.
 
-1. Validate each record and collect only categorical vocabularies, counts, and the maximum inventory slot.
-2. Reparse one record at a time and write it directly into the final typed arrays.
+Recent-history semantics remain per-maid chronological, with records sharing a game time excluded from each other's history. Compact history summaries are retained in RAM.
 
-Recent-history features retain the existing per-maid chronological ordering and same-game-time grouping semantics. Only compact 16-value summaries are retained for this history pass, rather than full parsed observations and actions. The converter detects if the input file changes between passes.
+The converter writes the completed arrays to the final compressed NPZ artifact once. It does not create a temporary staging directory or temporary NPY files. The optional memory-mappable NPY export was removed from the active converter.
 
-This reduces the Python object-graph peak substantially for large JSONL inputs. Large fixed-width output arrays are now staged in temporary memory-mapped files, then compressed into the final NPZ. The converter still retains compact per-record history summaries and maid identifiers in host memory; these remain candidates for a later bounded-memory pass.
+### REINFORCE replay
 
+`tools/training/reinforcement_trainer.py` keeps replay arrays and CPU tensors resident in RAM. Vocabulary remapping and dtype conversion happen for selected minibatches. Only the current minibatch is transferred to the accelerator.
 
-### Memory-mapped sequence dataset staging
+`tools/training/sequence_dataset_io.py` continues to read old NPY-directory datasets for compatibility, but eagerly loads each array into RAM. It does not use `mmap_mode`.
 
-The sequence converter now creates its large fixed-width output arrays as temporary NumPy memory-mapped files in the output directory. Records are written directly into mapped pages, then the arrays are streamed into the compressed NPZ output. Mappings are flushed and closed before the temporary staging directory is removed. This reduces pressure on the Python heap and allows the operating system to page dataset buffers; it does not reduce the final NPZ size or eliminate disk I/O. The temporary staging directory requires free disk space approximately equal to the uncompressed arrays, in addition to space for the final NPZ while export is in progress.
+### Episodic-memory descriptors
 
+`tools/training/episodic_memory.py` builds descriptors in bounded CPU batches into one resident RAM array. It does not write a temporary descriptor file.
 
-### Chunked episodic descriptor construction
+The trainer calculates normalization statistics in bounded batches over training indices, normalizes the descriptor matrix in place, and uses a dataset subset to select training rows. This avoids both a temporary descriptor file and a second full-size training-subset copy.
 
-Episodic descriptor generation now constructs action one-hot features and concatenated descriptors in bounded batches (defaulting to the training batch size) and writes the resulting matrix to a temporary NumPy memory-mapped file. The training split is copied into its existing contiguous training matrix, after which the temporary descriptor mapping is closed and removed. This avoids keeping the full descriptor matrix plus full-size action one-hot and concatenation intermediates resident at the same time. The compressed NPZ source members are still decompressed into host arrays once by NumPy; fully streaming compressed NPZ members would require a different dataset container format and is not claimed by this change.
+## Memory behavior
 
+RAM is the working set, not a disk cache. Reduce peak RAM by:
 
-### Memory-mappable sequence dataset format
+- Keeping categorical/action arrays in compact integer dtypes until a minibatch is selected.
+- Building feature concatenations and one-hot arrays only for the current CPU batch.
+- Avoiding full-dataset advanced-indexing copies.
+- Reusing arrays and normalizing in place where semantics permit.
+- Keeping Python object graphs short-lived; parse JSONL records one at a time.
+- Transferring only selected minibatches to GPU VRAM.
+- Releasing references to obsolete arrays as soon as their last consumer finishes.
 
-The sequence converter now supports an optional directory format:
+If a complete in-memory working set does not fit, fail clearly before beginning an expensive training pass. Do not fall back to temporary files or memory mapping.
 
-```powershell
-py tools/dataset/prepare_sequence_dataset.py --input combat_action_sequences.jsonl --output-format npy-dir
-```
+## Native implementation boundary
 
-The output is a directory containing one standalone `.npy` file per array. This format is intentionally uncompressed so NumPy can open large arrays with `mmap_mode="r"`; training code can read only the pages needed for each batch. The existing compressed `.npz` output remains the default and retains its existing paths and compatibility.
+Do not port PyTorch model training merely to reduce Python overhead. PyTorch already executes tensor kernels and automatic differentiation in native code.
 
-`tools/training/sequence_dataset_io.py` provides one reader for both formats. The episodic-memory trainer now accepts either an NPZ file or an NPY dataset directory. Directory mappings are closed when the dataset context exits. Small metadata arrays are copied as needed by the current chronological split; large state/action arrays remain mapped while descriptors are built in chunks.
+After profiling, Rust or C++ may be considered for CPU-bound JSONL parsing, schema validation, compact feature encoding, and typed batch construction. The native layer must return batches in RAM through a bounded in-process interface. It must not reintroduce disk-backed staging as a memory optimization.
 
-This change does not yet migrate the REINFORCE replay loader. Its current NPZ loading and dtype conversion path remains a separate host-memory target. The NPY directory format also trades compression for lower peak RAM and faster random access, so it requires additional disk space. Existing NPZ datasets are not rewritten or deleted.
+Keep Python/PyTorch responsible for model definitions, losses, optimizers, CUDA execution, checkpoint loading/saving, and orchestration unless measurements show a different bottleneck.
 
+## Compatibility and safety
 
-### Memory-mapped REINFORCE replay loading
-
-The REINFORCE trainer now opens either legacy NPZ files or the standalone NPY directory format through the shared dataset reader. For NPY directories, arrays remain copy-on-write memory maps for the full training run. CPU tensors reference those mapped arrays; the loader no longer converts every categorical/action array into a full-dataset int64 copy.
-
-Vocabulary remapping is retained as small lookup tables and applied to each selected minibatch. Integer tensors are converted to the policy's required long dtype per batch, and equipment counts are converted to float32 per batch. Only the filtered reward vector and sample-index vector are materialized. Hostile no-op filtering now records the retained row indices instead of copying every dataset array.
-
-The NPY directory format is therefore the recommended input for large REINFORCE runs. Legacy NPZ remains supported, but NumPy must still decompress each accessed member into host memory. Episodic-memory conditioning may materialize selected state rows while building its memory features; that conditional path remains a separate optimization target.
+- Keep the unified movement-and-combat policy as one model.
+- Preserve schema fingerprints, vocabulary mappings, rewards, terminal flags, action ordering, and recent-history semantics.
+- Continue reading existing NPZ datasets and legacy NPY directories.
+- Do not rewrite or delete existing experience logs or model checkpoints as part of this change.
+- Do not modify live Minecraft world data or restart a running game during offline memory optimization.
+- Test the in-memory implementation against existing fixtures and expected dataset values before applying it.
