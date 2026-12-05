@@ -101,6 +101,8 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 
 ## Movement efficiency reward
 - Completed unified-policy sequences receive a configurable small cost for each explicit `MOVE_TO_CELL` token (`reward_move_action_penalty`, default `-0.005`).
+- When a valid non-allied living target is present, the first generated action token cannot be `END_SEQUENCE`; the policy must produce a real action before ending the sequence.
+- A completed sequence that observed a hostile but selected no `ATTACK_TARGET` receives `reward_no_attack_with_hostile_penalty` (default `-0.25`). Legacy immediate-END replay samples from hostile contexts are filtered before REINFORCE so they cannot train the policy to prefer empty sequences.
 - The cost is applied at sequence completion alongside event and formation rewards. It encourages the policy to avoid unnecessary waypoint actions while keeping the penalty small relative to combat outcomes.
 - Movement performed internally by `ATTACK_TARGET` to approach a valid enemy is excluded. Necessary pursuit must remain possible even when the explicit waypoint cost is negative.
 - This changes reward values for newly recorded experiences only. Existing JSONL experience and checkpoints are preserved; the observation/action schema does not change.
