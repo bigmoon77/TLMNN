@@ -121,6 +121,7 @@ public record CombatObservation(
             List<EntityMaid> nearbyMaids
     ) {
         boolean alliedMaid = target instanceof EntityMaid;
+        boolean allied = owner || alliedMaid || maid.isAlliedTo(target);
         double allyProximity = 0.0;
         double totalAllyDistance = 0.0;
         int nearbyAllyCount = 0;
@@ -151,13 +152,12 @@ public record CombatObservation(
                 target.getHealth(),
                 target.getMaxHealth(),
                 maid.distanceToSqr(target),
-                owner || alliedMaid || maid.isAlliedTo(target),
+                allied,
                 target.onGround(),
                 owner ? null : LineOfSightObservation.capture(maid, target),
                 owner,
                 alliedMaid,
-                !owner && !alliedMaid
-                        && target instanceof net.minecraft.world.entity.monster.Enemy,
+                !allied && target instanceof Enemy,
                 allyProximity,
                 nearbyAllyCount,
                 meanAllyDistance,
