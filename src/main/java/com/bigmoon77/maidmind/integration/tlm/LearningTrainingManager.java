@@ -57,7 +57,7 @@ public final class LearningTrainingManager {
     private Path policyTrainerScript;
     private Path episodicMemoryTrainerScript;
     private Path episodicMemoryEvaluatorScript;
-       private Path episodicBackgroundStatePath;
+    private Path episodicBackgroundStatePath;
     private Path episodicCandidateDirectory;
     private EpisodicBackgroundState episodicBackgroundState;
     private Path workerScriptPath;
@@ -221,7 +221,7 @@ public final class LearningTrainingManager {
         policyTrainerScript = trainingDirectory.resolve("unified_combat_policy.py");
         episodicMemoryTrainerScript = trainingDirectory.resolve("train_observation_query_encoder.py");
         episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
-           episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
+        episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
         episodicCandidateDirectory = experiencePath.resolveSibling("episodic_memory_candidates");
         episodicBackgroundState = new EpisodicBackgroundState(episodicBackgroundStatePath);
         try {
