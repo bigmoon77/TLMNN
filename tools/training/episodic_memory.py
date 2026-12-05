@@ -19,62 +19,91 @@ ACTION_TYPE_COUNT = 6
 ACTION_FEATURES = 11
 
 
-def build_episode_descriptors(dataset: Any) -> np.ndarray:
-    """Build one fixed-width descriptor from each complete combat sequence."""
-    states = np.asarray(dataset["states"], dtype=np.float32)
-    next_states = np.asarray(dataset["next_states"], dtype=np.float32)
-    action_types = np.asarray(dataset["action_types"], dtype=np.int64)
-    move_x = np.asarray(dataset["move_grid_x"], dtype=np.float32)
-    move_z = np.asarray(dataset["move_grid_z"], dtype=np.float32)
-    targets = np.asarray(dataset["target_indices"], dtype=np.float32)
-    waits = np.asarray(dataset["wait_ticks"], dtype=np.float32)
-    action_mask = np.asarray(dataset["action_mask"], dtype=np.float32)
-    rewards = np.asarray(dataset["rewards"], dtype=np.float32).reshape(-1, 1)
-    terminals = np.asarray(dataset["terminals"], dtype=np.float32).reshape(-1, 1)
-
+def build_episode_descriptors(
+    dataset: Any,
+    batch_size: int = 256,
+    output_path: str | None = None,
+) -> np.ndarray:
+    """Build episode descriptors in bounded chunks, optionally into a .npy memmap."""
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    # NpzFile decompresses a member on every __getitem__ call. Retain one
+    # array reference per source member, then slice those arrays per chunk.
+    source = {
+        name: dataset[name]
+        for name in (
+            "states", "next_states", "action_types", "move_grid_x",
+            "move_grid_z", "target_indices", "wait_ticks", "action_mask",
+            "rewards", "terminals",
+        )
+    }
+    states = source["states"]
+    next_states = source["next_states"]
     sample_count = states.shape[0]
     if states.ndim != 2 or next_states.shape != states.shape:
         raise ValueError("states and next_states must be matching [N, input_size] arrays")
     expected_sequence_shape = (sample_count, MAX_STEPS)
-    for name, values in (
-        ("action_types", action_types),
-        ("move_grid_x", move_x),
-        ("move_grid_z", move_z),
-        ("target_indices", targets),
-        ("wait_ticks", waits),
-        ("action_mask", action_mask),
-    ):
-        if values.shape != expected_sequence_shape:
+    sequence_names = (
+        "action_types", "move_grid_x", "move_grid_z",
+        "target_indices", "wait_ticks", "action_mask",
+    )
+    for name in sequence_names:
+        if source[name].shape != expected_sequence_shape:
             raise ValueError(f"{name} must have shape {expected_sequence_shape}")
-    if rewards.shape[0] != sample_count or terminals.shape[0] != sample_count:
+    if source["rewards"].shape[0] != sample_count or source["terminals"].shape[0] != sample_count:
         raise ValueError("reward and terminal arrays must match the sample count")
-    if not np.isfinite(states).all() or not np.isfinite(next_states).all():
-        raise ValueError("observations contain non-finite values")
-    if not np.isfinite(rewards).all():
-        raise ValueError("rewards contain non-finite values")
-    if np.any(action_types < 0) or np.any(action_types >= ACTION_TYPE_COUNT):
-        raise ValueError("action_types contains an unknown token")
 
-    action_one_hot = np.eye(ACTION_TYPE_COUNT, dtype=np.float32)[action_types]
-    action_features = np.concatenate(
-        (
-            action_one_hot,
-            (move_x / 8.0)[..., None],
-            (move_z / 8.0)[..., None],
-            (np.maximum(targets, 0.0) / 31.0)[..., None],
-            (waits / 200.0)[..., None],
-            action_mask[..., None],
-        ),
-        axis=-1,
-    ).reshape(sample_count, MAX_STEPS * ACTION_FEATURES)
-    descriptors = np.concatenate(
-        (states, next_states, action_features, np.tanh(rewards), terminals),
-        axis=1,
-    ).astype(np.float32, copy=False)
+    descriptor_size = states.shape[1] * 2 + MAX_STEPS * ACTION_FEATURES + 2
+    if output_path is None:
+        descriptors = np.empty((sample_count, descriptor_size), dtype=np.float32)
+    else:
+        descriptors = np.lib.format.open_memmap(
+            output_path, mode="w+", dtype=np.float32,
+            shape=(sample_count, descriptor_size),
+        )
+
+    for start in range(0, sample_count, batch_size):
+        end = min(sample_count, start + batch_size)
+        state_batch = np.asarray(states[start:end], dtype=np.float32)
+        next_state_batch = np.asarray(next_states[start:end], dtype=np.float32)
+        action_types = np.asarray(source["action_types"][start:end], dtype=np.int64)
+        move_x = np.asarray(source["move_grid_x"][start:end], dtype=np.float32)
+        move_z = np.asarray(source["move_grid_z"][start:end], dtype=np.float32)
+        targets = np.asarray(source["target_indices"][start:end], dtype=np.float32)
+        waits = np.asarray(source["wait_ticks"][start:end], dtype=np.float32)
+        action_mask = np.asarray(source["action_mask"][start:end], dtype=np.float32)
+        rewards = np.asarray(source["rewards"][start:end], dtype=np.float32).reshape(-1, 1)
+        terminals = np.asarray(source["terminals"][start:end], dtype=np.float32).reshape(-1, 1)
+
+        if not np.isfinite(state_batch).all() or not np.isfinite(next_state_batch).all():
+            raise ValueError("observations contain non-finite values")
+        if not np.isfinite(rewards).all():
+            raise ValueError("rewards contain non-finite values")
+        if np.any(action_types < 0) or np.any(action_types >= ACTION_TYPE_COUNT):
+            raise ValueError("action_types contains an unknown token")
+
+        action_one_hot = np.eye(ACTION_TYPE_COUNT, dtype=np.float32)[action_types]
+        action_features = np.concatenate(
+            (
+                action_one_hot,
+                (move_x / 8.0)[..., None],
+                (move_z / 8.0)[..., None],
+                (np.maximum(targets, 0.0) / 31.0)[..., None],
+                (waits / 200.0)[..., None],
+                action_mask[..., None],
+            ),
+            axis=-1,
+        ).reshape(end - start, MAX_STEPS * ACTION_FEATURES)
+        descriptors[start:end] = np.concatenate(
+            (state_batch, next_state_batch, action_features, np.tanh(rewards), terminals),
+            axis=1,
+        )
+
     if not np.isfinite(descriptors).all():
         raise ValueError("episode descriptors contain non-finite values")
+    if isinstance(descriptors, np.memmap):
+        descriptors.flush()
     return descriptors
-
 
 def fit_descriptor_normalizer(descriptors: np.ndarray, minimum_std: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
     """Fit per-feature standardization while bounding amplification of rare features."""

@@ -1,5 +1,7 @@
 """Tests for the small trainable episodic memory prototype."""
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -31,7 +33,7 @@ class EpisodicMemoryTests(unittest.TestCase):
             "target_indices": np.full((count, 32), -1, dtype=np.int16),
             "wait_ticks": np.zeros((count, 32), dtype=np.int16),
             "action_mask": np.zeros((count, 32), dtype=np.bool_),
-            "rewards": np.asarray([0.0, 1.0, -1.0][:count], dtype=np.float32),
+            "rewards": np.linspace(-1.0, 1.0, count, dtype=np.float32),
             "terminals": np.zeros(count, dtype=np.bool_),
         }
 
@@ -41,6 +43,26 @@ class EpisodicMemoryTests(unittest.TestCase):
         descriptors = build_episode_descriptors(dataset)
         self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 11 + 2))
         self.assertTrue(np.isfinite(descriptors).all())
+
+    def test_chunked_descriptor_build_matches_in_memory_and_memmap(self):
+        dataset = self.make_dataset(count=5, input_size=7)
+        dataset["action_types"][1, 3] = 2
+        dataset["move_grid_x"][1, 3] = 4
+        dataset["action_mask"][1, 3] = True
+        expected = build_episode_descriptors(dataset, batch_size=5)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "descriptors.npy"
+            actual = build_episode_descriptors(
+                dataset, batch_size=2, output_path=str(output)
+            )
+            np.testing.assert_allclose(actual, expected, rtol=0.0, atol=0.0)
+            self.assertTrue(output.exists())
+            self.assertEqual(actual.shape, expected.shape)
+            actual._mmap.close()
+
+    def test_descriptor_builder_rejects_non_positive_batch_size(self):
+        with self.assertRaises(ValueError):
+            build_episode_descriptors(self.make_dataset(), batch_size=0)
 
     def test_descriptor_normalization_round_trip(self):
         descriptors = np.asarray(

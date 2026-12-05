@@ -82,3 +82,8 @@ This reduces the Python object-graph peak substantially for large JSONL inputs. 
 ### Memory-mapped sequence dataset staging
 
 The sequence converter now creates its large fixed-width output arrays as temporary NumPy memory-mapped files in the output directory. Records are written directly into mapped pages, then the arrays are streamed into the compressed NPZ output. Mappings are flushed and closed before the temporary staging directory is removed. This reduces pressure on the Python heap and allows the operating system to page dataset buffers; it does not reduce the final NPZ size or eliminate disk I/O. The temporary staging directory requires free disk space approximately equal to the uncompressed arrays, in addition to space for the final NPZ while export is in progress.
+
+
+### Chunked episodic descriptor construction
+
+Episodic descriptor generation now constructs action one-hot features and concatenated descriptors in bounded batches (defaulting to the training batch size) and writes the resulting matrix to a temporary NumPy memory-mapped file. The training split is copied into its existing contiguous training matrix, after which the temporary descriptor mapping is closed and removed. This avoids keeping the full descriptor matrix plus full-size action one-hot and concatenation intermediates resident at the same time. The compressed NPZ source members are still decompressed into host arrays once by NumPy; fully streaming compressed NPZ members would require a different dataset container format and is not claimed by this change.
