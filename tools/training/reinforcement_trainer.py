@@ -65,7 +65,7 @@ def _filter_hostile_noop_samples(
     arrays: dict[str, np.ndarray],
     model_config: dict[str, Any],
 ) -> tuple[dict[str, np.ndarray], int]:
-    """Drop legacy immediate-END samples when the observation contains attack targets."""
+    """Drop hostile-context samples whose first action is WAIT or END_SEQUENCE."""
     maid_feature_count = int(model_config["maid_feature_count"])
     entity_feature_count = int(model_config.get("entity_feature_count", 16))
     entity_start = maid_feature_count
@@ -78,14 +78,14 @@ def _filter_hostile_noop_samples(
         & (entity_features[:, :, 7] > 0.0)
         & (entity_features[:, :, 9] < 0.5)
     ).any(axis=1)
-    immediate_end = (
+    hostile_noop = (
         arrays["action_mask"][:, 0]
-        & (arrays["action_types"][:, 0] == END_SEQUENCE)
+        & np.isin(arrays["action_types"][:, 0], (END_SEQUENCE, WAIT))
         & valid_attack_targets
     )
-    filtered_count = int(immediate_end.sum())
+    filtered_count = int(hostile_noop.sum())
     if filtered_count:
-        keep = ~immediate_end
+        keep = ~hostile_noop
         arrays = {key: value[keep] for key, value in arrays.items()}
     return arrays, filtered_count
 
@@ -236,6 +236,7 @@ def _sequence_log_probability(
         & (model_entity_features[:, :, 9] < 0.5)
     ).any(dim=1)
     policy_logits[has_valid_attack_target, 0, END_SEQUENCE] = -torch.inf
+    policy_logits[has_valid_attack_target, 0, WAIT] = -torch.inf
     action_log_probs = F.log_softmax(policy_logits, dim=-1)
     token_log_probs = action_log_probs.gather(
         -1, action_types.unsqueeze(-1)
