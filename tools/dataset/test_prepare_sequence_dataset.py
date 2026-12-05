@@ -267,7 +267,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             later["experience"]["gameTime"] = 120
             schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
             input_path.write_text(
-                "\\n".join(json.dumps(item) for item in (first, second, later)) + "\\n",
+                "\n".join(json.dumps(item) for item in (first, second, later)) + "\n",
                 encoding="utf-8",
             )
 
