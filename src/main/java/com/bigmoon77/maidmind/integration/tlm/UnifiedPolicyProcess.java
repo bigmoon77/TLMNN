@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -30,6 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class UnifiedPolicyProcess implements AutoCloseable {
     private static final Gson GSON = new Gson();
+    private static final int MAX_INFERENCE_BATCH_SIZE = 8;
+    private static final long BATCH_COLLECTION_WAIT_NANOS = 3_000_000L;
     private static final Request STOP_REQUEST = new Request(null, 0, null, null, 0L, 0.0);
 
     private final String pythonExecutable;
@@ -199,14 +202,44 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                 ));
 
                 while (!closed.get()) {
-                    Request request = requests.take();
-                    if (request == STOP_REQUEST) {
+                    Request first = requests.take();
+                    if (first == STOP_REQUEST) {
                         break;
                     }
-                    pending.add(request);
+                    List<Request> batch = new ArrayList<>(MAX_INFERENCE_BATCH_SIZE);
+                    batch.add(first);
+                    pending.add(first);
+                    long batchCollectionStartedNanos = System.nanoTime();
+                    long batchDeadlineNanos = batchCollectionStartedNanos + BATCH_COLLECTION_WAIT_NANOS;
+                    while (batch.size() < MAX_INFERENCE_BATCH_SIZE) {
+                        long remainingNanos = batchDeadlineNanos - System.nanoTime();
+                        if (remainingNanos <= 0L) {
+                            break;
+                        }
+                        Request next = requests.poll(remainingNanos, TimeUnit.NANOSECONDS);
+                        if (next == null) {
+                            break;
+                        }
+                        if (next == STOP_REQUEST) {
+                            requests.offer(STOP_REQUEST);
+                            break;
+                        }
+                        batch.add(next);
+                        pending.add(next);
+                    }
+
                     long dequeuedNanos = System.nanoTime();
+                    MaidMind.LOGGER.debug(
+                            "[UnifiedPolicy] Inference batch dispatched: size={} collectionWaitMs={}",
+                            batch.size(),
+                            nanosToMillis(dequeuedNanos - batchCollectionStartedNanos)
+                    );
+                    JsonArray batchRequest = new JsonArray();
+                    for (Request request : batch) {
+                        batchRequest.add(JsonParser.parseString(request.json()));
+                    }
                     long writeStartedNanos = System.nanoTime();
-                    writer.write(request.json());
+                    writer.write(GSON.toJson(batchRequest));
                     writer.newLine();
                     writer.flush();
                     double writeMillis = nanosToMillis(System.nanoTime() - writeStartedNanos);
@@ -217,30 +250,46 @@ public final class UnifiedPolicyProcess implements AutoCloseable {
                             System.nanoTime() - responseStartedNanos
                     );
                     if (responseLine == null) {
-                        throw new IOException("Inference worker exited while processing a request");
+                        throw new IOException("Inference worker exited while processing a batch");
                     }
                     try {
-                        long parseStartedNanos = System.nanoTime();
-                        InferenceResult parsedResult = parseSequence(
-                                responseLine,
-                                request.schemaVersion(),
-                                request.schemaFingerprint()
-                        );
-                        double responseParseMillis = nanosToMillis(
-                                System.nanoTime() - parseStartedNanos
-                        );
-                        InferenceResult inferenceResult = parsedResult.withTransportTimings(
-                                request.requestSerializationMillis(),
-                                nanosToMillis(dequeuedNanos - request.enqueuedNanos()),
-                                writeMillis,
-                                responseWaitMillis,
-                                responseParseMillis
-                        );
-                        request.result().complete(inferenceResult);
+                        JsonElement responseElement = JsonParser.parseString(responseLine);
+                        if (!responseElement.isJsonArray()
+                                || responseElement.getAsJsonArray().size() != batch.size()) {
+                            throw new IOException("Inference worker returned a batch response with an invalid size");
+                        }
+                        JsonArray responses = responseElement.getAsJsonArray();
+                        for (int index = 0; index < batch.size(); index++) {
+                            Request request = batch.get(index);
+                            try {
+                                long parseStartedNanos = System.nanoTime();
+                                InferenceResult parsedResult = parseSequence(
+                                        responses.get(index).toString(),
+                                        request.schemaVersion(),
+                                        request.schemaFingerprint()
+                                );
+                                double responseParseMillis = nanosToMillis(
+                                        System.nanoTime() - parseStartedNanos
+                                );
+                                InferenceResult inferenceResult = parsedResult.withTransportTimings(
+                                        request.requestSerializationMillis(),
+                                        nanosToMillis(dequeuedNanos - request.enqueuedNanos()),
+                                        writeMillis,
+                                        responseWaitMillis,
+                                        responseParseMillis
+                                );
+                                request.result().complete(inferenceResult);
+                            } catch (Exception exception) {
+                                request.result().completeExceptionally(exception);
+                            }
+                            pending.remove(request);
+                        }
                     } catch (Exception exception) {
-                        request.result().completeExceptionally(exception);
+                        for (Request request : batch) {
+                            request.result().completeExceptionally(exception);
+                            pending.remove(request);
+                        }
                     }
-                    pending.remove(request);
                 }
             }
         } catch (InterruptedException exception) {

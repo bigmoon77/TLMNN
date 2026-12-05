@@ -44,8 +44,12 @@ class SequenceDataset(Dataset):
             self.states = data["states"].astype(np.float32)
             self.entity_type_indices = data["entity_type_indices"].astype(np.int64)
             self.terrain_block_indices = data["terrain_block_indices"].astype(np.int64)
-            self.terrain_block_vocabulary = data["terrain_block_vocabulary"].astype(str).tolist()
-            self.equipment_item_indices = data["equipment_item_indices"].astype(np.int64)
+            self.terrain_block_vocabulary = (
+                data["terrain_block_vocabulary"].astype(str).tolist()
+            )
+            self.equipment_item_indices = data["equipment_item_indices"].astype(
+                np.int64
+            )
             self.equipment_counts = data["equipment_counts"].astype(np.float32)
             self.action_types = data["action_types"].astype(np.int64)
             self.move_grid_x = data["move_grid_x"].astype(np.int64)
@@ -72,7 +76,7 @@ class SequenceDataset(Dataset):
                         ),
                         dtype=np.float32,
                     )
-                    self.recent_history[:, -stored_history.shape[1]:] = stored_history
+                    self.recent_history[:, -stored_history.shape[1] :] = stored_history
                 else:
                     self.recent_history = stored_history
             else:
@@ -84,8 +88,12 @@ class SequenceDataset(Dataset):
                     ),
                     dtype=np.float32,
                 )
-            self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
-            self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
+            self.entity_type_vocabulary = (
+                data["entity_type_vocabulary"].astype(str).tolist()
+            )
+            self.equipment_vocabulary = (
+                data["equipment_vocabulary"].astype(str).tolist()
+            )
             self.schema_version = int(data["schema_version"])
             self.categorical_schema_version = int(data["categorical_schema_version"])
             self.schema_fingerprint = str(data["schema_fingerprint"])
@@ -110,14 +118,23 @@ class SequenceDataset(Dataset):
             "rewards": (sample_count,),
             "terminals": (sample_count,),
             "game_times": (sample_count,),
-            "recent_history": (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
+            "recent_history": (
+                sample_count,
+                RECENT_SEQUENCE_HISTORY_SIZE,
+                RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+            ),
         }
         for name, expected in expected_shapes.items():
             actual = getattr(self, name).shape
             if actual != expected:
                 raise ValueError(f"{name} has shape {actual}; expected {expected}")
-        if self.equipment_item_indices.ndim != 2 or self.equipment_item_indices.shape[0] != sample_count:
-            raise ValueError("equipment_item_indices must have shape [N, inventory_slots]")
+        if (
+            self.equipment_item_indices.ndim != 2
+            or self.equipment_item_indices.shape[0] != sample_count
+        ):
+            raise ValueError(
+                "equipment_item_indices must have shape [N, inventory_slots]"
+            )
         if self.equipment_counts.shape != self.equipment_item_indices.shape:
             raise ValueError("equipment_counts must match equipment_item_indices shape")
         if np.any(self.entity_type_indices < 0) or np.any(
@@ -148,7 +165,9 @@ class SequenceDataset(Dataset):
             if valid.size == 0 or valid[-1] != END_SEQUENCE:
                 raise ValueError(f"sample {row} does not end with END_SEQUENCE")
             if np.any(mask[1:] & ~mask[:-1]):
-                raise ValueError(f"sample {row} action mask must be a contiguous prefix")
+                raise ValueError(
+                    f"sample {row} action mask must be a contiguous prefix"
+                )
             if np.any(valid < MOVE_TO_CELL) or np.any(valid > LOWER_SHIELD):
                 raise ValueError(f"sample {row} contains an unknown action token")
             if np.any(valid[:-1] == END_SEQUENCE):
@@ -161,8 +180,12 @@ class SequenceDataset(Dataset):
         return {
             "states": torch.from_numpy(self.states[index]),
             "entity_type_indices": torch.from_numpy(self.entity_type_indices[index]),
-            "terrain_block_indices": torch.from_numpy(self.terrain_block_indices[index]),
-            "equipment_item_indices": torch.from_numpy(self.equipment_item_indices[index]),
+            "terrain_block_indices": torch.from_numpy(
+                self.terrain_block_indices[index]
+            ),
+            "equipment_item_indices": torch.from_numpy(
+                self.equipment_item_indices[index]
+            ),
             "equipment_counts": torch.from_numpy(self.equipment_counts[index]),
             "action_types": torch.from_numpy(self.action_types[index]),
             "move_grid_x": torch.from_numpy(self.move_grid_x[index]),
@@ -198,11 +221,11 @@ class UnifiedCombatPolicy(nn.Module):
         if memory_size < 0:
             raise ValueError("memory_size must be non-negative")
         if recent_history_feature_size not in (0, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE):
-            raise ValueError("recent_history_feature_size must be zero or the supported 16 features")
+            raise ValueError(
+                "recent_history_feature_size must be zero or the supported 16 features"
+            )
         expected_input_size = (
-            maid_feature_count
-            + MAX_ENTITY_TARGETS * 12
-            + GRID_WIDTH * GRID_WIDTH * 9
+            maid_feature_count + MAX_ENTITY_TARGETS * 12 + GRID_WIDTH * GRID_WIDTH * 9
         )
         if input_size != expected_input_size:
             raise ValueError(
@@ -247,20 +270,22 @@ class UnifiedCombatPolicy(nn.Module):
         )
         self.recent_history_projection = (
             nn.Linear(recent_history_feature_size, model_width)
-            if recent_history_feature_size > 0 else None
+            if recent_history_feature_size > 0
+            else None
         )
         self.recent_history_position_embedding = (
             nn.Embedding(RECENT_SEQUENCE_HISTORY_SIZE, model_width)
-            if recent_history_feature_size > 0 else None
+            if recent_history_feature_size > 0
+            else None
         )
         self.recent_history_attention = (
             nn.MultiheadAttention(model_width, attention_heads, batch_first=True)
-            if recent_history_feature_size > 0 else None
+            if recent_history_feature_size > 0
+            else None
         )
         # A zero gate preserves legacy policy outputs until history is trained.
         self.recent_history_gate = (
-            nn.Parameter(torch.zeros(()))
-            if recent_history_feature_size > 0 else None
+            nn.Parameter(torch.zeros(())) if recent_history_feature_size > 0 else None
         )
 
         encoder_layer = nn.TransformerEncoderLayer(
@@ -280,7 +305,9 @@ class UnifiedCombatPolicy(nn.Module):
         self.move_cell_embedding = nn.Embedding(
             GRID_WIDTH * GRID_WIDTH + 1, model_width, padding_idx=0
         )
-        self.target_embedding = nn.Embedding(MAX_ENTITY_TARGETS + 1, model_width, padding_idx=0)
+        self.target_embedding = nn.Embedding(
+            MAX_ENTITY_TARGETS + 1, model_width, padding_idx=0
+        )
         self.wait_embedding = nn.Embedding(201, model_width, padding_idx=0)
 
         decoder_layer = nn.TransformerDecoderLayer(
@@ -298,9 +325,7 @@ class UnifiedCombatPolicy(nn.Module):
 
         # These heads share the same decoder representation and are not separate policies.
         self.action_type_head = nn.Linear(model_width, ACTION_TYPE_COUNT)
-        self.move_cell_head = nn.Linear(
-            model_width, GRID_WIDTH * GRID_WIDTH
-        )
+        self.move_cell_head = nn.Linear(model_width, GRID_WIDTH * GRID_WIDTH)
         self.target_head = nn.Linear(model_width, MAX_ENTITY_TARGETS)
         self.wait_head = nn.Linear(model_width, 200)
 
@@ -378,16 +403,23 @@ class UnifiedCombatPolicy(nn.Module):
             dim=1,
         )
         if self.memory_size > 0:
-            if episodic_memory is None or episodic_memory.shape != (batch_size, self.memory_size):
+            if episodic_memory is None or episodic_memory.shape != (
+                batch_size,
+                self.memory_size,
+            ):
                 raise ValueError(
                     f"episodic_memory must have shape [{batch_size}, {self.memory_size}]"
                 )
             memory_token = self.episodic_memory_projection(episodic_memory).unsqueeze(1)
             has_memory = torch.linalg.vector_norm(episodic_memory, dim=1) > 1.0e-8
             memory = torch.cat((memory, memory_token), dim=1)
-            memory_padding = torch.cat((memory_padding, ~has_memory.unsqueeze(1)), dim=1)
+            memory_padding = torch.cat(
+                (memory_padding, ~has_memory.unsqueeze(1)), dim=1
+            )
         elif episodic_memory is not None:
-            raise ValueError("episodic_memory was provided to a policy without memory conditioning")
+            raise ValueError(
+                "episodic_memory was provided to a policy without memory conditioning"
+            )
         history_tokens = None
         history_padding = None
         history_available = None
@@ -406,26 +438,37 @@ class UnifiedCombatPolicy(nn.Module):
                 self.recent_history_feature_size,
             )
             if tuple(recent_history.shape) != expected_history_shape:
-                raise ValueError(f"recent_history must have shape {expected_history_shape}")
+                raise ValueError(
+                    f"recent_history must have shape {expected_history_shape}"
+                )
             history_positions = torch.arange(
                 RECENT_SEQUENCE_HISTORY_SIZE, device=states.device
             ).unsqueeze(0)
             history_valid = recent_history[:, :, 8] > 0.0
-            history_tokens = (
-                self.recent_history_projection(recent_history)
-                + self.recent_history_position_embedding(history_positions)
+            history_tokens = self.recent_history_projection(
+                recent_history
+            ) + self.recent_history_position_embedding(history_positions)
+            history_tokens = history_tokens * history_valid.unsqueeze(-1).to(
+                history_tokens.dtype
             )
-            history_tokens = history_tokens * history_valid.unsqueeze(-1).to(history_tokens.dtype)
             history_available = history_valid.any(dim=1)
             history_padding = ~history_valid
             history_padding[:, 0] = history_padding[:, 0] & history_available
         elif recent_history is not None:
-            raise ValueError("recent_history was provided to a policy without recent-history conditioning")
+            raise ValueError(
+                "recent_history was provided to a policy without recent-history conditioning"
+            )
         encoded_memory = self.environment_encoder(
             memory,
             src_key_padding_mask=memory_padding,
         )
-        return encoded_memory, memory_padding, history_tokens, history_padding, history_available
+        return (
+            encoded_memory,
+            memory_padding,
+            history_tokens,
+            history_padding,
+            history_available,
+        )
 
     def _embed_previous_tokens(
         self,
@@ -438,13 +481,10 @@ class UnifiedCombatPolicy(nn.Module):
         action_ids = action_types.clone()
         move_cell_ids = torch.where(
             action_ids == MOVE_TO_CELL,
-            (move_grid_z + GRID_RADIUS) * GRID_WIDTH
-            + (move_grid_x + GRID_RADIUS) + 1,
+            (move_grid_z + GRID_RADIUS) * GRID_WIDTH + (move_grid_x + GRID_RADIUS) + 1,
             0,
         )
-        target_ids = torch.where(
-            action_ids == ATTACK_TARGET, target_indices + 1, 0
-        )
+        target_ids = torch.where(action_ids == ATTACK_TARGET, target_indices + 1, 0)
         wait_ids = torch.where(action_ids == WAIT, wait_ticks, 0)
         return (
             self.action_embedding(action_ids)
@@ -532,7 +572,9 @@ class UnifiedCombatPolicy(nn.Module):
                 key_padding_mask=history_padding,
                 need_weights=False,
             )
-            history_attention_output = history_attention_output * history_available[:, None, None]
+            history_attention_output = (
+                history_attention_output * history_available[:, None, None]
+            )
             decoded = decoded + self.recent_history_gate * history_attention_output
         return {
             "action_types": self.action_type_head(decoded),
@@ -556,9 +598,8 @@ class UnifiedCombatPolicy(nn.Module):
             action_class_weights,
         )
         move_mask = valid & (action_types == MOVE_TO_CELL)
-        move_cell_targets = (
-            (batch["move_grid_z"] + GRID_RADIUS) * GRID_WIDTH
-            + (batch["move_grid_x"] + GRID_RADIUS)
+        move_cell_targets = (batch["move_grid_z"] + GRID_RADIUS) * GRID_WIDTH + (
+            batch["move_grid_x"] + GRID_RADIUS
         )
         move_cell_loss = _masked_cross_entropy(
             outputs["move_cells"],
@@ -588,100 +629,130 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
         max_steps: int = DEFAULT_GENERATED_ACTION_STEPS,
-        stochastic: bool = False,
+        stochastic: bool | Tensor = False,
         episodic_memory: Tensor | None = None,
-        noise_scale: float = 0.0,
+        noise_scale: float | Tensor = 0.0,
         recent_history: Tensor | None = None,
-    ) -> list[dict[str, int | str]]:
+    ) -> list[dict[str, int | str]] | list[list[dict[str, int | str]]]:
+        """Generate one sequence or a batch of sequences using shared decoder passes."""
         self.eval()
-        if states.ndim != 2 or states.shape[0] != 1:
-            raise ValueError("generate expects exactly one observation with shape [1, input_size]")
-        generated: list[dict[str, int | str]] = []
+        if states.ndim != 2 or states.shape[0] < 1:
+            raise ValueError(
+                "generate expects states with shape [batch_size, input_size]"
+            )
+        batch_size = states.shape[0]
         device = states.device
+        stochastic_flags = torch.as_tensor(stochastic, dtype=torch.bool, device=device)
+        if stochastic_flags.ndim == 0:
+            stochastic_flags = stochastic_flags.expand(batch_size)
+        if stochastic_flags.shape != (batch_size,):
+            raise ValueError("stochastic must be a bool or one bool per observation")
+        noise_scales = torch.as_tensor(noise_scale, dtype=states.dtype, device=device)
+        if noise_scales.ndim == 0:
+            noise_scales = noise_scales.expand(batch_size)
+        if (
+            noise_scales.shape != (batch_size,)
+            or not torch.isfinite(noise_scales).all()
+            or torch.any(noise_scales < 0)
+        ):
+            raise ValueError(
+                "noise_scale must contain finite non-negative values per observation"
+            )
+
         entity_start = self.maid_feature_count
         entity_end = entity_start + MAX_ENTITY_TARGETS * 12
         terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
         entity_features = states[:, entity_start:entity_end].reshape(
-            1, MAX_ENTITY_TARGETS, 12
+            batch_size, MAX_ENTITY_TARGETS, 12
         )
         terrain_features = states[:, entity_end:terrain_end].reshape(
-            1, GRID_WIDTH * GRID_WIDTH, 9
+            batch_size, GRID_WIDTH * GRID_WIDTH, 9
         )
         valid_targets = (
             (entity_features[:, :, 0] > 0.0)
             & (entity_features[:, :, 7] > 0.0)
             & (entity_features[:, :, 9] < 0.5)
         )
-        valid_move_cells = (
-            (terrain_features[:, :, 0] > 0.0)
-            & (terrain_features[:, :, 3] > 0.5)
+        valid_move_cells = (terrain_features[:, :, 0] > 0.0) & (
+            terrain_features[:, :, 3] > 0.5
         )
         cell_grid_x = (
-            torch.arange(GRID_WIDTH, device=device).repeat(GRID_WIDTH)
-            - GRID_RADIUS
+            torch.arange(GRID_WIDTH, device=device).repeat(GRID_WIDTH) - GRID_RADIUS
         )
         cell_grid_z = (
-            torch.arange(GRID_WIDTH, device=device)
-            .repeat_interleave(GRID_WIDTH)
+            torch.arange(GRID_WIDTH, device=device).repeat_interleave(GRID_WIDTH)
             - GRID_RADIUS
         )
-        (
-            memory,
-            memory_padding,
-            history_tokens,
-            history_padding,
-            history_available,
-        ) = self.encode_environment(
-            states,
-            entity_type_indices,
-            terrain_block_indices,
-            equipment_item_indices,
-            equipment_counts,
-            episodic_memory,
-            recent_history,
+        memory, memory_padding, history_tokens, history_padding, history_available = (
+            self.encode_environment(
+                states,
+                entity_type_indices,
+                terrain_block_indices,
+                equipment_item_indices,
+                equipment_counts,
+                episodic_memory,
+                recent_history,
+            )
         )
 
-        for _ in range(min(max_steps, MAX_STEPS - 1)):
-            previous_move = next(
-                (
-                    step for step in reversed(generated)
-                    if step["actionType"] == "MOVE_TO_CELL"
-                ),
-                None,
-            )
-            previous_x = 0 if previous_move is None else int(previous_move["gridX"])
-            previous_z = 0 if previous_move is None else int(previous_move["gridZ"])
-            adjacent_cells = (
-                (torch.abs(cell_grid_x - previous_x) <= 1)
-                & (torch.abs(cell_grid_z - previous_z) <= 1)
-                & ((cell_grid_x != previous_x) | (cell_grid_z != previous_z))
-            )
-            allowed_move_cells = valid_move_cells & adjacent_cells.unsqueeze(0)
-            action_prefix = [BEGIN_SEQUENCE] + [
-                _action_name_to_id(step["actionType"]) for step in generated
+        generated: list[list[dict[str, int | str]]] = [[] for _ in range(batch_size)]
+        ended = torch.zeros(batch_size, dtype=torch.bool, device=device)
+        for generation_step in range(min(max_steps, MAX_STEPS - 1)):
+            prefixes = [[BEGIN_SEQUENCE] for _ in range(batch_size)]
+            x_prefixes, z_prefixes = [[0] for _ in range(batch_size)], [
+                [0] for _ in range(batch_size)
             ]
-            x_prefix = [0] + [int(step.get("gridX", 0)) for step in generated]
-            z_prefix = [0] + [int(step.get("gridZ", 0)) for step in generated]
-            target_prefix = [-1] + [int(step.get("targetIndex", -1)) for step in generated]
-            wait_prefix = [0] + [int(step.get("durationTicks", 0)) for step in generated]
-
-            action_tensor = torch.tensor([action_prefix], dtype=torch.long, device=device)
-            x_tensor = torch.tensor([x_prefix], dtype=torch.long, device=device)
-            z_tensor = torch.tensor([z_prefix], dtype=torch.long, device=device)
-            target_tensor = torch.tensor([target_prefix], dtype=torch.long, device=device)
-            wait_tensor = torch.tensor([wait_prefix], dtype=torch.long, device=device)
+            target_prefixes, wait_prefixes = [[-1] for _ in range(batch_size)], [
+                [0] for _ in range(batch_size)
+            ]
+            allowed_move_cells = torch.zeros_like(valid_move_cells)
+            for row in range(batch_size):
+                for step in generated[row]:
+                    prefixes[row].append(_action_name_to_id(step["actionType"]))
+                    x_prefixes[row].append(int(step.get("gridX", 0)))
+                    z_prefixes[row].append(int(step.get("gridZ", 0)))
+                    target_prefixes[row].append(int(step.get("targetIndex", -1)))
+                    wait_prefixes[row].append(int(step.get("durationTicks", 0)))
+                if ended[row]:
+                    prefixes[row].append(END_SEQUENCE)
+                    x_prefixes[row].append(0)
+                    z_prefixes[row].append(0)
+                    target_prefixes[row].append(-1)
+                    wait_prefixes[row].append(0)
+                    while len(prefixes[row]) < generation_step + 1:
+                        prefixes[row].append(END_SEQUENCE)
+                        x_prefixes[row].append(0)
+                        z_prefixes[row].append(0)
+                        target_prefixes[row].append(-1)
+                        wait_prefixes[row].append(0)
+                    continue
+                previous_move = next(
+                    (
+                        step
+                        for step in reversed(generated[row])
+                        if step["actionType"] == "MOVE_TO_CELL"
+                    ),
+                    None,
+                )
+                previous_x = 0 if previous_move is None else int(previous_move["gridX"])
+                previous_z = 0 if previous_move is None else int(previous_move["gridZ"])
+                adjacent = (
+                    (torch.abs(cell_grid_x - previous_x) <= 1)
+                    & (torch.abs(cell_grid_z - previous_z) <= 1)
+                    & ((cell_grid_x != previous_x) | (cell_grid_z != previous_z))
+                )
+                allowed_move_cells[row] = valid_move_cells[row] & adjacent
 
             decoder_inputs = self._embed_previous_tokens(
-                action_tensor,
-                x_tensor,
-                z_tensor,
-                target_tensor,
-                wait_tensor,
+                torch.tensor(prefixes, dtype=torch.long, device=device),
+                torch.tensor(x_prefixes, dtype=torch.long, device=device),
+                torch.tensor(z_prefixes, dtype=torch.long, device=device),
+                torch.tensor(target_prefixes, dtype=torch.long, device=device),
+                torch.tensor(wait_prefixes, dtype=torch.long, device=device),
             )
             length = decoder_inputs.shape[1]
             causal_mask = torch.triu(
-                torch.ones(length, length, dtype=torch.bool, device=device),
-                diagonal=1,
+                torch.ones(length, length, dtype=torch.bool, device=device), diagonal=1
             )
             decoded = self.sequence_decoder(
                 decoder_inputs,
@@ -690,107 +761,172 @@ class UnifiedCombatPolicy(nn.Module):
                 memory_key_padding_mask=memory_padding,
             )
             if history_tokens is not None:
-                history_attention_output, _ = self.recent_history_attention(
+                history_output, _ = self.recent_history_attention(
                     decoded,
                     history_tokens,
                     history_tokens,
                     key_padding_mask=history_padding,
                     need_weights=False,
                 )
-                history_attention_output = history_attention_output * history_available[:, None, None]
-                decoded = decoded + self.recent_history_gate * history_attention_output
+                decoded = decoded + self.recent_history_gate * (
+                    history_output * history_available[:, None, None]
+                )
             last = decoded[:, -1]
             action_logits = self.action_type_head(last)
-            if not torch.any(valid_targets):
-                action_logits[:, ATTACK_TARGET] = -torch.inf
-            if not torch.any(allowed_move_cells):
-                action_logits[:, MOVE_TO_CELL] = -torch.inf
+            action_logits[:, ATTACK_TARGET] = action_logits[
+                :, ATTACK_TARGET
+            ].masked_fill(~valid_targets.any(dim=1), -torch.inf)
+            action_logits[:, MOVE_TO_CELL] = action_logits[:, MOVE_TO_CELL].masked_fill(
+                ~allowed_move_cells.any(dim=1), -torch.inf
+            )
             if self.maid_feature_count > SHIELD_RAISED_FEATURE_INDEX:
-                holding_shield = states[:, SHIELD_HOLDING_FEATURE_INDEX] > 0.5
-                shield_raised = states[:, SHIELD_RAISED_FEATURE_INDEX] > 0.5
-                action_logits[:, RAISE_SHIELD] = action_logits[:, RAISE_SHIELD].masked_fill(
-                    ~holding_shield, -torch.inf
+                action_logits[:, RAISE_SHIELD] = action_logits[
+                    :, RAISE_SHIELD
+                ].masked_fill(
+                    ~(states[:, SHIELD_HOLDING_FEATURE_INDEX] > 0.5), -torch.inf
                 )
-                action_logits[:, LOWER_SHIELD] = action_logits[:, LOWER_SHIELD].masked_fill(
-                    ~shield_raised, -torch.inf
+                action_logits[:, LOWER_SHIELD] = action_logits[
+                    :, LOWER_SHIELD
+                ].masked_fill(
+                    ~(states[:, SHIELD_RAISED_FEATURE_INDEX] > 0.5), -torch.inf
                 )
             else:
                 action_logits[:, RAISE_SHIELD] = -torch.inf
                 action_logits[:, LOWER_SHIELD] = -torch.inf
-            action_id = _select_action_index(action_logits, stochastic, noise_scale)
-            if action_id == END_SEQUENCE:
-                generated.append({
+            action_ids = _select_action_indices(
+                action_logits, stochastic_flags, noise_scales
+            )
+            action_ids = torch.where(
+                ended, torch.full_like(action_ids, END_SEQUENCE), action_ids
+            )
+            active = torch.nonzero(~ended, as_tuple=False).flatten()
+
+            for action_id in (RAISE_SHIELD, LOWER_SHIELD):
+                rows = active[action_ids[active] == action_id]
+                for row in rows.tolist():
+                    generated[row].append(
+                        {
+                            "actionType": (
+                                "RAISE_SHIELD"
+                                if action_id == RAISE_SHIELD
+                                else "LOWER_SHIELD"
+                            ),
+                            "gridX": 0,
+                            "gridZ": 0,
+                            "targetIndex": -1,
+                            "durationTicks": 0,
+                        }
+                    )
+            rows = active[action_ids[active] == MOVE_TO_CELL]
+            if rows.numel():
+                choices = _select_action_indices(
+                    self.move_cell_head(last[rows]).masked_fill(
+                        ~allowed_move_cells[rows], -torch.inf
+                    ),
+                    stochastic_flags[rows],
+                    noise_scales[rows],
+                )
+                for row, cell in zip(rows.tolist(), choices.tolist()):
+                    generated[row].append(
+                        {
+                            "actionType": "MOVE_TO_CELL",
+                            "gridX": cell % GRID_WIDTH - GRID_RADIUS,
+                            "gridZ": cell // GRID_WIDTH - GRID_RADIUS,
+                            "targetIndex": -1,
+                            "durationTicks": 0,
+                        }
+                    )
+            rows = active[action_ids[active] == ATTACK_TARGET]
+            if rows.numel():
+                choices = _select_action_indices(
+                    self.target_head(last[rows]).masked_fill(
+                        ~valid_targets[rows], -torch.inf
+                    ),
+                    stochastic_flags[rows],
+                    noise_scales[rows],
+                )
+                for row, target in zip(rows.tolist(), choices.tolist()):
+                    generated[row].append(
+                        {
+                            "actionType": "ATTACK_TARGET",
+                            "gridX": 0,
+                            "gridZ": 0,
+                            "targetIndex": target,
+                            "durationTicks": 0,
+                        }
+                    )
+            rows = active[
+                (action_ids[active] != RAISE_SHIELD)
+                & (action_ids[active] != LOWER_SHIELD)
+                & (action_ids[active] != MOVE_TO_CELL)
+                & (action_ids[active] != ATTACK_TARGET)
+                & (action_ids[active] != END_SEQUENCE)
+            ]
+            if rows.numel():
+                choices = _select_action_indices(
+                    self.wait_head(last[rows]),
+                    stochastic_flags[rows],
+                    noise_scales[rows],
+                )
+                for row, duration in zip(rows.tolist(), choices.tolist()):
+                    generated[row].append(
+                        {
+                            "actionType": "WAIT",
+                            "gridX": 0,
+                            "gridZ": 0,
+                            "targetIndex": -1,
+                            "durationTicks": duration + 1,
+                        }
+                    )
+            ended |= action_ids == END_SEQUENCE
+            if bool(ended.all()):
+                break
+
+        for sequence in generated:
+            sequence.append(
+                {
                     "actionType": "END_SEQUENCE",
                     "gridX": 0,
                     "gridZ": 0,
                     "targetIndex": -1,
                     "durationTicks": 0,
-                })
-                break
-            if action_id == RAISE_SHIELD or action_id == LOWER_SHIELD:
-                generated.append({
-                    "actionType": "RAISE_SHIELD" if action_id == RAISE_SHIELD else "LOWER_SHIELD",
-                    "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0,
-                })
-            elif action_id == MOVE_TO_CELL:
-                move_logits = self.move_cell_head(last).masked_fill(
-                    ~allowed_move_cells,
-                    -torch.inf,
-                )
-                cell_index = _select_action_index(move_logits, stochastic, noise_scale)
-                grid_x = cell_index % GRID_WIDTH - GRID_RADIUS
-                grid_z = cell_index // GRID_WIDTH - GRID_RADIUS
-                generated.append({
-                    "actionType": "MOVE_TO_CELL",
-                    "gridX": grid_x,
-                    "gridZ": grid_z,
-                    "targetIndex": -1,
-                    "durationTicks": 0,
-                })
-            elif action_id == ATTACK_TARGET:
-                target_logits = self.target_head(last).masked_fill(
-                    ~valid_targets,
-                    -torch.inf,
-                )
-                target_index = _select_action_index(target_logits, stochastic, noise_scale)
-                generated.append({
-                    "actionType": "ATTACK_TARGET",
-                    "gridX": 0,
-                    "gridZ": 0,
-                    "targetIndex": target_index,
-                    "durationTicks": 0,
-                })
-            else:
-                wait_logits = self.wait_head(last)
-                duration_index = _select_action_index(wait_logits, stochastic, noise_scale)
-                duration = duration_index + 1
-                generated.append({
-                    "actionType": "WAIT",
-                    "gridX": 0,
-                    "gridZ": 0,
-                    "targetIndex": -1,
-                    "durationTicks": duration,
-                })
+                }
+            )
+        return generated[0] if batch_size == 1 else generated
 
-        if not generated or generated[-1]["actionType"] != "END_SEQUENCE":
-            generated.append({
-                "actionType": "END_SEQUENCE",
-                "gridX": 0,
-                "gridZ": 0,
-                "targetIndex": -1,
-                "durationTicks": 0,
-            })
-        return generated
+
+def _select_action_indices(
+    logits: Tensor, stochastic: Tensor, noise_scale: Tensor
+) -> Tensor:
+    if (
+        logits.ndim != 2
+        or stochastic.shape != (logits.shape[0],)
+        or noise_scale.shape != (logits.shape[0],)
+    ):
+        raise ValueError(
+            "batched action selection expects per-row stochastic and noise settings"
+        )
+    if torch.any(noise_scale > 0):
+        logits = logits + torch.randn_like(logits) * noise_scale[:, None]
+    selected = logits.argmax(dim=-1)
+    stochastic_rows = torch.nonzero(stochastic, as_tuple=False).flatten()
+    if stochastic_rows.numel():
+        selected[stochastic_rows] = torch.multinomial(
+            torch.softmax(logits[stochastic_rows], dim=-1), 1
+        ).squeeze(-1)
+    return selected
 
 
 def _select_action_index(logits: Tensor, stochastic: bool, noise_scale: float) -> int:
     if not math.isfinite(noise_scale) or noise_scale < 0.0:
         raise ValueError("noise_scale must be finite and non-negative")
-    if noise_scale > 0.0:
-        logits = logits + torch.randn_like(logits) * noise_scale
-    if stochastic:
-        return int(torch.multinomial(torch.softmax(logits, dim=-1), 1).item())
-    return int(logits.argmax(dim=-1).item())
+    flags = torch.full(
+        (logits.shape[0],), stochastic, dtype=torch.bool, device=logits.device
+    )
+    scales = torch.full(
+        (logits.shape[0],), noise_scale, dtype=logits.dtype, device=logits.device
+    )
+    return int(_select_action_indices(logits.reshape(1, -1), flags, scales).item())
 
 
 def _action_name_to_id(name: str | int) -> int:
@@ -815,9 +951,7 @@ def _masked_cross_entropy(
     if not torch.any(mask):
         return logits.sum() * 0.0
 
-    invalid_targets = mask & (
-        (targets < 0) | (targets >= logits.shape[-1])
-    )
+    invalid_targets = mask & ((targets < 0) | (targets >= logits.shape[-1]))
     if torch.any(invalid_targets):
         raise ValueError("an unmasked target is outside the logits class range")
 
@@ -958,9 +1092,7 @@ def split_by_combat_episode(
             max(1, int(round(episode_count * validation_ratio))),
             episode_count - 1,
         )
-        validation_episodes = set(
-            shuffled_episodes[:validation_count].tolist()
-        )
+        validation_episodes = set(shuffled_episodes[:validation_count].tolist())
         validation_mask = np.asarray(
             [episode in validation_episodes for episode in episode_ids],
             dtype=np.bool_,
@@ -975,7 +1107,12 @@ def split_by_combat_episode(
         validation_mask = game_times >= validation_start
         mode = "chronological_fallback"
     else:
-        return list(range(game_times.size)), [], "unavailable_single_timestamp", episode_count
+        return (
+            list(range(game_times.size)),
+            [],
+            "unavailable_single_timestamp",
+            episode_count,
+        )
 
     training_indices = np.flatnonzero(~validation_mask).tolist()
     validation_indices = np.flatnonzero(validation_mask).tolist()
@@ -1020,8 +1157,7 @@ def train(args: argparse.Namespace) -> None:
         raise ValueError("Dataset has no numeric input features")
 
     maid_feature_count = sum(
-        1 for name in _load_feature_names(args.dataset)
-        if name.startswith("maid.")
+        1 for name in _load_feature_names(args.dataset) if name.startswith("maid.")
     )
     if maid_feature_count <= 0:
         raise ValueError("Feature schema has no maid feature group")
@@ -1057,11 +1193,18 @@ def train(args: argparse.Namespace) -> None:
             args.episode_gap_ticks,
         )
     )
-    action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE", "RAISE_SHIELD", "LOWER_SHIELD")
+    action_names = (
+        "MOVE_TO_CELL",
+        "ATTACK_TARGET",
+        "WAIT",
+        "END_SEQUENCE",
+        "RAISE_SHIELD",
+        "LOWER_SHIELD",
+    )
     full_action_counts = np.bincount(
         dataset.action_types[dataset.action_mask].astype(np.int64),
         minlength=len(action_names),
-    )[:len(action_names)]
+    )[: len(action_names)]
     action_class_weights, training_action_counts = _build_action_class_weights(
         dataset.action_types[training_indices],
         dataset.action_mask[training_indices],
@@ -1076,7 +1219,8 @@ def train(args: argparse.Namespace) -> None:
                 name: {
                     "count": int(full_action_counts[index]),
                     "ratio": float(
-                        full_action_counts[index] / max(1, int(full_action_counts.sum()))
+                        full_action_counts[index]
+                        / max(1, int(full_action_counts.sum()))
                     ),
                 }
                 for index, name in enumerate(action_names)
@@ -1099,11 +1243,15 @@ def train(args: argparse.Namespace) -> None:
         batch_size=args.batch_size,
         shuffle=True,
     )
-    validation_loader = DataLoader(
-        Subset(dataset, validation_indices),
-        batch_size=args.batch_size,
-        shuffle=False,
-    ) if validation_indices else None
+    validation_loader = (
+        DataLoader(
+            Subset(dataset, validation_indices),
+            batch_size=args.batch_size,
+            shuffle=False,
+        )
+        if validation_indices
+        else None
+    )
 
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -1172,7 +1320,9 @@ def train(args: argparse.Namespace) -> None:
                     "input_size": dataset.states.shape[1],
                     "maid_feature_count": maid_feature_count,
                     "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
-                    "terrain_block_vocabulary_size": len(dataset.terrain_block_vocabulary),
+                    "terrain_block_vocabulary_size": len(
+                        dataset.terrain_block_vocabulary
+                    ),
                     "equipment_vocabulary_size": len(dataset.equipment_vocabulary),
                     "inventory_slot_count": dataset.equipment_item_indices.shape[1],
                     "model_width": args.model_width,
@@ -1240,7 +1390,9 @@ def _load_feature_names(dataset_path: Path) -> list[str]:
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, required=True, help="combat_sequence_dataset.npz")
+    parser.add_argument(
+        "--dataset", type=Path, required=True, help="combat_sequence_dataset.npz"
+    )
     parser.add_argument("--output", type=Path, default=Path("unified_combat_policy.pt"))
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument(

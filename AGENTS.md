@@ -47,3 +47,11 @@
 - The policy projects thirty ordered 16-feature summaries and uses decoder-to-history multi-head cross-attention. A scalar gate controls the attention residual and starts at zero, so upgrading a legacy checkpoint preserves its original policy outputs exactly until REINFORCE learns to use history.
 - Inference automatically expands legacy checkpoints in memory. To persist the migration, run `py tools/training/upgrade_checkpoint_recent_history.py --checkpoint <checkpoint-path> --in-place`; the script creates a `.pre_recent_history.bak` backup and verifies the converted checkpoint before replacing the original. The observation schema and existing model weights remain unchanged.
 - This short-term context is separate from optional Episodic Memory retrieval. The two may be used together.
+
+## Batched inference and player-distance priority
+
+- The Java inference process collects up to eight pending maid observations into a microbatch. It waits at most 3 ms after the first request, so low-traffic batches do not wait for the full capacity.
+- The Python worker accepts an array of observations and prepares their numeric, categorical, terrain, equipment, episodic-memory, and recent-sequence-history tensors together. The unified Transformer encodes and autoregressively generates the batch in shared model passes; each maid retains its own stochastic setting, exploration noise, history, retrieved memories, and action sequence.
+- The runtime sorts eligible tracked maids by their minimum squared distance to any online player before submitting observations. This makes nearby maids enter the FIFO inference queue first. If no player is online, the tracked-maid order is retained.
+- Batch size and collection delay are emitted in DEBUG logs. Existing per-maid queue, worker, round-trip, and server-dispatch timings remain available to distinguish batching delay from model compute and Minecraft scheduling.
+- Single-observation callers remain supported. Batching changes transport and tensor execution only; it does not merge maid state, rewards, histories, or action execution.
