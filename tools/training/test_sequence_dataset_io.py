@@ -20,7 +20,7 @@ class SequenceDatasetIOTests(unittest.TestCase):
                 self.assertEqual(dataset["states"].shape, (3, 4))
                 np.testing.assert_array_equal(dataset["rewards"], [1.0, 2.0, 3.0])
 
-            self.assertIsNone(dataset["states"]._mmap)
+            self.assertTrue(dataset["states"]._mmap.closed)
 
     def test_legacy_npz_remains_supported(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
