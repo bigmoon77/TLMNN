@@ -484,6 +484,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                     writer.write(json.dumps(record, separators=(",", ":")) + "\n")
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
 
+            # Separate child processes keep peak-RSS high-water marks comparable.
             measurements = {}
             for profile in ("all", "normal"):
                 output_path = root / f"{profile}.npz"
