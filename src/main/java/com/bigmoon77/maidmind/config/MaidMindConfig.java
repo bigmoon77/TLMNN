@@ -40,6 +40,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("unified_policy_inference_interval_ticks", 5, 1, 20);
 
+    public static final ForgeConfigSpec.IntValue UNIFIED_POLICY_OWNER_RANGE_SAFETY_CHUNKS =
+            BUILDER.comment(
+                            "Additional chunk margin subtracted from the smaller server view/simulation distance for NN movement.",
+                            "The owner-centered movement leash applies in every learning mode."
+                    )
+                    .defineInRange("unified_policy_owner_range_safety_chunks", 3, 1, 8);
+
     public static final ForgeConfigSpec.DoubleValue NOISY_COMBAT_LOGIT_NOISE_SCALE =
             BUILDER.comment(
                             "Gaussian noise standard deviation added to valid policy logits for the noisy reinforcement-combat task.",
