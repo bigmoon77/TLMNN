@@ -21,6 +21,7 @@ from torch.nn import functional as F
 from checkpoint_metadata import resolve_checkpoint_version
 from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
+from sequence_dataset_io import open_sequence_dataset
 from training_telemetry import (
     format_device_memory_metrics,
     format_host_memory_metrics,
@@ -34,6 +35,8 @@ from unified_combat_policy import (
     WAIT,
     UnifiedCombatPolicy,
 )
+
+REPLAY_VALIDATION_BATCH_SIZE = 4096
 
 
 def _remap_vocabulary_indices(
@@ -65,28 +68,44 @@ def _remap_vocabulary_indices(
     return remap[indices]
 
 
-def _filter_hostile_noop_samples(
+def _hostile_noop_mask(
     arrays: dict[str, np.ndarray],
     model_config: dict[str, Any],
-) -> tuple[dict[str, np.ndarray], int]:
-    """Drop hostile-context samples whose first action is WAIT or END_SEQUENCE."""
+) -> np.ndarray:
+    """Return a mask for hostile-context samples whose first action is WAIT/END."""
     maid_feature_count = int(model_config["maid_feature_count"])
     entity_feature_count = int(model_config.get("entity_feature_count", 16))
     entity_start = maid_feature_count
     entity_end = entity_start + 32 * entity_feature_count
-    entity_features = arrays["states"][:, entity_start:entity_end].reshape(
-        -1, 32, entity_feature_count
-    )
-    valid_attack_targets = (
-        (entity_features[:, :, 0] > 0.0)
-        & (entity_features[:, :, 7] > 0.0)
-        & (entity_features[:, :, 9] < 0.5)
-    ).any(axis=1)
-    hostile_noop = (
-        arrays["action_mask"][:, 0]
-        & np.isin(arrays["action_types"][:, 0], (END_SEQUENCE, WAIT))
-        & valid_attack_targets
-    )
+    sample_count = arrays["states"].shape[0]
+    hostile_noop = np.zeros(sample_count, dtype=np.bool_)
+    for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+        end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+        entity_features = arrays["states"][start:end, entity_start:entity_end].reshape(
+            -1, 32, entity_feature_count
+        )
+        valid_attack_targets = (
+            (entity_features[:, :, 0] > 0.0)
+            & (entity_features[:, :, 7] > 0.0)
+            & (entity_features[:, :, 9] < 0.5)
+        ).any(axis=1)
+        hostile_noop[start:end] = (
+            arrays["action_mask"][start:end, 0]
+            & np.isin(
+                arrays["action_types"][start:end, 0],
+                (END_SEQUENCE, WAIT),
+            )
+            & valid_attack_targets
+        )
+    return hostile_noop
+
+
+def _filter_hostile_noop_samples(
+    arrays: dict[str, np.ndarray],
+    model_config: dict[str, Any],
+) -> tuple[dict[str, np.ndarray], int]:
+    """Compatibility helper that physically filters arrays for focused tests."""
+    hostile_noop = _hostile_noop_mask(arrays, model_config)
     filtered_count = int(hostile_noop.sum())
     if filtered_count:
         keep = ~hostile_noop
@@ -94,76 +113,107 @@ def _filter_hostile_noop_samples(
     return arrays, filtered_count
 
 
-def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
-    with np.load(path, allow_pickle=False) as data:
-        schema_version = int(data["schema_version"])
-        categorical_schema_version = int(data["categorical_schema_version"])
-        fingerprint = str(data["schema_fingerprint"])
-        if schema_version != int(checkpoint["schema_version"]):
-            raise ValueError("dataset schema version does not match checkpoint")
-        if categorical_schema_version != int(checkpoint["categorical_schema_version"]):
-            raise ValueError("dataset categorical schema version does not match checkpoint")
-        if fingerprint != str(checkpoint["schema_fingerprint"]):
-            raise ValueError("dataset schema fingerprint does not match checkpoint")
+def _load_dataset(dataset: Any, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
+    """Create CPU tensors backed by the source arrays and retain lazy remaps."""
+    schema_version = int(dataset["schema_version"])
+    categorical_schema_version = int(dataset["categorical_schema_version"])
+    fingerprint = str(np.asarray(dataset["schema_fingerprint"]).item())
+    if schema_version != int(checkpoint["schema_version"]):
+        raise ValueError("dataset schema version does not match checkpoint")
+    if categorical_schema_version != int(checkpoint["categorical_schema_version"]):
+        raise ValueError("dataset categorical schema version does not match checkpoint")
+    if fingerprint != str(checkpoint["schema_fingerprint"]):
+        raise ValueError("dataset schema fingerprint does not match checkpoint")
 
-        entity_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
-        terrain_vocabulary = data["terrain_block_vocabulary"].astype(str).tolist()
-        equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
+    entity_vocabulary = np.asarray(dataset["entity_type_vocabulary"]).astype(str).tolist()
+    terrain_vocabulary = np.asarray(dataset["terrain_block_vocabulary"]).astype(str).tolist()
+    equipment_vocabulary = np.asarray(dataset["equipment_vocabulary"]).astype(str).tolist()
 
-        arrays = {
-            "states": data["states"].astype(np.float32),
-            "entity_type_indices": data["entity_type_indices"].astype(np.int64),
-            "terrain_block_indices": data["terrain_block_indices"].astype(np.int64),
-            "equipment_item_indices": data["equipment_item_indices"].astype(np.int64),
-            "equipment_counts": data["equipment_counts"].astype(np.float32),
-            "action_types": data["action_types"].astype(np.int64),
-            "move_grid_x": data["move_grid_x"].astype(np.int64),
-            "move_grid_z": data["move_grid_z"].astype(np.int64),
-            "target_indices": data["target_indices"].astype(np.int64),
-            "wait_ticks": data["wait_ticks"].astype(np.int64),
-            "action_mask": data["action_mask"].astype(np.bool_),
-            "rewards": data["rewards"].astype(np.float32),
-            "recent_history": (
-                data["recent_history"].astype(np.float32)
-                if "recent_history" in data.files
-                else np.zeros((data["states"].shape[0], 10, 16), dtype=np.float32)
-            ),
-        }
+    sample_count = int(dataset["states"].shape[0])
+    arrays = {
+        "states": np.asarray(dataset["states"], dtype=np.float32),
+        "entity_type_indices": np.asarray(dataset["entity_type_indices"]),
+        "terrain_block_indices": np.asarray(dataset["terrain_block_indices"]),
+        "equipment_item_indices": np.asarray(dataset["equipment_item_indices"]),
+        "equipment_counts": np.asarray(dataset["equipment_counts"]),
+        "action_types": np.asarray(dataset["action_types"]),
+        "move_grid_x": np.asarray(dataset["move_grid_x"]),
+        "move_grid_z": np.asarray(dataset["move_grid_z"]),
+        "target_indices": np.asarray(dataset["target_indices"]),
+        "wait_ticks": np.asarray(dataset["wait_ticks"]),
+        "action_mask": np.asarray(dataset["action_mask"], dtype=np.bool_),
+        "rewards": np.asarray(dataset["rewards"], dtype=np.float32),
+    }
+    if "recent_history" in dataset:
+        arrays["recent_history"] = np.asarray(dataset["recent_history"], dtype=np.float32)
+    if "game_times" in dataset:
+        arrays["game_times"] = np.asarray(dataset["game_times"], dtype=np.int64)
 
-    arrays["entity_type_indices"] = _remap_vocabulary_indices(
-        arrays["entity_type_indices"],
-        entity_vocabulary,
-        checkpoint["entity_type_vocabulary"],
-        "entity_type_vocabulary",
-    )
-    arrays["terrain_block_indices"] = _remap_vocabulary_indices(
-        arrays["terrain_block_indices"],
-        terrain_vocabulary,
-        checkpoint["terrain_block_vocabulary"],
-        "terrain_block_vocabulary",
-    )
-    arrays["equipment_item_indices"] = _remap_vocabulary_indices(
-        arrays["equipment_item_indices"],
-        equipment_vocabulary,
-        checkpoint["equipment_vocabulary"],
-        "equipment_vocabulary",
-    )
+    if arrays["rewards"].shape != (sample_count,):
+        raise ValueError("dataset rewards must match the sample count")
+    for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+        end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+        if (
+            not np.isfinite(arrays["states"][start:end]).all()
+            or not np.isfinite(arrays["rewards"][start:end]).all()
+        ):
+            raise ValueError("dataset contains non-finite values")
+        if not arrays["action_mask"][start:end].any(axis=1).all():
+            raise ValueError("dataset contains an empty action sequence")
 
-    if not np.isfinite(arrays["states"]).all() or not np.isfinite(arrays["rewards"]).all():
-        raise ValueError("dataset contains non-finite values")
-    if not arrays["action_mask"].any(axis=1).all():
-        raise ValueError("dataset contains an empty action sequence")
+    remap_arrays = {
+        "entity_type_indices": _remap_vocabulary_indices(
+            np.arange(len(entity_vocabulary), dtype=np.int32),
+            entity_vocabulary,
+            checkpoint["entity_type_vocabulary"],
+            "entity_type_vocabulary",
+        ).astype(np.int32, copy=False),
+        "terrain_block_indices": _remap_vocabulary_indices(
+            np.arange(len(terrain_vocabulary), dtype=np.int32),
+            terrain_vocabulary,
+            checkpoint["terrain_block_vocabulary"],
+            "terrain_block_vocabulary",
+        ).astype(np.int32, copy=False),
+        "equipment_item_indices": _remap_vocabulary_indices(
+            np.arange(len(equipment_vocabulary), dtype=np.int32),
+            equipment_vocabulary,
+            checkpoint["equipment_vocabulary"],
+            "equipment_vocabulary",
+        ).astype(np.int32, copy=False),
+    }
+    for key, remap in remap_arrays.items():
+        source_indices = arrays[key]
+        for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+            end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+            index_batch = source_indices[start:end]
+            if np.any(index_batch < 0) or np.any(index_batch >= len(remap)):
+                raise ValueError(f"dataset {key} index is outside its vocabulary")
 
-    arrays, filtered_count = _filter_hostile_noop_samples(
-        arrays, checkpoint["model_config"]
-    )
+    hostile_noop = _hostile_noop_mask(arrays, checkpoint["model_config"])
+    sample_indices = np.flatnonzero(~hostile_noop).astype(np.int64, copy=False)
+    filtered_count = int(hostile_noop.sum())
     if filtered_count:
         print(
             f"reinforce_filtered_hostile_noop_sequences={filtered_count} "
-            f"remaining_samples={arrays['states'].shape[0]}",
+            f"remaining_samples={sample_indices.size}",
             flush=True,
         )
-    return {key: torch.from_numpy(value) for key, value in arrays.items()}
+
+    data = {
+        key: torch.from_numpy(value)
+        for key, value in arrays.items()
+        if key not in ("rewards", "game_times")
+    }
+    data["rewards"] = torch.from_numpy(arrays["rewards"][sample_indices].copy())
+    data["sample_indices"] = torch.from_numpy(sample_indices)
+    data["entity_type_indices_remap"] = torch.from_numpy(remap_arrays["entity_type_indices"])
+    data["terrain_block_indices_remap"] = torch.from_numpy(remap_arrays["terrain_block_indices"])
+    data["equipment_item_indices_remap"] = torch.from_numpy(remap_arrays["equipment_item_indices"])
+    if "game_times" in arrays:
+        data["game_times"] = torch.from_numpy(arrays["game_times"][sample_indices].copy())
+    if "recent_history" not in data:
+        data.pop("recent_history", None)
+    return data
 
 
 def _compute_advantages(
@@ -213,12 +263,43 @@ def _move_batch_to_device(
     indices: Tensor,
     device: torch.device,
 ) -> tuple[dict[str, Tensor], Tensor]:
-    """Gather one CPU minibatch, then transfer only that minibatch to the device."""
-    batch = {
-        key: value.index_select(0, indices).to(device, non_blocking=False)
-        for key, value in data.items()
-        if key != "rewards"
+    """Gather one mapped CPU minibatch, remap/cast it, then transfer to device."""
+    source_indices = data.get("sample_indices")
+    if source_indices is not None:
+        source_indices = source_indices.index_select(0, indices)
+    else:
+        source_indices = indices
+
+    batch: dict[str, Tensor] = {}
+    remapped_keys = {
+        "entity_type_indices",
+        "terrain_block_indices",
+        "equipment_item_indices",
     }
+    long_keys = {
+        "entity_type_indices",
+        "terrain_block_indices",
+        "equipment_item_indices",
+        "action_types",
+        "move_grid_x",
+        "move_grid_z",
+        "target_indices",
+        "wait_ticks",
+    }
+    for key, value in data.items():
+        if key in ("rewards", "sample_indices", "game_times") or key.endswith("_remap"):
+            continue
+        row_indices = indices if key == "episodic_memory" else source_indices
+        selected = value.index_select(0, row_indices)
+        if key in remapped_keys:
+            remap = data[f"{key}_remap"]
+            selected = remap[selected.to(torch.long)]
+        if key in long_keys:
+            selected = selected.to(torch.long)
+        elif key == "equipment_counts":
+            selected = selected.to(torch.float32)
+        batch[key] = selected.to(device, non_blocking=False)
+
     return batch, advantages.index_select(0, indices).to(device, non_blocking=False)
 
 
@@ -305,7 +386,17 @@ def train(args: argparse.Namespace) -> None:
             "policy_gate=0.0",
             flush=True,
         )
-    data = _load_dataset(args.dataset, checkpoint)
+    with open_sequence_dataset(args.dataset) as dataset:
+        _train_with_dataset(args, checkpoint, checkpoint_upgraded, dataset)
+
+
+def _train_with_dataset(
+    args: argparse.Namespace,
+    checkpoint: dict[str, Any],
+    checkpoint_upgraded: bool,
+    dataset: Any,
+) -> None:
+    data = _load_dataset(dataset, checkpoint)
     rewards = data["rewards"]
     if rewards.numel() < 2:
         _save_unchanged_candidate(
@@ -342,11 +433,16 @@ def train(args: argparse.Namespace) -> None:
         )
         if runtime.latent_size != memory_size:
             raise ValueError("episodic memory latent size does not match policy checkpoint")
-        with np.load(args.dataset, allow_pickle=False) as raw_dataset:
-            game_times = np.asarray(raw_dataset["game_times"], dtype=np.int64)
+        if "game_times" not in data:
+            raise ValueError("memory-conditioned replay dataset is missing game_times")
+        sample_indices = data["sample_indices"]
+        if sample_indices.numel() == data["states"].shape[0]:
+            state_rows = data["states"].numpy()
+        else:
+            state_rows = data["states"].index_select(0, sample_indices).numpy()
         memory_features = compute_memory_features(
-            data["states"].numpy(),
-            game_times,
+            state_rows,
+            data["game_times"].numpy(),
             runtime,
         )
         data["episodic_memory"] = torch.from_numpy(memory_features)

@@ -12,7 +12,7 @@ import numpy as np
 def open_sequence_dataset(path: Path) -> Iterator[object]:
     """Open legacy NPZ data or a directory of standalone .npy arrays.
 
-    NPY directory arrays are mapped read-only so callers can slice batches
+    NPY directory arrays are mapped copy-on-write so callers can slice batches
     without decompressing the entire dataset into resident NumPy buffers.
     """
     path = Path(path)
@@ -26,7 +26,7 @@ def open_sequence_dataset(path: Path) -> Iterator[object]:
         for array_path in sorted(path.glob("*.npy")):
             arrays[array_path.stem] = np.load(
                 array_path,
-                mmap_mode="r",
+                mmap_mode="c",
                 allow_pickle=False,
             )
         if not arrays:

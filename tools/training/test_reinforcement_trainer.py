@@ -9,6 +9,7 @@ import numpy as np
 from reinforcement_trainer import (
     _compute_advantages,
     _filter_hostile_noop_samples,
+    _load_dataset,
     _move_batch_to_device,
     _move_training_tensors_to_device,
     _remap_vocabulary_indices,
@@ -16,6 +17,7 @@ from reinforcement_trainer import (
     _sequence_log_probability,
 )
 from unified_combat_policy import UnifiedCombatPolicy
+from sequence_dataset_io import open_sequence_dataset
 
 
 class ReinforcementTrainerTests(unittest.TestCase):
@@ -154,6 +156,91 @@ class ReinforcementTrainerTests(unittest.TestCase):
                 ["<padding>", "minecraft:zombie"],
                 "entity_type_vocabulary",
             )
+
+    def make_replay_dataset(self):
+        sample_count = 3
+        states = np.zeros((sample_count, 9 + 32 * 16), dtype=np.float32)
+        states[:, 0] = np.asarray([0.0, 1.0, 2.0], dtype=np.float32)
+        states[0, 9] = 1.0
+        states[0, 9 + 7] = 1.0
+        states[0, 9 + 9] = 0.0
+        action_types = np.zeros((sample_count, 32), dtype=np.int8)
+        action_types[0, 0] = 3
+        action_types[1, 0] = 1
+        action_types[2, 0] = 0
+        action_mask = np.zeros((sample_count, 32), dtype=np.bool_)
+        action_mask[:, 0] = True
+        return {
+            "states": states,
+            "entity_type_indices": np.zeros((sample_count, 32), dtype=np.int32),
+            "terrain_block_indices": np.zeros((sample_count, 289, 3), dtype=np.int32),
+            "equipment_item_indices": np.zeros((sample_count, 36), dtype=np.int32),
+            "equipment_counts": np.zeros((sample_count, 36), dtype=np.int16),
+            "action_types": action_types,
+            "move_grid_x": np.zeros((sample_count, 32), dtype=np.int8),
+            "move_grid_z": np.zeros((sample_count, 32), dtype=np.int8),
+            "target_indices": np.full((sample_count, 32), -1, dtype=np.int16),
+            "wait_ticks": np.zeros((sample_count, 32), dtype=np.int16),
+            "action_mask": action_mask,
+            "rewards": np.asarray([100.0, -1.0, 2.0], dtype=np.float32),
+            "recent_history": np.zeros((sample_count, 10, 16), dtype=np.float32),
+            "game_times": np.asarray([10, 20, 30], dtype=np.int64),
+            "schema_version": np.asarray(2, dtype=np.int32),
+            "categorical_schema_version": np.asarray(2, dtype=np.int32),
+            "schema_fingerprint": np.asarray("mmap-test-fingerprint"),
+            "entity_type_vocabulary": np.asarray(["<padding>", "minecraft:zombie"]),
+            "terrain_block_vocabulary": np.asarray(["<padding>", "minecraft:stone"]),
+            "equipment_vocabulary": np.asarray(["<padding>", "minecraft:iron_sword"]),
+        }
+
+    def make_replay_checkpoint(self):
+        return {
+            "schema_version": 2,
+            "categorical_schema_version": 2,
+            "schema_fingerprint": "mmap-test-fingerprint",
+            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+            "model_config": {"maid_feature_count": 9, "entity_feature_count": 16},
+        }
+
+    def test_mmap_replay_loader_keeps_full_arrays_and_filters_by_index(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            arrays = self.make_replay_dataset()
+            for name, value in arrays.items():
+                np.save(root / f"{name}.npy", value, allow_pickle=False)
+
+            with open_sequence_dataset(root) as dataset:
+                data = _load_dataset(dataset, self.make_replay_checkpoint())
+                self.assertEqual(data["states"].shape[0], 3)
+                self.assertEqual(data["sample_indices"].tolist(), [1, 2])
+                self.assertEqual(data["rewards"].tolist(), [-1.0, 2.0])
+                self.assertEqual(data["entity_type_indices"].dtype, torch.int32)
+                self.assertEqual(data["action_types"].dtype, torch.int8)
+
+                batch, batch_advantages = _move_batch_to_device(
+                    data,
+                    torch.tensor([-1.0, 1.0]),
+                    torch.tensor([1, 0], dtype=torch.int64),
+                    torch.device("cpu"),
+                )
+
+                self.assertEqual(batch["states"][:, 0].tolist(), [2.0, 1.0])
+                self.assertEqual(batch["action_types"].dtype, torch.int64)
+                self.assertEqual(batch["entity_type_indices"].dtype, torch.int64)
+                self.assertEqual(batch_advantages.tolist(), [1.0, -1.0])
+
+    def test_reinforce_loader_keeps_legacy_npz_support(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "dataset.npz"
+            np.savez_compressed(path, **self.make_replay_dataset())
+
+            with open_sequence_dataset(path) as dataset:
+                data = _load_dataset(dataset, self.make_replay_checkpoint())
+
+            self.assertEqual(data["sample_indices"].tolist(), [1, 2])
+            self.assertEqual(data["rewards"].tolist(), [-1.0, 2.0])
 
     def test_sequence_log_probability_produces_finite_policy_gradients(self) -> None:
         model = UnifiedCombatPolicy(
