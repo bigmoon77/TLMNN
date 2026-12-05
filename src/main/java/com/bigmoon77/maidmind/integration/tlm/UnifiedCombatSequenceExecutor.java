@@ -25,7 +25,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,6 +51,9 @@ public final class UnifiedCombatSequenceExecutor {
     private static final double ATTACK_RANGE_SQUARED = 6.25;
 
     private static final int MAX_MOVE_TICKS = 200;
+    private static final int MOVE_PROGRESS_SAMPLE_TICKS = 20;
+    private static final int MAX_STUCK_RECOVERY_ATTEMPTS = 3;
+    private static final int STUCK_RECOVERY_SEARCH_RADIUS = 1;
     /** Keeps one complete chunk between policy movement and the active chunk-distance edge. */
     private static final int OWNER_RANGE_SAFETY_CHUNKS = 1;
     /** Horizontal width of one Minecraft chunk. */
@@ -273,18 +278,37 @@ public final class UnifiedCombatSequenceExecutor {
             return;
         }
 
+        int waypointGridX = execution.detourActive ? execution.detourGridX : step.gridX();
+        int waypointGridZ = execution.detourActive ? execution.detourGridZ : step.gridZ();
         TerrainObservation.Cell cell = execution.observation.terrain().cellAt(
-                step.gridX(), step.gridZ()
+                waypointGridX, waypointGridZ
         );
+        if (cell == null) {
+            cancel(maid, "active waypoint is outside the observation grid");
+            return;
+        }
         double targetX = execution.observation.terrain().centerX()
-                + step.gridX() + 0.5;
+                + waypointGridX + 0.5;
         double targetY = cell.groundY() + 1.0;
         double targetZ = execution.observation.terrain().centerZ()
-                + step.gridZ() + 0.5;
+                + waypointGridZ + 0.5;
 
         double distanceSquared = maid.distanceToSqr(targetX, targetY, targetZ);
         if (distanceSquared <= ARRIVAL_DISTANCE_SQUARED) {
             maid.getNavigation().stop();
+            if (execution.detourActive) {
+                execution.detourActive = false;
+                double recoveryBonus = CombatRewardTracker.INSTANCE.recordMoveRecovery(
+                        maid.getUUID()
+                );
+                MaidMind.LOGGER.info(
+                        "[UnifiedPolicy] Stuck recovery waypoint reached: maid={} detour=({}, {}) bonus={}",
+                        maid.getUUID(), waypointGridX, waypointGridZ, recoveryBonus
+                );
+                execution.moveProgressSampleTicks = 0;
+                execution.moveProgressSampleStartDistance = Double.NaN;
+                return;
+            }
             advance(execution);
             return;
         }
@@ -297,7 +321,7 @@ public final class UnifiedCombatSequenceExecutor {
             execution.moveProgressSampleStartDistance = horizontalDistance;
         }
         execution.moveProgressSampleTicks++;
-        if (execution.moveProgressSampleTicks >= 20) {
+        if (execution.moveProgressSampleTicks >= MOVE_PROGRESS_SAMPLE_TICKS) {
             double progressBlocks = execution.moveProgressSampleStartDistance - horizontalDistance;
             double penalty = CombatRewardTracker.INSTANCE.recordMoveProgressPenalty(
                     maid.getUUID(),
@@ -311,6 +335,20 @@ public final class UnifiedCombatSequenceExecutor {
             }
             execution.moveProgressSampleTicks = 0;
             execution.moveProgressSampleStartDistance = horizontalDistance;
+            if (progressBlocks < MaidMindConfig.REWARD_MOVE_MIN_PROGRESS_PER_SECOND.get()) {
+                if (execution.recoveryAttempts < MAX_STUCK_RECOVERY_ATTEMPTS
+                        && tryStartStuckRecovery(maid, execution, step)) {
+                    return;
+                }
+                if (execution.recoveryAttempts >= MAX_STUCK_RECOVERY_ATTEMPTS) {
+                    MaidMind.LOGGER.warn(
+                            "[UnifiedPolicy] Stuck waypoint skipped after recovery attempts: maid={} waypoint=({}, {}) attempts={}",
+                            maid.getUUID(), step.gridX(), step.gridZ(), execution.recoveryAttempts
+                    );
+                    advance(execution);
+                    return;
+                }
+            }
         }
 
         if (execution.elapsedTicks > MAX_MOVE_TICKS) {
@@ -332,6 +370,112 @@ public final class UnifiedCombatSequenceExecutor {
                 targetZ,
                 MAX_MOVEMENT_SPEED_MODIFIER
         );
+    }
+
+    /**
+     * Selects a nearby standable detour when the current waypoint makes no progress.
+     * The policy's original waypoint remains active and is retried after the detour.
+     */
+    private boolean tryStartStuckRecovery(
+            EntityMaid maid,
+            Execution execution,
+            CombatActionSequence.ActionStep originalStep
+    ) {
+        execution.recoveryAttempts++;
+        TerrainObservation terrain = execution.observation.terrain();
+        int currentGridX = (int) Math.floor(maid.getX()) - terrain.centerX();
+        int currentGridZ = (int) Math.floor(maid.getZ()) - terrain.centerZ();
+        double originalTargetX = terrain.centerX() + originalStep.gridX() + 0.5;
+        double originalTargetZ = terrain.centerZ() + originalStep.gridZ() + 0.5;
+        double currentTargetDistance = Math.hypot(
+                originalTargetX - maid.getX(),
+                originalTargetZ - maid.getZ()
+        );
+
+        int bestGridX = 0;
+        int bestGridZ = 0;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        boolean foundCandidate = false;
+
+        for (int offsetZ = -STUCK_RECOVERY_SEARCH_RADIUS;
+             offsetZ <= STUCK_RECOVERY_SEARCH_RADIUS; offsetZ++) {
+            for (int offsetX = -STUCK_RECOVERY_SEARCH_RADIUS;
+                 offsetX <= STUCK_RECOVERY_SEARCH_RADIUS; offsetX++) {
+                if (offsetX == 0 && offsetZ == 0) {
+                    continue;
+                }
+                int candidateX = currentGridX + offsetX;
+                int candidateZ = currentGridZ + offsetZ;
+                if (candidateX == originalStep.gridX()
+                        && candidateZ == originalStep.gridZ()) {
+                    continue;
+                }
+                long candidateKey = gridKey(candidateX, candidateZ);
+                if (execution.attemptedRecoveryCells.contains(candidateKey)) {
+                    continue;
+                }
+
+                TerrainObservation.Cell candidate = terrain.cellAt(candidateX, candidateZ);
+                if (candidate == null || !candidate.hasGround() || !candidate.standable()
+                        || candidate.heightDelta() < -1 || candidate.heightDelta() > 1
+                        || Math.abs(candidate.groundY() + 1.0 - maid.getY()) > 1.5) {
+                    continue;
+                }
+
+                CombatActionSequence.ActionStep detourStep =
+                        CombatActionSequence.ActionStep.moveToCell(candidateX, candidateZ);
+                if (!isLiveWaypointSafe(maid, execution.observation, detourStep)) {
+                    continue;
+                }
+
+                double candidateXWorld = terrain.centerX() + candidateX + 0.5;
+                double candidateZWorld = terrain.centerZ() + candidateZ + 0.5;
+                double candidateTargetDistance = Math.hypot(
+                        originalTargetX - candidateXWorld,
+                        originalTargetZ - candidateZWorld
+                );
+                if (candidateTargetDistance > currentTargetDistance + 1.5) {
+                    continue;
+                }
+
+                double score = currentTargetDistance - candidateTargetDistance
+                        - candidate.hostileExposure() * 0.5
+                        - Math.abs(candidate.heightDelta()) * 0.1;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestGridX = candidateX;
+                    bestGridZ = candidateZ;
+                    foundCandidate = true;
+                }
+            }
+        }
+
+        if (!foundCandidate) {
+            MaidMind.LOGGER.warn(
+                    "[UnifiedPolicy] No safe stuck-recovery waypoint: maid={} current=({}, {}) target=({}, {}) attempt={}",
+                    maid.getUUID(), currentGridX, currentGridZ,
+                    originalStep.gridX(), originalStep.gridZ(), execution.recoveryAttempts
+            );
+            return false;
+        }
+
+        execution.attemptedRecoveryCells.add(gridKey(bestGridX, bestGridZ));
+        execution.detourGridX = bestGridX;
+        execution.detourGridZ = bestGridZ;
+        execution.detourActive = true;
+        execution.moveProgressSampleTicks = 0;
+        execution.moveProgressSampleStartDistance = Double.NaN;
+        MaidMind.LOGGER.warn(
+                "[UnifiedPolicy] Stuck movement detected; selecting detour: maid={} current=({}, {}) detour=({}, {}) target=({}, {}) attempt={}",
+                maid.getUUID(), currentGridX, currentGridZ,
+                bestGridX, bestGridZ, originalStep.gridX(), originalStep.gridZ(),
+                execution.recoveryAttempts
+        );
+        return true;
+    }
+
+    private long gridKey(int gridX, int gridZ) {
+        return ((long) gridX << 32) ^ (gridZ & 0xffffffffL);
     }
 
     /**
@@ -582,6 +726,9 @@ public final class UnifiedCombatSequenceExecutor {
         execution.elapsedTicks = 0;
         execution.moveProgressSampleTicks = 0;
         execution.moveProgressSampleStartDistance = Double.NaN;
+        execution.detourActive = false;
+        execution.recoveryAttempts = 0;
+        execution.attemptedRecoveryCells.clear();
     }
 
     private void finish(EntityMaid maid, Execution execution) {
@@ -718,6 +865,11 @@ public final class UnifiedCombatSequenceExecutor {
         private int totalTicks;
         private int moveProgressSampleTicks;
         private double moveProgressSampleStartDistance = Double.NaN;
+        private boolean detourActive;
+        private int detourGridX;
+        private int detourGridZ;
+        private int recoveryAttempts;
+        private final Set<Long> attemptedRecoveryCells = new HashSet<>();
         private final boolean ownerFollowTeleportSuppressed;
         private final net.minecraft.core.BlockPos originalRestrictCenter;
         private final float originalRestrictRadius;
