@@ -211,17 +211,30 @@ public final class LearningTrainingManager {
             return;
         }
 
-        trainingSnapshotPath = experiencePath.resolveSibling("combat_action_sequences.training.jsonl");
-        schemaPath = experiencePath.resolveSibling("combat_feature_schema.json");
-        datasetPath = experiencePath.resolveSibling("combat_sequence_dataset.npz");
+        String schemaVersionSuffix = "_v" + CombatFeatureSchema.defaultSchema().version();
+        trainingSnapshotPath = experiencePath.resolveSibling(
+                "combat_action_sequences" + schemaVersionSuffix + ".training.jsonl"
+        );
+        schemaPath = experiencePath.resolveSibling(
+                "combat_feature_schema" + schemaVersionSuffix + ".json"
+        );
+        datasetPath = experiencePath.resolveSibling(
+                "combat_sequence_dataset" + schemaVersionSuffix + ".npz"
+        );
         converterScript = toolsDirectory.resolve("dataset").resolve("prepare_sequence_dataset.py");
         trainerScript = trainingDirectory.resolve("reinforcement_trainer.py");
         policyTrainerScript = trainingDirectory.resolve("unified_combat_policy.py");
         episodicMemoryTrainerScript = trainingDirectory.resolve("train_observation_query_encoder.py");
         episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
-        episodicMemoryCheckpointPath = experiencePath.resolveSibling("episodic_memory_query_online.pt");
-        episodicMemoryBankPath = experiencePath.resolveSibling("episodic_memory_bank_query_online.npz");
-        episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling("episodic_memory_online_reranking.csv");
+        episodicMemoryCheckpointPath = experiencePath.resolveSibling(
+                "episodic_memory_query_online" + schemaVersionSuffix + ".pt"
+        );
+        episodicMemoryBankPath = experiencePath.resolveSibling(
+                "episodic_memory_bank_query_online" + schemaVersionSuffix + ".npz"
+        );
+        episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling(
+                "episodic_memory_online_reranking" + schemaVersionSuffix + ".csv"
+        );
         lastTrainingSampleCount = 0L;
         lastAttemptedSampleCount = 0L;
         tickCounter = 0;

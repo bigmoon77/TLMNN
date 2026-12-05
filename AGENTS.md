@@ -18,7 +18,7 @@
 - Keep runtime configuration, implementation, and `docs/architecture.md` consistent.
 - Resolve an empty inference-worker setting by discovering tools/training/inference_worker.py from the process working directory and its parents. Resolve an empty checkpoint setting to the current world's maidmind/unified_combat_policy.pt. Explicit configured paths must remain absolute and valid.
 - Treat the configured inference worker as the anchor for companion Python script paths. Validate every required script as a regular file.
-- Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion.
+- Preserve existing world experience data, schemas, and checkpoints unless the task explicitly requests migration or deletion. Keep schema sidecars, sequence datasets, episodic-memory artifacts, and automatic checkpoints versioned together; a schema upgrade must not overwrite artifacts from the previous version.
 - Keep Java compatible with the repository's Java 17 toolchain.
 - Prefer explicit types and descriptive names. Keep methods focused and document non-obvious lifecycle or synchronization behavior.
 - Add or update automated tests when changing data validation, path resolution, or Python process behavior.

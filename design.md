@@ -17,6 +17,7 @@
 - Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
 - The sequence experience JSONL and feature schema are the source data for conversion and training.
 - The active policy checkpoint is configured separately and must remain compatible with the current schema. The automatic checkpoint filename includes the numeric feature-schema version, preserving older incompatible checkpoints.
+- Feature sidecars, sequence JSONL files, converted NPZ datasets, and online episodic-memory artifacts use the same schema-version suffix. The generic `combat_feature_schema.json` remains a compatibility alias; before updating it, startup preserves an existing older sidecar as `combat_feature_schema_vN.json`.
 - Schema v1-v6 checkpoints remain readable through their existing top-level schema fields. Starting with schema v7, checkpoints must include explicit metadata (`metadata_version`, `model_format_version`, model architecture, feature-schema version, categorical-schema version, and schema fingerprint); conflicting duplicated fields or unknown format versions are rejected.
 - Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
 

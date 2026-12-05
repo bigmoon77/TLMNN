@@ -617,6 +617,8 @@ When at least two active sequences select the same hostile target, damage events
 
 Schema v7 changes each entity slot from 12 to 16 numeric values and therefore changes the model input size. Existing v1-v6 world data and checkpoints remain untouched. The Python model infers the entity-slot width from the input size and continues to load legacy 12-feature checkpoints; v7 training creates a new 16-feature checkpoint.
 
+Sequence JSONL files, schema sidecars, converted datasets, and online episodic-memory artifacts all carry the schema version in their filenames. On the first v7 startup, an existing generic v6 schema sidecar is copied to `combat_feature_schema_v6.json` before the generic compatibility alias is updated. This keeps historical v6 sequence logs convertible without mixing them into v7 training. The dataset converter derives versioned default sidecar/output paths from `combat_action_sequences_vN.jsonl` and retains generic defaults for legacy unversioned input.
+
 ## Recent sequence working memory
 
 - The unified combat policy receives a per-maid short-term history of up to thirty previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.

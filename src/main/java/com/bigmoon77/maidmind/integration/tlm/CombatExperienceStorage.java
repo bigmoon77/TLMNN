@@ -183,7 +183,11 @@ public final class CombatExperienceStorage {
         }
 
         CombatFeatureSchema schema = CombatFeatureSchema.defaultSchema();
-        Path schemaPath = storagePath.getParent().resolve(FEATURE_SCHEMA_FILE_NAME);
+        Path schemaDirectory = storagePath.getParent();
+        Path schemaPath = schemaDirectory.resolve(
+                "combat_feature_schema_v" + schema.version() + ".json"
+        );
+        Path currentSchemaPath = schemaDirectory.resolve(FEATURE_SCHEMA_FILE_NAME);
         FeatureSchemaMetadata metadata = new FeatureSchemaMetadata(
                 schema.version(),
                 2,
@@ -192,6 +196,51 @@ public final class CombatExperienceStorage {
                 schema.featureNames()
         );
 
+        preservePreviousFeatureSchema(currentSchemaPath, schemaDirectory);
+        writeFeatureSchemaFile(schemaPath, metadata);
+        writeFeatureSchemaFile(currentSchemaPath, metadata);
+    }
+
+    /**
+     * Preserves the previous generic schema sidecar under its own version before
+     * the generic compatibility alias is updated to the current schema.
+     */
+    private static void preservePreviousFeatureSchema(Path currentSchemaPath, Path schemaDirectory) {
+        if (!Files.isRegularFile(currentSchemaPath)) {
+            return;
+        }
+        try {
+            FeatureSchemaMetadata previous = PRETTY_GSON.fromJson(
+                    Files.readString(currentSchemaPath, StandardCharsets.UTF_8),
+                    FeatureSchemaMetadata.class
+            );
+            if (previous == null || previous.schemaVersion() < 1) {
+                return;
+            }
+            Path previousVersionPath = schemaDirectory.resolve(
+                    "combat_feature_schema_v" + previous.schemaVersion() + ".json"
+            );
+            if (!Files.exists(previousVersionPath)) {
+                Files.copy(currentSchemaPath, previousVersionPath);
+                MaidMind.LOGGER.info(
+                        "[CombatExperienceStorage] Preserved previous schema v{} at {}",
+                        previous.schemaVersion(),
+                        previousVersionPath
+                );
+            }
+        } catch (IOException | RuntimeException exception) {
+            MaidMind.LOGGER.warn(
+                    "[CombatExperienceStorage] Could not preserve the previous feature schema at {}",
+                    currentSchemaPath,
+                    exception
+            );
+        }
+    }
+
+    private static void writeFeatureSchemaFile(
+            Path schemaPath,
+            FeatureSchemaMetadata metadata
+    ) {
         try {
             Files.createDirectories(schemaPath.getParent());
             Files.writeString(
