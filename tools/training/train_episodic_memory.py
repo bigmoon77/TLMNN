@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
+from training_telemetry import format_host_memory_metrics
 from episodic_memory import (
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
@@ -108,7 +109,10 @@ def main() -> int:
         f"descriptor_size={descriptors.shape[1]} latent_size={args.latent_size} "
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
-        f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight}",
+        f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight} "
+        f"descriptor_bytes={training_descriptors.nbytes} "
+        f"tensor_bytes={tensor.numel() * tensor.element_size()} "
+        f"{format_host_memory_metrics()}",
         flush=True,
     )
 
@@ -173,7 +177,8 @@ def main() -> int:
             f"covariance={covariance_total / max(1, sample_total):.6f} "
             f"contrastive={contrastive_total / max(1, sample_total):.6f} "
             f"reward={reward_total / max(1, sample_total):.6f} "
-            f"seconds={time.perf_counter() - epoch_started:.2f}",
+            f"seconds={time.perf_counter() - epoch_started:.2f} "
+            f"{format_host_memory_metrics()}",
             flush=True,
         )
 
