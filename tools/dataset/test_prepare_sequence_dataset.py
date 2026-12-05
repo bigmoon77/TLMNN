@@ -194,6 +194,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             summary = convert_dataset(input_path, schema_path, output_path, strict=True)
 
             self.assertEqual(summary["counts"]["accepted"], 1)
+            self.assertEqual(list(root.glob(".sequence_dataset_staging_*")), [])
             self.assertEqual(summary["total_action_tokens"], 4)
             self.assertEqual(
                 {

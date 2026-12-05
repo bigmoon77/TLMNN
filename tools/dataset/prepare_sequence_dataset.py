@@ -9,6 +9,7 @@ import json
 import math
 import sys
 import struct
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -324,28 +325,47 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
 
     sample_count = counts["accepted"]
     input_size = schema["inputSize"]
-    recent_history = np.zeros(
-        (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
-        dtype=np.float32,
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    staging_directory = tempfile.TemporaryDirectory(
+        prefix=".sequence_dataset_staging_",
+        dir=output_path.parent,
     )
-    states = np.zeros((sample_count, input_size), dtype=np.float32)
-    next_states = np.zeros((sample_count, input_size), dtype=np.float32)
-    action_types = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
-    move_grid_x = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
-    move_grid_z = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
-    target_indices = np.full((sample_count, MAX_STEPS), -1, dtype=np.int16)
-    wait_ticks = np.zeros((sample_count, MAX_STEPS), dtype=np.int16)
-    action_mask = np.zeros((sample_count, MAX_STEPS), dtype=np.bool_)
-    entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
-    next_entity_type_indices = np.zeros((sample_count, MAX_ENTITY_TARGETS), dtype=np.int32)
-    terrain_block_indices = np.zeros((sample_count, TERRAIN_CELL_COUNT, 3), dtype=np.int32)
-    next_terrain_block_indices = np.zeros((sample_count, TERRAIN_CELL_COUNT, 3), dtype=np.int32)
-    equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
-    equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
-    next_equipment_item_indices = np.zeros((sample_count, max_inventory_slots), dtype=np.int32)
-    next_equipment_counts = np.zeros((sample_count, max_inventory_slots), dtype=np.int16)
-    rewards = np.zeros(sample_count, dtype=np.float32)
-    terminals = np.zeros(sample_count, dtype=np.bool_)
+    staging_arrays = []
+
+    def allocate_staging_array(name: str, shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
+        array = np.lib.format.open_memmap(
+            Path(staging_directory.name) / f"{name}.npy",
+            mode="w+",
+            dtype=dtype,
+            shape=shape,
+        )
+        array[...] = fill_value
+        staging_arrays.append(array)
+        return array
+
+    recent_history = allocate_staging_array(
+        "recent_history",
+        (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
+        np.float32,
+    )
+    states = allocate_staging_array("states", (sample_count, input_size), np.float32)
+    next_states = allocate_staging_array("next_states", (sample_count, input_size), np.float32)
+    action_types = allocate_staging_array("action_types", (sample_count, MAX_STEPS), np.int8)
+    move_grid_x = allocate_staging_array("move_grid_x", (sample_count, MAX_STEPS), np.int8)
+    move_grid_z = allocate_staging_array("move_grid_z", (sample_count, MAX_STEPS), np.int8)
+    target_indices = allocate_staging_array("target_indices", (sample_count, MAX_STEPS), np.int16, -1)
+    wait_ticks = allocate_staging_array("wait_ticks", (sample_count, MAX_STEPS), np.int16)
+    action_mask = allocate_staging_array("action_mask", (sample_count, MAX_STEPS), np.bool_)
+    entity_type_indices = allocate_staging_array("entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
+    next_entity_type_indices = allocate_staging_array("next_entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
+    terrain_block_indices = allocate_staging_array("terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    next_terrain_block_indices = allocate_staging_array("next_terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    equipment_item_indices = allocate_staging_array("equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
+    equipment_counts = allocate_staging_array("equipment_counts", (sample_count, max_inventory_slots), np.int16)
+    next_equipment_item_indices = allocate_staging_array("next_equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
+    next_equipment_counts = allocate_staging_array("next_equipment_counts", (sample_count, max_inventory_slots), np.int16)
+    rewards = allocate_staging_array("rewards", (sample_count,), np.float32)
+    terminals = allocate_staging_array("terminals", (sample_count,), np.bool_)
     maid_uuids: list[str] = []
     game_times = np.zeros(sample_count, dtype=np.int64)
     history_rows: list[tuple[str, int, int, np.ndarray]] = []
@@ -462,7 +482,6 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         for index, name in enumerate(action_names)
     }
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         output_path,
         states=states,
@@ -494,6 +513,12 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         schema_fingerprint=np.asarray(schema["fingerprint"]),
         feature_names=np.asarray(schema["featureNames"], dtype=np.str_),
     )
+
+    for array in staging_arrays:
+        array.flush()
+        array._mmap.close()
+    staging_arrays.clear()
+    staging_directory.cleanup()
 
     return {
         "input": str(input_path),

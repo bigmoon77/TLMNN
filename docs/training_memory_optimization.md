@@ -76,4 +76,9 @@ The converter now uses two input passes:
 
 Recent-history features retain the existing per-maid chronological ordering and same-game-time grouping semantics. Only compact 16-value summaries are retained for this history pass, rather than full parsed observations and actions. The converter detects if the input file changes between passes.
 
-This reduces the Python object-graph peak substantially for large JSONL inputs. The final NumPy output arrays are still resident in host memory, and `np.savez_compressed` still compresses them during export. The next optimization should use temporary memory-mapped arrays and a bounded/chunked export path, then compare peak RSS on a representative large dataset.
+This reduces the Python object-graph peak substantially for large JSONL inputs. Large fixed-width output arrays are now staged in temporary memory-mapped files, then compressed into the final NPZ. The converter still retains compact per-record history summaries and maid identifiers in host memory; these remain candidates for a later bounded-memory pass.
+
+
+### Memory-mapped sequence dataset staging
+
+The sequence converter now creates its large fixed-width output arrays as temporary NumPy memory-mapped files in the output directory. Records are written directly into mapped pages, then the arrays are streamed into the compressed NPZ output. Mappings are flushed and closed before the temporary staging directory is removed. This reduces pressure on the Python heap and allows the operating system to page dataset buffers; it does not reduce the final NPZ size or eliminate disk I/O. The temporary staging directory requires free disk space approximately equal to the uncompressed arrays, in addition to space for the final NPZ while export is in progress.
