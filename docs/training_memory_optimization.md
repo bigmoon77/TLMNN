@@ -102,3 +102,12 @@ The output is a directory containing one standalone `.npy` file per array. This 
 `tools/training/sequence_dataset_io.py` provides one reader for both formats. The episodic-memory trainer now accepts either an NPZ file or an NPY dataset directory. Directory mappings are closed when the dataset context exits. Small metadata arrays are copied as needed by the current chronological split; large state/action arrays remain mapped while descriptors are built in chunks.
 
 This change does not yet migrate the REINFORCE replay loader. Its current NPZ loading and dtype conversion path remains a separate host-memory target. The NPY directory format also trades compression for lower peak RAM and faster random access, so it requires additional disk space. Existing NPZ datasets are not rewritten or deleted.
+
+
+### Memory-mapped REINFORCE replay loading
+
+The REINFORCE trainer now opens either legacy NPZ files or the standalone NPY directory format through the shared dataset reader. For NPY directories, arrays remain copy-on-write memory maps for the full training run. CPU tensors reference those mapped arrays; the loader no longer converts every categorical/action array into a full-dataset int64 copy.
+
+Vocabulary remapping is retained as small lookup tables and applied to each selected minibatch. Integer tensors are converted to the policy's required long dtype per batch, and equipment counts are converted to float32 per batch. Only the filtered reward vector and sample-index vector are materialized. Hostile no-op filtering now records the retained row indices instead of copying every dataset array.
+
+The NPY directory format is therefore the recommended input for large REINFORCE runs. Legacy NPZ remains supported, but NumPy must still decompress each accessed member into host memory. Episodic-memory conditioning may materialize selected state rows while building its memory features; that conditional path remains a separate optimization target.
