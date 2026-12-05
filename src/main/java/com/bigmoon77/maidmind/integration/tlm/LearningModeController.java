@@ -50,9 +50,9 @@ public final class LearningModeController {
             case INFERENCE_ONLY ->
                     "読み込み済みモデルで推論します。モデルの重みは更新しません。";
             case CONTINUOUS ->
-                    "経験データが設定件数に達するたび、バックグラウンドで方策と経験検索モデルを再学習します。方策候補は安全なタイミングで反映し、経験検索モデルは評価用候補として保存します。";
+                    "経験データが設定件数に達するたび方策をバックグラウンド学習します。Episodic背景学習・評価は learning_episodic_background_enabled が有効で、前回試行から設定件数が増えた場合だけ実行します。";
             case BATCH ->
-                    "経験データを蓄積します。/maidmind learning train で方策と経験検索モデルのバックグラウンド学習を開始します。";
+                    "経験データを蓄積します。/maidmind learning train で方策を学習します。/maidmind learning train episodic はEpisodic学習・評価も一回限り明示実行します。";
         };
     }
 }
