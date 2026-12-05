@@ -89,6 +89,7 @@ def main() -> int:
     # subset and a second normalized copy doubles the largest host allocation.
     training_descriptors -= normalization_mean[None, :]
     training_descriptors /= normalization_std[None, :]
+    training_descriptor_bytes = training_descriptors.nbytes
     tensor = torch.from_numpy(training_descriptors)
     del training_descriptors
     reward_tensor = torch.from_numpy(np.tanh(training_rewards).astype(np.float32).reshape(-1, 1))
@@ -110,7 +111,7 @@ def main() -> int:
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
         f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight} "
-        f"descriptor_bytes={training_descriptors.nbytes} "
+        f"descriptor_bytes={training_descriptor_bytes} "
         f"tensor_bytes={tensor.numel() * tensor.element_size()} "
         f"{format_host_memory_metrics()}",
         flush=True,
