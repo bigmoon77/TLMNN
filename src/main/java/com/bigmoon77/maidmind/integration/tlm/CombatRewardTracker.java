@@ -55,6 +55,54 @@ public final class CombatRewardTracker {
         reward.totalReward += amount * MaidMindConfig.REWARD_DAMAGE_DEALT_WEIGHT.get();
     }
 
+    /**
+     * Rewards active participants when multiple maids selected the same hostile target.
+     *
+     * @return number of participant sequences that received a reward
+     */
+    public int recordCoordinatedDamage(UUID targetUuid, UUID attackerUuid, float amount) {
+        if (amount <= 0.0F) {
+            return 0;
+        }
+        Set<UUID> targeters = UnifiedCombatSequenceExecutor.INSTANCE.getMaidsTargeting(targetUuid);
+        if (targeters.size() < 2) {
+            return 0;
+        }
+
+        int rewardedMaids = 0;
+        for (UUID targeter : targeters) {
+            MutableReward reward = getActiveReward(targeter);
+            if (reward == null) {
+                continue;
+            }
+            reward.totalReward += amount * MaidMindConfig.REWARD_TEAM_DAMAGE_WEIGHT.get();
+            if (!targeter.equals(attackerUuid)) {
+                reward.totalReward += amount * MaidMindConfig.REWARD_TEAM_ASSIST_WEIGHT.get();
+            }
+            rewardedMaids++;
+        }
+        return rewardedMaids;
+    }
+
+    /** Adds a shared defeat bonus when multiple active maids selected the target. */
+    public int recordCoordinatedDefeat(UUID targetUuid) {
+        Set<UUID> targeters = UnifiedCombatSequenceExecutor.INSTANCE.getMaidsTargeting(targetUuid);
+        if (targeters.size() < 2) {
+            return 0;
+        }
+
+        int rewardedMaids = 0;
+        for (UUID targeter : targeters) {
+            MutableReward reward = getActiveReward(targeter);
+            if (reward == null) {
+                continue;
+            }
+            reward.totalReward += MaidMindConfig.REWARD_TEAM_DEFEAT_BONUS.get();
+            rewardedMaids++;
+        }
+        return rewardedMaids;
+    }
+
     public void recordDamageReceived(UUID maidUuid, float amount) {
         if (amount <= 0.0F) {
             return;

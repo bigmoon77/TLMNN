@@ -108,6 +108,17 @@ public final class MaidMindTlmEvents {
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDamageDealt(attacker.getUUID(), event.getAmount());
+            if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
+                int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDamage(
+                        victim.getUUID(), attacker.getUUID(), event.getAmount()
+                );
+                if (coordinatedMaids > 0) {
+                    MaidMind.LOGGER.debug(
+                            "[CombatReward] CoordinatedDamage: target={} attacker={} participants={} amount={}",
+                            victim.getUUID(), attacker.getUUID(), coordinatedMaids, event.getAmount()
+                    );
+                }
+            }
             MaidMind.LOGGER.debug(
                     "[CombatReward] DamageDealt: maid={} target={} targetType={} amount={}",
                     attacker.getUUID(),
@@ -145,6 +156,17 @@ public final class MaidMindTlmEvents {
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDefeat(attacker.getUUID());
+            if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
+                int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDefeat(
+                        victim.getUUID()
+                );
+                if (coordinatedMaids > 0) {
+                    MaidMind.LOGGER.debug(
+                            "[CombatReward] CoordinatedDefeat: target={} participants={}",
+                            victim.getUUID(), coordinatedMaids
+                    );
+                }
+            }
             MaidMind.LOGGER.debug(
                     "[CombatReward] Defeat: maid={} target={} targetType={}",
                     attacker.getUUID(),
