@@ -367,7 +367,17 @@ def train(args: argparse.Namespace) -> None:
             "policy_gate=0.0",
             flush=True,
         )
-    data = _load_dataset(args.dataset, checkpoint)
+    with open_sequence_dataset(args.dataset) as dataset:
+        _train_with_dataset(args, checkpoint, checkpoint_upgraded, dataset)
+
+
+def _train_with_dataset(
+    args: argparse.Namespace,
+    checkpoint: dict[str, Any],
+    checkpoint_upgraded: bool,
+    dataset: Any,
+) -> None:
+    data = _load_dataset(dataset, checkpoint)
     rewards = data["rewards"]
     if rewards.numel() < 2:
         _save_unchanged_candidate(
@@ -404,11 +414,16 @@ def train(args: argparse.Namespace) -> None:
         )
         if runtime.latent_size != memory_size:
             raise ValueError("episodic memory latent size does not match policy checkpoint")
-        with np.load(args.dataset, allow_pickle=False) as raw_dataset:
-            game_times = np.asarray(raw_dataset["game_times"], dtype=np.int64)
+        if "game_times" not in data:
+            raise ValueError("memory-conditioned replay dataset is missing game_times")
+        sample_indices = data["sample_indices"]
+        if sample_indices.numel() == data["states"].shape[0]:
+            state_rows = data["states"].numpy()
+        else:
+            state_rows = data["states"].index_select(0, sample_indices).numpy()
         memory_features = compute_memory_features(
-            data["states"].numpy(),
-            game_times,
+            state_rows,
+            data["game_times"].numpy(),
             runtime,
         )
         data["episodic_memory"] = torch.from_numpy(memory_features)
