@@ -412,6 +412,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
     def test_normal_profile_skips_only_next_numeric_validation(self):
         record = self.make_record()
+        record["nextObservation"] = copy.deepcopy(record["observation"])
         record["nextObservation"]["values"] = [float("nan")]
         with self.assertRaisesRegex(ValueError, "values must contain exactly 2 numbers"):
             parse_record(record, self.schema, profile="all")
