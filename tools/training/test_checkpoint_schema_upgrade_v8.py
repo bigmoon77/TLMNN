@@ -128,6 +128,19 @@ class CheckpointSchemaUpgradeV8Tests(unittest.TestCase):
                 migrated_output[key], legacy_output[key], rtol=0.0, atol=0.0
             )
 
+        generated = migrated_model.generate(
+            migrated_states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            max_steps=2,
+            stochastic=False,
+            recent_history=recent_history,
+        )
+        self.assertIsInstance(generated, list)
+        self.assertGreaterEqual(len(generated), 1)
+
     def test_rejects_wrong_source_or_target_schema(self):
         checkpoint = dict(self.checkpoint)
         checkpoint["schema_version"] = 6
