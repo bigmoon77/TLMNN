@@ -212,6 +212,17 @@ public final class CombatRewardTracker {
         return penalty;
     }
 
+    /** Rewards reaching a safe detour after a stalled waypoint was detected. */
+    public double recordMoveRecovery(UUID maidUuid) {
+        MutableReward reward = getActiveReward(maidUuid);
+        if (reward == null) {
+            return 0.0;
+        }
+        double bonus = MaidMindConfig.REWARD_MOVE_RECOVERY_BONUS.get();
+        reward.totalReward += bonus;
+        return bonus;
+    }
+
     /** Applies a small cost for ammunition lost between two server-thread snapshots. */
     public void recordResourceConsumption(MaidSnapshot previous, MaidSnapshot current) {
         if (previous == null || current == null || !previous.uuid().equals(current.uuid())

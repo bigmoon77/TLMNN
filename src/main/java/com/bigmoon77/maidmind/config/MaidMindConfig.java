@@ -163,6 +163,13 @@ public final class MaidMindConfig {
             BUILDER.comment("Reward adjustment applied once per second when MOVE_TO_CELL makes insufficient progress.")
                     .defineInRange("reward_move_no_progress_penalty_per_second", -0.05, -1000.0, 0.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_MOVE_RECOVERY_BONUS =
+            BUILDER.comment(
+                            "Reward bonus when a maid reaches a safe detour after a stalled MOVE_TO_CELL waypoint.",
+                            "This is awarded once per successful detour, not for merely attempting recovery."
+                    )
+                    .defineInRange("reward_move_recovery_bonus", 0.05, 0.0, 1000.0);
+
     public static final ForgeConfigSpec.IntValue COMBAT_COVER_MAX_HOSTILES =
             BUILDER.comment(
                             "Maximum number of nearest hostile entities sampled for per-cell block line-of-sight exposure.",
