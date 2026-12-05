@@ -220,7 +220,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
 
             with np.load(output_path, allow_pickle=False) as dataset:
                 history = dataset["recent_history"]
-                self.assertEqual(history.shape, (2, 10, 16))
+                self.assertEqual(history.shape, (2, 30, 16))
                 earlier_row = int(np.flatnonzero(dataset["game_times"] == 100)[0])
                 later_row = int(np.flatnonzero(dataset["game_times"] == 120)[0])
                 self.assertTrue(np.all(history[earlier_row] == 0.0))

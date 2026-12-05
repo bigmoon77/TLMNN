@@ -30,10 +30,11 @@ BEGIN_SEQUENCE = ACTION_TYPE_COUNT
 SHIELD_HOLDING_FEATURE_INDEX = 13
 SHIELD_RAISED_FEATURE_INDEX = 14
 MAX_STEPS = 32
+DEFAULT_GENERATED_ACTION_STEPS = 2
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32
-RECENT_SEQUENCE_HISTORY_SIZE = 10
+RECENT_SEQUENCE_HISTORY_SIZE = 30
 RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
 
 
@@ -55,11 +56,34 @@ class SequenceDataset(Dataset):
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
             self.game_times = data["game_times"].astype(np.int64)
-            self.recent_history = (
-                data["recent_history"].astype(np.float32)
-                if "recent_history" in data.files
-                else np.zeros((self.states.shape[0], RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE), dtype=np.float32)
-            )
+            if "recent_history" in data.files:
+                stored_history = data["recent_history"].astype(np.float32)
+                if (
+                    stored_history.ndim == 3
+                    and stored_history.shape[0] == self.states.shape[0]
+                    and stored_history.shape[2] == RECENT_SEQUENCE_HISTORY_FEATURE_SIZE
+                    and stored_history.shape[1] <= RECENT_SEQUENCE_HISTORY_SIZE
+                ):
+                    self.recent_history = np.zeros(
+                        (
+                            self.states.shape[0],
+                            RECENT_SEQUENCE_HISTORY_SIZE,
+                            RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                        ),
+                        dtype=np.float32,
+                    )
+                    self.recent_history[:, -stored_history.shape[1]:] = stored_history
+                else:
+                    self.recent_history = stored_history
+            else:
+                self.recent_history = np.zeros(
+                    (
+                        self.states.shape[0],
+                        RECENT_SEQUENCE_HISTORY_SIZE,
+                        RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                    ),
+                    dtype=np.float32,
+                )
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
@@ -563,7 +587,7 @@ class UnifiedCombatPolicy(nn.Module):
         terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
-        max_steps: int = MAX_STEPS - 1,
+        max_steps: int = DEFAULT_GENERATED_ACTION_STEPS,
         stochastic: bool = False,
         episodic_memory: Tensor | None = None,
         noise_scale: float = 0.0,
