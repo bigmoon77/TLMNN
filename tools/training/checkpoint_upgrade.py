@@ -10,6 +10,7 @@ from torch import nn
 
 from unified_combat_policy import (
     RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+    RECENT_SEQUENCE_HISTORY_SIZE,
     UnifiedCombatPolicy,
 )
 
@@ -47,8 +48,26 @@ def upgrade_checkpoint_for_recent_history(
 
     model_config["recent_history_feature_size"] = RECENT_SEQUENCE_HISTORY_FEATURE_SIZE
     model = UnifiedCombatPolicy(**model_config)
+    state_dict = dict(upgraded["model_state_dict"])
+    position_key = "recent_history_position_embedding.weight"
+    history_resized = False
+    old_history_size = 0
+    if position_key in state_dict:
+        old_positions = state_dict[position_key]
+        expected_positions = model.state_dict()[position_key]
+        if old_positions.ndim != 2 or old_positions.shape[1] != expected_positions.shape[1]:
+            raise ValueError("checkpoint recent-history position embedding has an incompatible shape")
+        old_history_size = old_positions.shape[0]
+        if old_history_size > expected_positions.shape[0]:
+            raise ValueError("checkpoint recent-history position embedding is newer than this runtime")
+        if old_history_size < expected_positions.shape[0]:
+            expanded_positions = expected_positions.clone()
+            # Runtime history is right-aligned, so preserve old positions at the newest end.
+            expanded_positions[-old_history_size:] = old_positions
+            state_dict[position_key] = expanded_positions
+            history_resized = True
     incompatible = model.load_state_dict(
-        upgraded["model_state_dict"],
+        state_dict,
         strict=False,
     )
 
@@ -62,7 +81,17 @@ def upgrade_checkpoint_for_recent_history(
 
     if not missing_keys:
         upgraded["model_config"] = model_config
-        return upgraded, False
+        if history_resized:
+            upgraded["model_state_dict"] = model.state_dict()
+            upgraded["recent_sequence_working_memory"] = {
+                "enabled": True,
+                "history_size": RECENT_SEQUENCE_HISTORY_SIZE,
+                "feature_size": RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                "expanded_from_history_size": old_history_size,
+                "preserved_recent_position_embeddings": True,
+                "requires_reinforce_finetuning": True,
+            }
+        return upgraded, history_resized
 
     if "recent_history_projection.weight" in missing_keys:
         nn.init.xavier_uniform_(model.recent_history_projection.weight)
@@ -78,7 +107,7 @@ def upgrade_checkpoint_for_recent_history(
     upgraded["model_state_dict"] = model.state_dict()
     upgraded["recent_sequence_working_memory"] = {
         "enabled": True,
-        "history_size": 10,
+        "history_size": RECENT_SEQUENCE_HISTORY_SIZE,
         "feature_size": RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
         "initialized_from_legacy": True,
         "gate_initial_value": 0.0,
