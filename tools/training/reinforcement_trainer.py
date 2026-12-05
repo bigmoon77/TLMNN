@@ -27,6 +27,9 @@ from training_telemetry import (
     format_host_memory_metrics,
     reset_peak_device_memory,
 )
+REPLAY_VALIDATION_BATCH_SIZE = 4096
+
+
 from unified_combat_policy import (
     RECENT_SEQUENCE_HISTORY_SIZE,
     ATTACK_TARGET,
@@ -75,19 +78,27 @@ def _hostile_noop_mask(
     entity_feature_count = int(model_config.get("entity_feature_count", 16))
     entity_start = maid_feature_count
     entity_end = entity_start + 32 * entity_feature_count
-    entity_features = arrays["states"][:, entity_start:entity_end].reshape(
-        -1, 32, entity_feature_count
-    )
-    valid_attack_targets = (
-        (entity_features[:, :, 0] > 0.0)
-        & (entity_features[:, :, 7] > 0.0)
-        & (entity_features[:, :, 9] < 0.5)
-    ).any(axis=1)
-    return (
-        arrays["action_mask"][:, 0]
-        & np.isin(arrays["action_types"][:, 0], (END_SEQUENCE, WAIT))
-        & valid_attack_targets
-    )
+    sample_count = arrays["states"].shape[0]
+    hostile_noop = np.zeros(sample_count, dtype=np.bool_)
+    for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+        end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+        entity_features = arrays["states"][start:end, entity_start:entity_end].reshape(
+            -1, 32, entity_feature_count
+        )
+        valid_attack_targets = (
+            (entity_features[:, :, 0] > 0.0)
+            & (entity_features[:, :, 7] > 0.0)
+            & (entity_features[:, :, 9] < 0.5)
+        ).any(axis=1)
+        hostile_noop[start:end] = (
+            arrays["action_mask"][start:end, 0]
+            & np.isin(
+                arrays["action_types"][start:end, 0],
+                (END_SEQUENCE, WAIT),
+            )
+            & valid_attack_targets
+        )
+    return hostile_noop
 
 
 def _filter_hostile_noop_samples(
@@ -139,12 +150,17 @@ def _load_dataset(dataset: Any, checkpoint: dict[str, Any]) -> dict[str, Tensor]
     if "game_times" in dataset:
         arrays["game_times"] = np.asarray(dataset["game_times"], dtype=np.int64)
 
-    if not np.isfinite(arrays["states"]).all() or not np.isfinite(arrays["rewards"]).all():
-        raise ValueError("dataset contains non-finite values")
-    if not arrays["action_mask"].any(axis=1).all():
-        raise ValueError("dataset contains an empty action sequence")
     if arrays["rewards"].shape != (sample_count,):
         raise ValueError("dataset rewards must match the sample count")
+    for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+        end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+        if (
+            not np.isfinite(arrays["states"][start:end]).all()
+            or not np.isfinite(arrays["rewards"][start:end]).all()
+        ):
+            raise ValueError("dataset contains non-finite values")
+        if not arrays["action_mask"][start:end].any(axis=1).all():
+            raise ValueError("dataset contains an empty action sequence")
 
     remap_arrays = {
         "entity_type_indices": _remap_vocabulary_indices(
@@ -168,8 +184,11 @@ def _load_dataset(dataset: Any, checkpoint: dict[str, Any]) -> dict[str, Tensor]
     }
     for key, remap in remap_arrays.items():
         source_indices = arrays[key]
-        if np.any(source_indices < 0) or np.any(source_indices >= len(remap)):
-            raise ValueError(f"dataset {key} index is outside its vocabulary")
+        for start in range(0, sample_count, REPLAY_VALIDATION_BATCH_SIZE):
+            end = min(sample_count, start + REPLAY_VALIDATION_BATCH_SIZE)
+            index_batch = source_indices[start:end]
+            if np.any(index_batch < 0) or np.any(index_batch >= len(remap)):
+                raise ValueError(f"dataset {key} index is outside its vocabulary")
 
     hostile_noop = _hostile_noop_mask(arrays, checkpoint["model_config"])
     sample_indices = np.flatnonzero(~hostile_noop).astype(np.int64, copy=False)
