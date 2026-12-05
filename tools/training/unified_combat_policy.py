@@ -214,6 +214,7 @@ class UnifiedCombatPolicy(nn.Module):
         decoder_layers: int = 3,
         memory_size: int = 0,
         recent_history_feature_size: int = 0,
+        entity_feature_count: int | None = None,
     ) -> None:
         super().__init__()
         if model_width % attention_heads != 0:
@@ -224,8 +225,22 @@ class UnifiedCombatPolicy(nn.Module):
             raise ValueError(
                 "recent_history_feature_size must be zero or the supported 16 features"
             )
+        terrain_feature_count = GRID_WIDTH * GRID_WIDTH * 9
+        entity_value_count = input_size - maid_feature_count - terrain_feature_count
+        if entity_value_count <= 0 or entity_value_count % MAX_ENTITY_TARGETS != 0:
+            raise ValueError("input_size does not contain a valid fixed entity feature block")
+        inferred_entity_feature_count = entity_value_count // MAX_ENTITY_TARGETS
+        if inferred_entity_feature_count not in (12, 16):
+            raise ValueError(
+                f"unsupported entity feature count {inferred_entity_feature_count}; expected 12 or 16"
+            )
+        if entity_feature_count is not None and entity_feature_count != inferred_entity_feature_count:
+            raise ValueError("entity_feature_count does not match input_size")
+
         expected_input_size = (
-            maid_feature_count + MAX_ENTITY_TARGETS * 12 + GRID_WIDTH * GRID_WIDTH * 9
+            maid_feature_count
+            + MAX_ENTITY_TARGETS * inferred_entity_feature_count
+            + terrain_feature_count
         )
         if input_size != expected_input_size:
             raise ValueError(
@@ -234,13 +249,14 @@ class UnifiedCombatPolicy(nn.Module):
 
         self.input_size = input_size
         self.maid_feature_count = maid_feature_count
+        self.entity_feature_count = inferred_entity_feature_count
         self.inventory_slot_count = inventory_slot_count
         self.model_width = model_width
         self.memory_size = memory_size
         self.recent_history_feature_size = recent_history_feature_size
 
         self.maid_projection = nn.Linear(maid_feature_count, model_width)
-        self.entity_projection = nn.Linear(12, model_width)
+        self.entity_projection = nn.Linear(self.entity_feature_count, model_width)
         self.entity_type_embedding = nn.Embedding(
             entity_vocabulary_size, model_width, padding_idx=0
         )
@@ -341,12 +357,12 @@ class UnifiedCombatPolicy(nn.Module):
     ) -> tuple[Tensor, Tensor, Tensor | None, Tensor | None, Tensor | None]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
-        entity_end = maid_end + MAX_ENTITY_TARGETS * 12
+        entity_end = maid_end + MAX_ENTITY_TARGETS * self.entity_feature_count
         terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
 
         maid_features = states[:, :maid_end]
         entity_features = states[:, maid_end:entity_end].reshape(
-            batch_size, MAX_ENTITY_TARGETS, 12
+            batch_size, MAX_ENTITY_TARGETS, self.entity_feature_count
         )
         terrain_features = states[:, entity_end:terrain_end].reshape(
             batch_size, GRID_WIDTH * GRID_WIDTH, 9
@@ -660,10 +676,10 @@ class UnifiedCombatPolicy(nn.Module):
             )
 
         entity_start = self.maid_feature_count
-        entity_end = entity_start + MAX_ENTITY_TARGETS * 12
+        entity_end = entity_start + MAX_ENTITY_TARGETS * self.entity_feature_count
         terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
         entity_features = states[:, entity_start:entity_end].reshape(
-            batch_size, MAX_ENTITY_TARGETS, 12
+            batch_size, MAX_ENTITY_TARGETS, self.entity_feature_count
         )
         terrain_features = states[:, entity_end:terrain_end].reshape(
             batch_size, GRID_WIDTH * GRID_WIDTH, 9
@@ -1319,6 +1335,7 @@ def train(args: argparse.Namespace) -> None:
                 "model_config": {
                     "input_size": dataset.states.shape[1],
                     "maid_feature_count": maid_feature_count,
+                    "entity_feature_count": model.entity_feature_count,
                     "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
                     "terrain_block_vocabulary_size": len(
                         dataset.terrain_block_vocabulary

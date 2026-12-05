@@ -602,6 +602,23 @@ When the world learning mode is inference_only, UnifiedCombatSequenceExecutor co
 
 The guard is evaluated on the logical server thread when each movement target is issued. It is active only in inference_only; continuous and batch learning retain the existing movement behavior so exploration data collection is not silently constrained. It also applies only to unified NN combat movement, leaving normal Touhou Little Maid tasks untouched. If the owner is absent, dead, or in another dimension, the executor leaves the target unchanged because no valid owner-centered boundary can be calculated.
 
+## Maid-to-maid combat coordination
+
+Numeric observation schema v7 adds four values to every entity slot:
+
+- `ally_proximity`: sum of `exp(-distance / 16)` from the observed entity to other loaded maids, scaled by 1/8 and clamped to [0, 1].
+- `nearby_ally_count`: number of other loaded maids within 16 blocks of that entity, scaled by 1/8.
+- `mean_ally_distance`: mean distance from the entity to other loaded maids in the observing maid's 64-block perception region, normalized by 128 blocks. An empty ally set uses the maximum normalized distance.
+- `ally_targeting_count`: number of other active unified-policy sequences whose selected target is that entity, scaled by 1/8.
+
+The executor retains each sequence's selected hostile target until the sequence ends, including after a ranged projectile is launched. Observation capture can therefore expose team target agreement even while another maid is finishing its attack sequence.
+
+When at least two active sequences select the same hostile target, damage events add `reward_team_damage_weight` to each participant per damage point and `reward_team_assist_weight` to participants other than the direct attacker. A defeat adds `reward_team_defeat_bonus` to each participant. Defaults are 0.15, 0.10, and 1.0 respectively. These rewards are sequence-scoped and require a real hostile damage/defeat event; proximity alone is not rewarded.
+
+Schema v7 changes each entity slot from 12 to 16 numeric values and therefore changes the model input size. Existing v1-v6 world data and checkpoints remain untouched. The Python model infers the entity-slot width from the input size and continues to load legacy 12-feature checkpoints; v7 training creates a new 16-feature checkpoint.
+
+Sequence JSONL files, schema sidecars, converted datasets, and online episodic-memory artifacts all carry the schema version in their filenames. On the first v7 startup, an existing generic v6 schema sidecar is copied to `combat_feature_schema_v6.json` before the generic compatibility alias is updated. This keeps historical v6 sequence logs convertible without mixing them into v7 training. The dataset converter derives versioned default sidecar/output paths from `combat_action_sequences_vN.jsonl` and retains generic defaults for legacy unversioned input.
+
 ## Recent sequence working memory
 
 - The unified combat policy receives a per-maid short-term history of up to thirty previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.

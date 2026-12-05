@@ -61,6 +61,13 @@ public record CombatObservation(
 
         double radiusSquared = (double) entityRadius * entityRadius;
         AABB searchBounds = maid.getBoundingBox().inflate(entityRadius);
+        List<EntityMaid> nearbyMaids = maid.level().getEntitiesOfClass(
+                EntityMaid.class,
+                searchBounds,
+                candidate -> candidate != maid && candidate.isAlive()
+                        && !candidate.isRemoved()
+                        && maid.distanceToSqr(candidate) <= radiusSquared
+        );
         for (LivingEntity target : maid.level().getEntitiesOfClass(
                 LivingEntity.class,
                 searchBounds,
@@ -78,7 +85,7 @@ public record CombatObservation(
 
         List<EntityObservation> entities = candidates.stream()
                 .limit(MAX_OBSERVED_ENTITIES)
-                .map(target -> captureEntity(maid, target, target == owner))
+                .map(target -> captureEntity(maid, target, target == owner, nearbyMaids))
                 .toList();
 
         return new CombatObservation(
@@ -100,9 +107,28 @@ public record CombatObservation(
     private static EntityObservation captureEntity(
             EntityMaid maid,
             LivingEntity target,
-            boolean owner
+            boolean owner,
+            List<EntityMaid> nearbyMaids
     ) {
         boolean alliedMaid = target instanceof EntityMaid;
+        double allyProximity = 0.0;
+        double totalAllyDistance = 0.0;
+        int nearbyAllyCount = 0;
+        for (EntityMaid ally : nearbyMaids) {
+            double allyDistance = Math.sqrt(ally.distanceToSqr(target));
+            totalAllyDistance += allyDistance;
+            allyProximity += Math.exp(-allyDistance / 16.0);
+            if (allyDistance <= 16.0) {
+                nearbyAllyCount++;
+            }
+        }
+        double meanAllyDistance = nearbyMaids.isEmpty()
+                ? 128.0 : totalAllyDistance / nearbyMaids.size();
+        int allyTargetingCount = target instanceof net.minecraft.world.entity.monster.Enemy
+                ? UnifiedCombatSequenceExecutor.INSTANCE.getTargetingMaidCount(
+                        target.getUUID(), maid.getUUID()
+                )
+                : 0;
         return new EntityObservation(
                 target.getUUID(),
                 BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()),
@@ -121,7 +147,11 @@ public record CombatObservation(
                 owner,
                 alliedMaid,
                 !owner && !alliedMaid
-                        && target instanceof net.minecraft.world.entity.monster.Enemy
+                        && target instanceof net.minecraft.world.entity.monster.Enemy,
+                allyProximity,
+                nearbyAllyCount,
+                meanAllyDistance,
+                allyTargetingCount
         );
     }
 
@@ -142,7 +172,11 @@ public record CombatObservation(
             LineOfSightObservation lineOfSight,
             boolean owner,
             boolean maid,
-            boolean hostile
+            boolean hostile,
+            double allyProximity,
+            int nearbyAllyCount,
+            double meanAllyDistance,
+            int allyTargetingCount
     ) {
     }
 }

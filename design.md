@@ -17,6 +17,7 @@
 - Experience and generated training artifacts are scoped to the Minecraft world under `<world-save>/maidmind/`.
 - The sequence experience JSONL and feature schema are the source data for conversion and training.
 - The active policy checkpoint is configured separately and must remain compatible with the current schema. The automatic checkpoint filename includes the numeric feature-schema version, preserving older incompatible checkpoints.
+- Feature sidecars, sequence JSONL files, converted NPZ datasets, and online episodic-memory artifacts use the same schema-version suffix. The generic `combat_feature_schema.json` remains a compatibility alias; before updating it, startup preserves an existing older sidecar as `combat_feature_schema_vN.json`.
 - Schema v1-v6 checkpoints remain readable through their existing top-level schema fields. Starting with schema v7, checkpoints must include explicit metadata (`metadata_version`, `model_format_version`, model architecture, feature-schema version, categorical-schema version, and schema fingerprint); conflicting duplicated fields or unknown format versions are rejected.
 - Existing experience, schema, and checkpoint files must be preserved during configuration/path fixes.
 
@@ -119,6 +120,15 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 - When no NN sequence is active, the original TLM teleport implementation runs unchanged.
 - The owner-distance penalty is sampled once per second during an active sequence. It starts beyond `reward_owner_distance_start`, grows exponentially, and is capped by `reward_owner_distance_max_per_second`.
 - The penalty pauses while hostiles are nearby and ignores absent, dead, unloaded, or cross-dimension owners. Idle time is excluded from the sequence reward.
+
+## Maid-to-maid combat coordination
+
+- Each observed entity slot includes four coordination values: exponential ally proximity (sum of `exp(-distance / 16)` over other loaded maids), count of maids within 16 blocks of that entity, mean distance to other loaded maids, and count of other active unified-policy sequences committed to that entity.
+- Allied-maid proximity is measured from each ally to the observed entity, not from the observing maid to its allies. Values are normalized and clamped in the numeric schema; no absolute maid coordinates are exposed.
+- A sequence's selected hostile target is tracked from its first planned `ATTACK_TARGET` token until sequence completion/cancellation. This includes the interval after a ranged projectile is launched, so other maids can observe and receive credit for coordinated attacks.
+- When at least two active sequences select the same hostile target, damage grants configurable shared focus-fire reward to all active participants and an additional assist reward to participants other than the direct attacker. Defeating that target grants a configurable shared defeat bonus.
+- Proximity/count/distance inputs and focus-fire/assist rewards are separate signals. Being near a target or ally alone does not produce combat reward.
+- The four per-enemy features advance the numeric observation schema to v7. Existing v1-v6 datasets and checkpoints remain preserved and isolated; v7 receives a fresh checkpoint/dataset and must be trained with the new feature layout.
 
 ## Recent sequence working memory
 

@@ -521,6 +521,29 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     }
 
 
+def _extract_input_schema_version(input_path: Path) -> int | None:
+    """Read the version suffix from combat_action_sequences_vN[.training].jsonl."""
+    stem = input_path.stem
+    if "_v" not in stem:
+        return None
+    version_text = stem.rsplit("_v", 1)[1].split(".", 1)[0]
+    return int(version_text) if version_text.isdigit() else None
+
+
+def default_schema_path(input_path: Path) -> Path:
+    version = _extract_input_schema_version(input_path)
+    if version is None:
+        return input_path.with_name("combat_feature_schema.json")
+    return input_path.with_name(f"combat_feature_schema_v{version}.json")
+
+
+def default_output_path(input_path: Path) -> Path:
+    version = _extract_input_schema_version(input_path)
+    if version is None:
+        return input_path.with_name("combat_sequence_dataset.npz")
+    return input_path.with_name(f"combat_sequence_dataset_v{version}.npz")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
@@ -529,8 +552,8 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
     args = parser.parse_args()
 
-    schema_path = args.schema or args.input.with_name("combat_feature_schema.json")
-    output_path = args.output or args.input.with_name("combat_sequence_dataset.npz")
+    schema_path = args.schema or default_schema_path(args.input)
+    output_path = args.output or default_output_path(args.input)
     try:
         summary = convert_dataset(args.input, schema_path, output_path, args.strict)
     except DatasetError as exc:

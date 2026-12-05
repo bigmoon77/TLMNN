@@ -180,6 +180,18 @@ public final class MaidMindConfig {
             BUILDER.comment("Maximum absolute ally-cohesion reward per completed sequence.")
                     .defineInRange("reward_formation_ally_max_abs", 0.25, 0.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_TEAM_DAMAGE_WEIGHT =
+            BUILDER.comment("Additional reward per damage point when at least two maids are committed to the same hostile target.")
+                    .defineInRange("reward_team_damage_weight", 0.15, -100.0, 100.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_TEAM_ASSIST_WEIGHT =
+            BUILDER.comment("Additional reward per damage point for a coordinated maid other than the maid that dealt the damage.")
+                    .defineInRange("reward_team_assist_weight", 0.10, -100.0, 100.0);
+
+    public static final ForgeConfigSpec.DoubleValue REWARD_TEAM_DEFEAT_BONUS =
+            BUILDER.comment("Shared bonus when at least two active maids selected the same hostile target and it is defeated.")
+                    .defineInRange("reward_team_defeat_bonus", 1.0, -1000.0, 1000.0);
+
     public static final ForgeConfigSpec.IntValue LEARNING_CONTINUOUS_SAMPLE_THRESHOLD =
             BUILDER.comment(
                             "Number of newly recorded sequences required before continuous training starts.",

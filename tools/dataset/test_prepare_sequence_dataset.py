@@ -9,10 +9,31 @@ from pathlib import Path
 
 import numpy as np
 
-from prepare_sequence_dataset import convert_dataset, parse_record
+from prepare_sequence_dataset import (
+    convert_dataset,
+    default_output_path,
+    default_schema_path,
+    parse_record,
+)
 
 
 class SequenceDatasetRecordTests(unittest.TestCase):
+    def test_versioned_input_uses_versioned_schema_and_dataset_paths(self):
+        input_path = Path("combat_action_sequences_v7.jsonl")
+        self.assertEqual(
+            default_schema_path(input_path).name,
+            "combat_feature_schema_v7.json",
+        )
+        self.assertEqual(
+            default_output_path(input_path).name,
+            "combat_sequence_dataset_v7.npz",
+        )
+
+    def test_legacy_input_keeps_generic_default_paths(self):
+        input_path = Path("combat_action_sequences.jsonl")
+        self.assertEqual(default_schema_path(input_path).name, "combat_feature_schema.json")
+        self.assertEqual(default_output_path(input_path).name, "combat_sequence_dataset.npz")
+
     def setUp(self):
         self.schema = {
             "schemaVersion": 2,
