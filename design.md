@@ -2,7 +2,7 @@
 
 ## Runtime architecture
 - Minecraft 1.20.1 / Forge / Java 17.
-- The unified combat policy is a single neural policy that observes the maid and environment and generates complete movement-and-attack action sequences.
+- The unified combat policy is a single neural policy that observes the maid and environment and generates short movement-and-attack action sequences of at most two actions plus an END_SEQUENCE token. A fresh observation is requested after each completed short sequence.
 - During inference_only, NN movement destinations are projected onto a horizontal owner-centered radius based on the smaller of server view distance and simulation distance, minus one chunk of safety margin. The guard covers waypoint movement and attack pursuit; learning modes and normal TLM tasks retain their existing movement behavior.
 - Minecraft entity and world access stays on the logical server thread.
 - Combat-event and survival rewards are accumulated only inside an active sequence reward window. Policy sequences and bootstrap demonstrations use generation-tagged windows so a demonstration cannot drain or consume a newer policy sequence's rewards. Demonstrations open a reward window only when no policy sequence is active; optional demonstrations overlapping policy execution retain their action labels with zero demonstration reward.
@@ -122,9 +122,9 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 
 ## Recent sequence working memory
 
-- The unified combat policy receives a per-maid short-term history of up to ten previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.
+- The unified combat policy receives a per-maid short-term history of up to thirty previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.
 - Runtime history is maintained in memory on the logical server thread and updated only after a complete sequence has been recorded. It is reset when the inference runtime starts/stops; no world save, experience log, or checkpoint is rewritten to seed the live buffer.
 - Dataset conversion reconstructs strictly earlier history entries per maid in game-time order from the existing append-only sequence log. Histories are left-padded with zeros and never include the sample being predicted.
-- The policy projects ten ordered 16-feature summaries and uses decoder-to-history multi-head cross-attention. A scalar gate controls the attention residual and starts at zero, so upgrading a legacy checkpoint preserves its original policy outputs exactly until REINFORCE learns to use history.
+- The policy projects thirty ordered 16-feature summaries and uses decoder-to-history multi-head cross-attention. A scalar gate controls the attention residual and starts at zero, so upgrading a legacy checkpoint preserves its original policy outputs exactly until REINFORCE learns to use history.
 - Inference automatically expands legacy checkpoints in memory. To persist the migration, run `py tools/training/upgrade_checkpoint_recent_history.py --checkpoint <checkpoint-path> --in-place`; the script creates a `.pre_recent_history.bak` backup and verifies the converted checkpoint before replacing the original. The observation schema and existing model weights remain unchanged.
 - This short-term context is separate from optional Episodic Memory retrieval. The two may be used together.
