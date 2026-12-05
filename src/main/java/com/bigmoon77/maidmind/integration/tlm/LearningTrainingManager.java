@@ -241,8 +241,11 @@ public final class LearningTrainingManager {
         episodicBackgroundState = new EpisodicBackgroundState(episodicBackgroundStatePath);
         try {
             episodicBackgroundState.load();
+            if (!Files.exists(episodicBackgroundStatePath)) {
+                episodicBackgroundState.initializeBaseline(countExperiences());
+            }
         } catch (IOException exception) {
-            MaidMind.LOGGER.error("[Learning][EpisodicMemory] Could not load persisted background state: {}",
+            MaidMind.LOGGER.error("[Learning][EpisodicMemory] Could not load or initialize persisted background state: {}",
                     episodicBackgroundStatePath, exception);
         }
         lastTrainingSampleCount = 0L;
