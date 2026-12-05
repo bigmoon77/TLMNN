@@ -74,7 +74,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         )
 
         self.assertGreaterEqual(len(actions), 1)
-        self.assertLessEqual(len(actions), 32)
+        self.assertLessEqual(len(actions), 3)
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
     def test_invisible_entities_remain_in_attention_memory(self):
@@ -185,7 +185,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         terrain_blocks = torch.zeros(1, 289, 3, dtype=torch.long)
         equipment_items = torch.zeros(1, 4, dtype=torch.long)
         equipment_counts = torch.zeros(1, 4)
-        recent_history = torch.zeros(1, 10, 16)
+        recent_history = torch.zeros(1, 30, 16)
         recent_history[0, -1, 8] = 0.25
         recent_history[0, -1, 6] = 0.5
 
@@ -205,7 +205,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         )
 
         self.assertEqual(memory.shape[1], 1 + 32 + 289 + 4)
-        self.assertEqual(history_tokens.shape, (1, 10, 24))
+        self.assertEqual(history_tokens.shape, (1, 30, 24))
         self.assertTrue(history_padding[0, :-1].all())
         self.assertFalse(history_padding[0, -1].item())
         self.assertTrue(history_available[0].item())
