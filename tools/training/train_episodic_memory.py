@@ -12,6 +12,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from training_telemetry import format_host_memory_metrics
+from sequence_dataset_io import open_sequence_dataset
 from episodic_memory import (
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
@@ -25,7 +26,7 @@ from episodic_memory import (
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, required=True, help="converted combat sequence NPZ")
+    parser.add_argument("--dataset", type=Path, required=True, help="converted combat sequence NPZ or memory-mappable NPY directory")
     parser.add_argument("--checkpoint", type=Path, required=True, help="output autoencoder checkpoint")
     parser.add_argument("--memory", type=Path, required=True, help="output latent episode bank NPZ")
     parser.add_argument("--latent-size", type=int, default=64)
@@ -67,7 +68,7 @@ def main() -> int:
         dir=args.checkpoint.parent if args.checkpoint.parent.exists() else None,
     )
     descriptor_path = Path(descriptor_staging.name) / "descriptors.npy"
-    with np.load(args.dataset, allow_pickle=False) as dataset:
+    with open_sequence_dataset(args.dataset) as dataset:
         descriptors = build_episode_descriptors(
             dataset,
             batch_size=args.batch_size,
