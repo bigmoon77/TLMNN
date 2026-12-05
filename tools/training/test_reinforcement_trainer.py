@@ -1,17 +1,61 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 
 import numpy as np
 
 from reinforcement_trainer import (
+    _compute_advantages,
     _remap_vocabulary_indices,
+    _save_unchanged_candidate,
     _sequence_log_probability,
 )
 from unified_combat_policy import UnifiedCombatPolicy
 
 
 class ReinforcementTrainerTests(unittest.TestCase):
+    def test_constant_rewards_skip_reinforce_without_advantages(self) -> None:
+        advantages, reward_std = _compute_advantages(
+            torch.full((8,), -0.01),
+            advantage_clip=2.0,
+        )
+
+        self.assertIsNone(advantages)
+        self.assertLess(float(reward_std), 1.0e-6)
+
+    def test_constant_rewards_preserve_checkpoint_as_valid_candidate(self) -> None:
+        checkpoint = {
+            "schema_version": 8,
+            "model_state_dict": {"weight": torch.tensor([1.0, 2.0])},
+        }
+        rewards = torch.full((4,), -0.01)
+        reward_std = rewards.std(unbiased=False)
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output = Path(temporary_directory) / "candidate.pt"
+            _save_unchanged_candidate(checkpoint, output, rewards, reward_std)
+            saved = torch.load(output, map_location="cpu", weights_only=False)
+
+        torch.testing.assert_close(
+            saved["model_state_dict"]["weight"],
+            checkpoint["model_state_dict"]["weight"],
+            rtol=0.0,
+            atol=0.0,
+        )
+        self.assertNotIn("reinforcement_learning", saved)
+
+    def test_varied_rewards_produce_finite_clipped_advantages(self) -> None:
+        advantages, reward_std = _compute_advantages(
+            torch.tensor([-1.0, 0.0, 1.0, 2.0]),
+            advantage_clip=1.0,
+        )
+
+        self.assertIsNotNone(advantages)
+        self.assertGreater(float(reward_std), 0.0)
+        self.assertTrue(torch.isfinite(advantages).all())
+        self.assertLessEqual(float(advantages.abs().max()), 1.0)
+
     def test_vocabulary_indices_are_remapped_to_checkpoint_and_unknowns_use_padding(self) -> None:
         indices = np.asarray([0, 1, 2, 3], dtype=np.int64)
         source = ["<padding>", "minecraft:zombie", "minecraft:slime", "minecraft:creeper"]
