@@ -257,7 +257,7 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool) -> dict[str, Any]:
+def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, output_format: str = "npz") -> dict[str, Any]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -265,6 +265,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
+    if output_format not in ("npz", "npy-dir"):
+        raise DatasetError(f"Unsupported output format: {output_format}")
     schema = load_schema(schema_path)
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
@@ -482,37 +484,46 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         for index, name in enumerate(action_names)
     }
 
-    np.savez_compressed(
-        output_path,
-        states=states,
-        next_states=next_states,
-        action_types=action_types,
-        move_grid_x=move_grid_x,
-        move_grid_z=move_grid_z,
-        target_indices=target_indices,
-        wait_ticks=wait_ticks,
-        action_mask=action_mask,
-        entity_type_indices=entity_type_indices,
-        next_entity_type_indices=next_entity_type_indices,
-        terrain_block_indices=terrain_block_indices,
-        next_terrain_block_indices=next_terrain_block_indices,
-        terrain_block_vocabulary=np.asarray(["<padding>"] + terrain_block_vocabulary, dtype=np.str_),
-        entity_type_vocabulary=np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
-        equipment_item_indices=equipment_item_indices,
-        equipment_counts=equipment_counts,
-        next_equipment_item_indices=next_equipment_item_indices,
-        next_equipment_counts=next_equipment_counts,
-        equipment_vocabulary=np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
-        rewards=rewards,
-        terminals=terminals,
-        maid_uuids=np.asarray(maid_uuids, dtype=np.str_),
-        game_times=game_times,
-        recent_history=recent_history,
-        schema_version=np.asarray(schema["schemaVersion"], dtype=np.int32),
-        categorical_schema_version=np.asarray(CATEGORICAL_SCHEMA_VERSION, dtype=np.int32),
-        schema_fingerprint=np.asarray(schema["fingerprint"]),
-        feature_names=np.asarray(schema["featureNames"], dtype=np.str_),
-    )
+    output_arrays = {
+        "states": states,
+        "next_states": next_states,
+        "action_types": action_types,
+        "move_grid_x": move_grid_x,
+        "move_grid_z": move_grid_z,
+        "target_indices": target_indices,
+        "wait_ticks": wait_ticks,
+        "action_mask": action_mask,
+        "entity_type_indices": entity_type_indices,
+        "next_entity_type_indices": next_entity_type_indices,
+        "terrain_block_indices": terrain_block_indices,
+        "next_terrain_block_indices": next_terrain_block_indices,
+        "terrain_block_vocabulary": np.asarray(["<padding>"] + terrain_block_vocabulary, dtype=np.str_),
+        "entity_type_vocabulary": np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
+        "equipment_item_indices": equipment_item_indices,
+        "equipment_counts": equipment_counts,
+        "next_equipment_item_indices": next_equipment_item_indices,
+        "next_equipment_counts": next_equipment_counts,
+        "equipment_vocabulary": np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
+        "rewards": rewards,
+        "terminals": terminals,
+        "maid_uuids": np.asarray(maid_uuids, dtype=np.str_),
+        "game_times": game_times,
+        "recent_history": recent_history,
+        "schema_version": np.asarray(schema["schemaVersion"], dtype=np.int32),
+        "categorical_schema_version": np.asarray(CATEGORICAL_SCHEMA_VERSION, dtype=np.int32),
+        "schema_fingerprint": np.asarray(schema["fingerprint"]),
+        "feature_names": np.asarray(schema["featureNames"], dtype=np.str_),
+    }
+    if output_format == "npz":
+        np.savez_compressed(output_path, **output_arrays)
+    else:
+        if output_path.exists() and any(output_path.iterdir()):
+            raise DatasetError(f"Output directory is not empty: {output_path}")
+        output_path.mkdir(parents=True, exist_ok=True)
+        for name, array in output_arrays.items():
+            # np.save streams mapped arrays to disk without building another
+            # full in-memory copy of the complete dataset.
+            np.save(output_path / f"{name}.npy", array, allow_pickle=False)
 
     for array in staging_arrays:
         array.flush()
@@ -565,25 +576,27 @@ def default_schema_path(input_path: Path) -> Path:
     return input_path.with_name(f"combat_feature_schema_v{version}.json")
 
 
-def default_output_path(input_path: Path) -> Path:
+def default_output_path(input_path: Path, output_format: str = "npz") -> Path:
     version = _extract_input_schema_version(input_path)
+    suffix = ".npz" if output_format == "npz" else ".npydata"
     if version is None:
-        return input_path.with_name("combat_sequence_dataset.npz")
-    return input_path.with_name(f"combat_sequence_dataset_v{version}.npz")
+        return input_path.with_name(f"combat_sequence_dataset{suffix}")
+    return input_path.with_name(f"combat_sequence_dataset_v{version}{suffix}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
     parser.add_argument("--schema", type=Path, help="feature schema (defaults beside input)")
-    parser.add_argument("--output", type=Path, help="output .npz (defaults beside input)")
+    parser.add_argument("--output", type=Path, help="output file or directory (defaults beside input)")
+    parser.add_argument("--output-format", choices=("npz", "npy-dir"), default="npz", help="compressed NPZ or memory-mappable directory of .npy arrays")
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
     args = parser.parse_args()
 
     schema_path = args.schema or default_schema_path(args.input)
-    output_path = args.output or default_output_path(args.input)
+    output_path = args.output or default_output_path(args.input, args.output_format)
     try:
-        summary = convert_dataset(args.input, schema_path, output_path, args.strict)
+        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.output_format)
     except DatasetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
