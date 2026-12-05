@@ -764,8 +764,12 @@ public final class LearningTrainingManager {
     }
 
     private static void deleteGeneratedDirectory(Path directory) {
-        if (directory == null || !Files.isDirectory(directory)
-                || !Files.isRegularFile(directory.resolve("generation.properties"))) {
+        if (directory == null || !Files.isDirectory(directory)) {
+            return;
+        }
+        boolean completedGeneration = Files.isRegularFile(directory.resolve("generation.properties"));
+        boolean pendingGeneration = directory.getFileName().toString().startsWith(".pending-");
+        if (!completedGeneration && !pendingGeneration) {
             return;
         }
         try (java.util.stream.Stream<Path> paths = Files.walk(directory)) {
