@@ -77,6 +77,41 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertLessEqual(len(actions), 3)
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
+    def test_batched_generation_returns_independent_sequences(self):
+        input_size = 17 + 32 * 12 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+        states = torch.zeros(2, input_size)
+        entity_start = 17
+        states[:, entity_start] = 1.0
+        states[:, entity_start + 7] = 1.0
+        terrain_start = entity_start + 32 * 12
+        states[:, terrain_start] = 1.0
+        states[:, terrain_start + 3] = 1.0
+        entity_types = torch.zeros(2, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(2, 289, 3, dtype=torch.long)
+        equipment_items = torch.zeros(2, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(2, 4)
+
+        actions = model.generate(
+            states, entity_types, terrain_blocks, equipment_items, equipment_counts
+        )
+        self.assertEqual(len(actions), 2)
+        self.assertTrue(
+            all(sequence[-1]["actionType"] == "END_SEQUENCE" for sequence in actions)
+        )
+        self.assertTrue(all(1 <= len(sequence) <= 3 for sequence in actions))
+
     def test_invisible_entities_remain_in_attention_memory(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
@@ -164,7 +199,6 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(outputs["action_types"]).all())
         self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
 
-
     def test_recent_sequence_history_uses_gated_cross_attention(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
@@ -250,7 +284,9 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertFalse(set(training) & set(validation))
         for game_time in np.unique(game_times):
             indices = set(np.flatnonzero(game_times == game_time).tolist())
-            self.assertTrue(indices.issubset(set(training)) or indices.issubset(set(validation)))
+            self.assertTrue(
+                indices.issubset(set(training)) or indices.issubset(set(validation))
+            )
 
     def test_single_contiguous_episode_uses_chronological_fallback(self):
         game_times = np.asarray([0, 20, 40, 60])
@@ -265,12 +301,24 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertEqual(mode, "chronological_fallback")
         self.assertEqual(episode_count, 1)
         self.assertEqual([game_times[index] for index in validation], [60])
-        self.assertTrue(max(game_times[index] for index in training) < min(
-            game_times[index] for index in validation
-        ))
+        self.assertTrue(
+            max(game_times[index] for index in training)
+            < min(game_times[index] for index in validation)
+        )
 
     def test_rare_action_classes_receive_higher_bounded_weights(self):
-        action_types = np.asarray([[MOVE_TO_CELL, MOVE_TO_CELL, MOVE_TO_CELL, END_SEQUENCE, ATTACK_TARGET, WAIT]])
+        action_types = np.asarray(
+            [
+                [
+                    MOVE_TO_CELL,
+                    MOVE_TO_CELL,
+                    MOVE_TO_CELL,
+                    END_SEQUENCE,
+                    ATTACK_TARGET,
+                    WAIT,
+                ]
+            ]
+        )
         action_mask = np.ones_like(action_types, dtype=np.bool_)
 
         weights, counts = _build_action_class_weights(
@@ -307,10 +355,12 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         terrain_blocks = torch.zeros(batch_size, 289, 3, dtype=torch.long)
         equipment_items = torch.zeros(batch_size, 4, dtype=torch.long)
         equipment_counts = torch.zeros(batch_size, 4)
-        action_types = torch.tensor([
-            [MOVE_TO_CELL, ATTACK_TARGET, WAIT, END_SEQUENCE],
-            [ATTACK_TARGET, MOVE_TO_CELL, WAIT, END_SEQUENCE],
-        ])
+        action_types = torch.tensor(
+            [
+                [MOVE_TO_CELL, ATTACK_TARGET, WAIT, END_SEQUENCE],
+                [ATTACK_TARGET, MOVE_TO_CELL, WAIT, END_SEQUENCE],
+            ]
+        )
         move_x = torch.tensor([[1, 0, 0, 0], [0, -1, 0, 0]])
         move_z = torch.tensor([[0, 0, 0, 0], [0, 1, 0, 0]])
         targets = torch.tensor([[-1, 0, -1, -1], [1, -1, -1, -1]])
@@ -341,8 +391,12 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         loss.backward()
 
         self.assertTrue(torch.isfinite(loss))
-        self.assertEqual(outputs["action_types"].shape, (batch_size, sequence_length, 6))
-        self.assertEqual(outputs["move_cells"].shape, (batch_size, sequence_length, 289))
+        self.assertEqual(
+            outputs["action_types"].shape, (batch_size, sequence_length, 6)
+        )
+        self.assertEqual(
+            outputs["move_cells"].shape, (batch_size, sequence_length, 289)
+        )
         self.assertIsNotNone(model.environment_encoder.layers[0].linear1.weight.grad)
         self.assertIsNotNone(model.sequence_decoder.layers[0].linear1.weight.grad)
 

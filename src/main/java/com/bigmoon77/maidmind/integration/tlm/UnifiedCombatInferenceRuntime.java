@@ -8,7 +8,10 @@ import net.minecraft.server.MinecraftServer;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -268,7 +271,32 @@ public final class UnifiedCombatInferenceRuntime {
         }
         tickCounter = 0;
 
-        for (EntityMaid maid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
+        List<EntityMaid> trackedMaids = new ArrayList<>(
+                MaidObservationManager.INSTANCE.getTrackedMaids()
+        );
+        List<? extends net.minecraft.server.level.ServerPlayer> onlinePlayers =
+                minecraftServer.getPlayerList().getPlayers();
+        if (!onlinePlayers.isEmpty()) {
+            trackedMaids.sort(Comparator.comparingDouble(
+                    maid -> nearestPlayerDistanceSquared(maid, onlinePlayers)
+            ));
+        }
+
+        record PendingRequest(
+                EntityMaid maid,
+                CombatObservation observation,
+                CombatObservationEncoder.EncodedCombatObservation encoded,
+                UUID maidUuid,
+                long captureElapsedNanos,
+                long encodeElapsedNanos,
+                boolean stochastic,
+                double noiseScale,
+                List<List<Double>> recentHistory
+        ) {
+        }
+
+        List<PendingRequest> pendingRequests = new ArrayList<>();
+        for (EntityMaid maid : trackedMaids) {
             UUID maidUuid = maid.getUUID();
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maidUuid)) {
                 continue;
@@ -281,13 +309,11 @@ public final class UnifiedCombatInferenceRuntime {
             try {
                 long captureStartedNanos = System.nanoTime();
                 CombatObservation observation = CombatObservation.capture(maid);
-                long captureObservationElapsedNanos = System.nanoTime() - captureStartedNanos;
+                long captureElapsedNanos = System.nanoTime() - captureStartedNanos;
                 long encodeStartedNanos = System.nanoTime();
                 CombatObservationEncoder.EncodedCombatObservation encoded =
                         CombatObservationEncoder.defaultEncoder().encode(observation);
                 long encodeElapsedNanos = System.nanoTime() - encodeStartedNanos;
-                long submittedNanos = System.nanoTime();
-                inFlightMaids.add(maidUuid);
                 UnifiedPolicyAttackTask policyTask =
                         (UnifiedPolicyAttackTask) maid.getTask();
                 double noiseScale = policyTask.getExplorationNoiseScale();
@@ -295,25 +321,50 @@ public final class UnifiedCombatInferenceRuntime {
                 boolean stochastic = (policyTask.isStochasticExploration()
                         && learningMode != LearningMode.INFERENCE_ONLY)
                         || (noiseScale == 0.0 && learningMode == LearningMode.CONTINUOUS);
-                policyProcess.submit(
+                inFlightMaids.add(maidUuid);
+                pendingRequests.add(new PendingRequest(
+                        maid,
+                        observation,
                         encoded,
+                        maidUuid,
+                        captureElapsedNanos,
+                        encodeElapsedNanos,
                         stochastic,
                         noiseScale,
                         RecentSequenceHistory.get(maidUuid)
-                )
-                        .whenComplete((inferenceResult, exception) -> {
+                ));
+            } catch (RuntimeException exception) {
+                MaidMind.LOGGER.warn(
+                        "[UnifiedPolicy] Failed to capture observation: maid={}",
+                        maidUuid,
+                        exception
+                );
+            }
+        }
+
+        // Submit only after capture is complete so the worker's short microbatch window
+        // sees the full distance-sorted set instead of timing out during the next capture.
+        for (PendingRequest pendingRequest : pendingRequests) {
+            long submittedNanos = System.nanoTime();
+            try {
+                policyProcess.submit(
+                        pendingRequest.encoded(),
+                        pendingRequest.stochastic(),
+                        pendingRequest.noiseScale(),
+                        pendingRequest.recentHistory()
+                ).whenComplete((inferenceResult, exception) -> {
                     try {
                         long callbackReceivedNanos = System.nanoTime();
                         long roundTripElapsedNanos = callbackReceivedNanos - submittedNanos;
                         minecraftServer.execute(() -> completeInference(
-                                maid,
-                                observation,
-                                maidUuid,
-                                observation.gameTime(),
+                                pendingRequest.maid(),
+                                pendingRequest.observation(),
+                                pendingRequest.maidUuid(),
+                                pendingRequest.observation().gameTime(),
                                 inferenceResult,
                                 exception,
-                                captureObservationElapsedNanos,
-                                encodeElapsedNanos,
+                                pendingRequest.captureElapsedNanos(),
+                                pendingRequest.encodeElapsedNanos(),
                                 roundTripElapsedNanos,
                                 System.nanoTime() - callbackReceivedNanos
                         ));
@@ -322,14 +373,28 @@ public final class UnifiedCombatInferenceRuntime {
                     }
                 });
             } catch (RuntimeException exception) {
-                inFlightMaids.remove(maidUuid);
+                inFlightMaids.remove(pendingRequest.maidUuid());
                 MaidMind.LOGGER.warn(
                         "[UnifiedPolicy] Failed to submit observation: maid={}",
-                        maidUuid,
+                        pendingRequest.maidUuid(),
                         exception
                 );
             }
         }
+    }
+
+    private static double nearestPlayerDistanceSquared(
+            EntityMaid maid,
+            List<? extends net.minecraft.server.level.ServerPlayer> onlinePlayers
+    ) {
+        double nearestDistanceSquared = Double.POSITIVE_INFINITY;
+        for (net.minecraft.server.level.ServerPlayer player : onlinePlayers) {
+            nearestDistanceSquared = Math.min(
+                    nearestDistanceSquared,
+                    maid.distanceToSqr(player)
+            );
+        }
+        return nearestDistanceSquared;
     }
 
     private void completeInference(

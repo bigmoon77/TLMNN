@@ -30,16 +30,19 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
             "decoder_layers": 1,
         }
         model = UnifiedCombatPolicy(**model_config)
-        torch.save({
-            "model_state_dict": model.state_dict(),
-            "model_config": model_config,
-            "schema_version": 2,
-            "categorical_schema_version": 2,
-            "schema_fingerprint": "test-schema",
-            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
-            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
-            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
-        }, self.checkpoint_path)
+        torch.save(
+            {
+                "model_state_dict": model.state_dict(),
+                "model_config": model_config,
+                "schema_version": 2,
+                "categorical_schema_version": 2,
+                "schema_fingerprint": "test-schema",
+                "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+                "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+                "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+            },
+            self.checkpoint_path,
+        )
         self.inference = UnifiedPolicyInference(self.checkpoint_path, "cpu")
 
     def tearDown(self):
@@ -104,6 +107,25 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
 
+    def test_predict_batch_runs_multiple_observations(self):
+        observations = [self.make_observation(), self.make_observation()]
+        history_entry = [0.0] * 16
+        history_entry[0] = 0.5
+        history_entry[8] = 0.25
+        observations[1]["recentSequenceHistory"] = [history_entry]
+        observations[1]["stochastic"] = True
+        observations[1]["noiseScale"] = 0.2
+        responses = self.inference.predict_batch(observations)
+        self.assertEqual(len(responses), 2)
+        self.assertTrue(all(response["ok"] for response in responses))
+        self.assertTrue(all(response["batchSize"] == 2 for response in responses))
+        self.assertTrue(
+            all(
+                response["actions"][-1]["actionType"] == "END_SEQUENCE"
+                for response in responses
+            )
+        )
+
     def test_predict_accepts_recent_sequence_history(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model_config = {
@@ -121,16 +143,19 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         }
         model = UnifiedCombatPolicy(**model_config)
         checkpoint_path = Path(self.temporary_directory.name) / "history-policy.pt"
-        torch.save({
-            "model_state_dict": model.state_dict(),
-            "model_config": model_config,
-            "schema_version": 2,
-            "categorical_schema_version": 2,
-            "schema_fingerprint": "test-schema",
-            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
-            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
-            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
-        }, checkpoint_path)
+        torch.save(
+            {
+                "model_state_dict": model.state_dict(),
+                "model_config": model_config,
+                "schema_version": 2,
+                "categorical_schema_version": 2,
+                "schema_fingerprint": "test-schema",
+                "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+                "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+                "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+            },
+            checkpoint_path,
+        )
         inference = UnifiedPolicyInference(checkpoint_path, "cpu")
         observation = self.make_observation()
         summary = [0.0] * 16
@@ -184,32 +209,38 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         }
         policy = UnifiedCombatPolicy(**model_config)
         memory_policy_path = Path(self.temporary_directory.name) / "memory-policy.pt"
-        torch.save({
-            "model_state_dict": policy.state_dict(),
-            "model_config": model_config,
-            "schema_version": 2,
-            "categorical_schema_version": 2,
-            "schema_fingerprint": "test-schema",
-            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
-            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
-            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
-        }, memory_policy_path)
+        torch.save(
+            {
+                "model_state_dict": policy.state_dict(),
+                "model_config": model_config,
+                "schema_version": 2,
+                "categorical_schema_version": 2,
+                "schema_fingerprint": "test-schema",
+                "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+                "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+                "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+            },
+            memory_policy_path,
+        )
 
         query_encoder = ObservationQueryTwoHeadEncoder(input_size, latent_size=64)
         state = torch.zeros(1, input_size)
         with torch.inference_mode():
             query_vector = query_encoder(state).cpu().numpy()[0]
         query_checkpoint_path = Path(self.temporary_directory.name) / "query.pt"
-        torch.save({
-            "format_version": 4,
-            "schema_fingerprint": "test-schema",
-            "observation_size": input_size,
-            "latent_size": 64,
-            "training_indices": [0],
-            "normalization_mean": [0.0] * input_size,
-            "normalization_std": [1.0] * input_size,
-            "model_state_dict": query_encoder.state_dict(),
-        }, query_checkpoint_path)
+        torch.save(
+            {
+                "format_version": 4,
+                "schema_fingerprint": "test-schema",
+                "observation_size": input_size,
+                "latent_size": 64,
+                "training_indices": [0],
+                "normalization_mean": [0.0] * input_size,
+                "normalization_std": [1.0] * input_size,
+                "model_state_dict": query_encoder.state_dict(),
+            },
+            query_checkpoint_path,
+        )
         memory_path = Path(self.temporary_directory.name) / "memory.npz"
         np.savez_compressed(
             memory_path,
