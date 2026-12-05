@@ -410,7 +410,15 @@ public final class LearningTrainingManager {
         AtomicLong activationQueuedNanos = new AtomicLong();
         AtomicBoolean activationCompleted = new AtomicBoolean(false);
         AtomicBoolean trainingFinalized = new AtomicBoolean(false);
+        boolean explicitEpisodicAttemptRecorded = false;
         try {
+            if (forceEpisodic) {
+                if (episodicBackgroundState == null) {
+                    throw new IOException("Episodic background state is not initialized");
+                }
+                episodicBackgroundState.recordAttempt(sampleCount);
+                explicitEpisodicAttemptRecorded = true;
+            }
             phase = "データセット変換";
             runCommand(
                     "dataset_conversion",
@@ -539,6 +547,15 @@ public final class LearningTrainingManager {
             if (!trainingSucceeded) {
                 activationQueued.set(false);
             }
+            if (forceEpisodic && explicitEpisodicAttemptRecorded
+                    && episodicBackgroundState != null
+                    && "実行中".equals(episodicBackgroundState.lastStatus())) {
+                try {
+                    episodicBackgroundState.recordFailure();
+                } catch (IOException stateException) {
+                    exception.addSuppressed(stateException);
+                }
+            }
             if (stopping || server == null) {
                 lastResult = "サーバー終了により中断";
                 phase = "中断";
@@ -614,7 +631,9 @@ public final class LearningTrainingManager {
             if (episodicBackgroundState == null) {
                 throw new IOException("Episodic background state is not initialized");
             }
-            episodicBackgroundState.recordAttempt(sampleCount);
+            if (!forceRun) {
+                episodicBackgroundState.recordAttempt(sampleCount);
+            }
             if (!Files.isRegularFile(episodicMemoryTrainerScript)
                     || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
                 throw new IOException("Episodic trainer or evaluator script is unavailable");
