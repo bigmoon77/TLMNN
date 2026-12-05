@@ -21,7 +21,11 @@ from torch.nn import functional as F
 from checkpoint_metadata import resolve_checkpoint_version
 from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
-from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
+from training_telemetry import (
+    format_device_memory_metrics,
+    format_host_memory_metrics,
+    reset_peak_device_memory,
+)
 from unified_combat_policy import (
     RECENT_SEQUENCE_HISTORY_SIZE,
     ATTACK_TARGET,
@@ -366,7 +370,7 @@ def train(args: argparse.Namespace) -> None:
     print(
         f"training_started samples={sample_count} epochs={args.epochs} "
         f"batch_size={args.batch_size} batches_per_epoch={math.ceil(sample_count / args.batch_size)} "
-        f"device={device}",
+        f"device={device} {format_host_memory_metrics()}",
         flush=True,
     )
 
@@ -402,7 +406,7 @@ def train(args: argparse.Namespace) -> None:
             f"reward_std={reward_std.item():.6f} device={device} "
             f"epoch_seconds={time.perf_counter() - epoch_started:.2f} "
             f"samples_per_second={sample_count / max(time.perf_counter() - epoch_started, 1.0e-6):.1f} "
-            f"{format_device_memory_metrics(device)}",
+            f"{format_device_memory_metrics(device)} {format_host_memory_metrics()}",
             flush=True,
         )
         if mean_loss < best_loss:
