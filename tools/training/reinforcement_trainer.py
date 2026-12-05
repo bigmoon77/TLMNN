@@ -198,9 +198,24 @@ def _move_training_tensors_to_device(
     advantages: Tensor,
     device: torch.device,
 ) -> tuple[dict[str, Tensor], Tensor]:
-    """Keep every tensor indexed by the device-side batch permutation on-device."""
+    """Move a complete dataset to a device (kept for compatibility and tests)."""
     moved_data = {key: value.to(device) for key, value in data.items()}
     return moved_data, advantages.to(device)
+
+
+def _move_batch_to_device(
+    data: dict[str, Tensor],
+    advantages: Tensor,
+    indices: Tensor,
+    device: torch.device,
+) -> tuple[dict[str, Tensor], Tensor]:
+    """Gather one CPU minibatch, then transfer only that minibatch to the device."""
+    batch = {
+        key: value.index_select(0, indices).to(device, non_blocking=False)
+        for key, value in data.items()
+        if key != "rewards"
+    }
+    return batch, advantages.index_select(0, indices).to(device, non_blocking=False)
 
 
 def _sequence_log_probability(
@@ -331,7 +346,9 @@ def train(args: argparse.Namespace) -> None:
             runtime,
         )
         data["episodic_memory"] = torch.from_numpy(memory_features)
-    data, advantages = _move_training_tensors_to_device(data, advantages, device)
+    # Keep the full replay dataset and its advantages in host memory. Only the
+    # current minibatch is transferred to the accelerator, bounding VRAM use
+    # independently of the total number of collected experiences.
     model = UnifiedCombatPolicy(**model_config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     optimizer = torch.optim.AdamW(
@@ -341,7 +358,7 @@ def train(args: argparse.Namespace) -> None:
     )
 
     sample_count = rewards.shape[0]
-    generator = torch.Generator(device=device).manual_seed(args.seed)
+    generator = torch.Generator(device="cpu").manual_seed(args.seed)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     best_loss = math.inf
     reset_peak_device_memory(device)
@@ -356,13 +373,17 @@ def train(args: argparse.Namespace) -> None:
     for epoch in range(1, args.epochs + 1):
         epoch_started = time.perf_counter()
         model.train()
-        permutation = torch.randperm(sample_count, generator=generator, device=device)
+        permutation = torch.randperm(sample_count, generator=generator)
         epoch_loss = 0.0
         batch_count = 0
         for start in range(0, sample_count, args.batch_size):
             indices = permutation[start:start + args.batch_size]
-            batch = {key: value[indices] for key, value in data.items() if key != "rewards"}
-            batch_advantages = advantages[indices]
+            batch, batch_advantages = _move_batch_to_device(
+                data,
+                advantages,
+                indices,
+                device,
+            )
             log_probs, entropy = _sequence_log_probability(model, batch)
             policy_loss = -(batch_advantages.detach() * log_probs).mean()
             loss = policy_loss - args.entropy_coefficient * entropy.mean()
