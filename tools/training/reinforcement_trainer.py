@@ -154,6 +154,16 @@ def _save_unchanged_candidate(
     )
 
 
+def _move_training_tensors_to_device(
+    data: dict[str, Tensor],
+    advantages: Tensor,
+    device: torch.device,
+) -> tuple[dict[str, Tensor], Tensor]:
+    """Keep every tensor indexed by the device-side batch permutation on-device."""
+    moved_data = {key: value.to(device) for key, value in data.items()}
+    return moved_data, advantages.to(device)
+
+
 def _sequence_log_probability(
     model: UnifiedCombatPolicy,
     batch: dict[str, Tensor],
@@ -253,7 +263,7 @@ def train(args: argparse.Namespace) -> None:
             runtime,
         )
         data["episodic_memory"] = torch.from_numpy(memory_features)
-    data = {key: value.to(device) for key, value in data.items()}
+    data, advantages = _move_training_tensors_to_device(data, advantages, device)
     model = UnifiedCombatPolicy(**model_config).to(device)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     optimizer = torch.optim.AdamW(
