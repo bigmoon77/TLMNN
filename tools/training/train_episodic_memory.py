@@ -16,7 +16,6 @@ from episodic_memory import (
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
     fit_descriptor_normalizer,
-    normalize_descriptors,
     semantic_contrastive_loss,
     split_episodes_by_maid_time,
     vicreg_regularization_loss,
