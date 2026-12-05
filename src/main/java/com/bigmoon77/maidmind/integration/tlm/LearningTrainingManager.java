@@ -57,10 +57,7 @@ public final class LearningTrainingManager {
     private Path policyTrainerScript;
     private Path episodicMemoryTrainerScript;
     private Path episodicMemoryEvaluatorScript;
-    private Path episodicMemoryCheckpointPath;
-    private Path episodicMemoryBankPath;
-    private Path episodicMemoryEvaluationCsvPath;
-    private Path episodicBackgroundStatePath;
+       private Path episodicBackgroundStatePath;
     private Path episodicCandidateDirectory;
     private EpisodicBackgroundState episodicBackgroundState;
     private Path workerScriptPath;
@@ -95,10 +92,7 @@ public final class LearningTrainingManager {
         policyTrainerScript = null;
         episodicMemoryTrainerScript = null;
         episodicMemoryEvaluatorScript = null;
-        episodicMemoryCheckpointPath = null;
-        episodicMemoryBankPath = null;
-        episodicMemoryEvaluationCsvPath = null;
-        episodicBackgroundStatePath = null;
+           episodicBackgroundStatePath = null;
         episodicCandidateDirectory = null;
         episodicBackgroundState = null;
         workerScriptPath = null;
@@ -227,16 +221,7 @@ public final class LearningTrainingManager {
         policyTrainerScript = trainingDirectory.resolve("unified_combat_policy.py");
         episodicMemoryTrainerScript = trainingDirectory.resolve("train_observation_query_encoder.py");
         episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
-        episodicMemoryCheckpointPath = experiencePath.resolveSibling(
-                "episodic_memory_query_online" + schemaVersionSuffix + ".pt"
-        );
-        episodicMemoryBankPath = experiencePath.resolveSibling(
-                "episodic_memory_bank_query_online" + schemaVersionSuffix + ".npz"
-        );
-        episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling(
-                "episodic_memory_online_reranking" + schemaVersionSuffix + ".csv"
-        );
-        episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
+           episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
         episodicCandidateDirectory = experiencePath.resolveSibling("episodic_memory_candidates");
         episodicBackgroundState = new EpisodicBackgroundState(episodicBackgroundStatePath);
         try {
@@ -294,12 +279,11 @@ public final class LearningTrainingManager {
             );
         } else {
             MaidMind.LOGGER.info(
-                    "[Learning][EpisodicMemory] Background trainer configured: trainer={} evaluator={} checkpoint={} bank={} evaluation={}",
+                    "[Learning][EpisodicMemory] Background trainer configured: trainer={} evaluator={} managedDirectory={} state={}",
                     episodicMemoryTrainerScript,
                     episodicMemoryEvaluatorScript,
-                    episodicMemoryCheckpointPath,
-                    episodicMemoryBankPath,
-                    episodicMemoryEvaluationCsvPath
+                    episodicCandidateDirectory,
+                    episodicBackgroundStatePath
             );
         }
     }
