@@ -22,9 +22,8 @@ ACTION_FEATURES = 11
 def build_episode_descriptors(
     dataset: Any,
     batch_size: int = 256,
-    output_path: str | None = None,
 ) -> np.ndarray:
-    """Build episode descriptors in bounded chunks, optionally into a .npy memmap."""
+    """Build episode descriptors in bounded chunks in resident RAM."""
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     # NpzFile decompresses a member on every __getitem__ call. Retain one
@@ -54,13 +53,7 @@ def build_episode_descriptors(
         raise ValueError("reward and terminal arrays must match the sample count")
 
     descriptor_size = states.shape[1] * 2 + MAX_STEPS * ACTION_FEATURES + 2
-    if output_path is None:
-        descriptors = np.empty((sample_count, descriptor_size), dtype=np.float32)
-    else:
-        descriptors = np.lib.format.open_memmap(
-            output_path, mode="w+", dtype=np.float32,
-            shape=(sample_count, descriptor_size),
-        )
+    descriptors = np.empty((sample_count, descriptor_size), dtype=np.float32)
 
     for start in range(0, sample_count, batch_size):
         end = min(sample_count, start + batch_size)
@@ -101,19 +94,48 @@ def build_episode_descriptors(
 
     if not np.isfinite(descriptors).all():
         raise ValueError("episode descriptors contain non-finite values")
-    if isinstance(descriptors, np.memmap):
-        descriptors.flush()
     return descriptors
 
-def fit_descriptor_normalizer(descriptors: np.ndarray, minimum_std: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
-    """Fit per-feature standardization while bounding amplification of rare features."""
+def fit_descriptor_normalizer(
+    descriptors: np.ndarray,
+    minimum_std: float = 0.05,
+    indices: np.ndarray | None = None,
+    batch_size: int = 256,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fit normalization statistics in bounded RAM batches.
+
+    When indices are supplied, only those rows contribute to the statistics.
+    The source matrix remains resident in RAM; no temporary storage is used.
+    """
     values = np.asarray(descriptors, dtype=np.float32)
-    if values.ndim != 2 or values.shape[0] == 0 or not np.isfinite(values).all():
-        raise ValueError("descriptors must be a non-empty finite 2D array")
-    if minimum_std <= 0.0:
-        raise ValueError("minimum_std must be positive")
-    mean = np.mean(values, axis=0, dtype=np.float64).astype(np.float32)
-    std = np.std(values, axis=0, dtype=np.float64).astype(np.float32)
+    if values.ndim != 2 or values.shape[0] == 0:
+        raise ValueError("descriptors must be a non-empty 2D array")
+    if minimum_std <= 0.0 or batch_size <= 0:
+        raise ValueError("minimum_std and batch_size must be positive")
+    selected = None if indices is None else np.asarray(indices, dtype=np.int64)
+    sample_count = values.shape[0] if selected is None else selected.size
+    if sample_count == 0:
+        raise ValueError("normalizer requires at least one selected descriptor")
+    if selected is not None and (
+        selected.ndim != 1 or np.any(selected < 0) or np.any(selected >= values.shape[0])
+    ):
+        raise ValueError("normalizer indices are outside the descriptor matrix")
+
+    total = np.zeros(values.shape[1], dtype=np.float64)
+    total_squared = np.zeros(values.shape[1], dtype=np.float64)
+    for start in range(0, sample_count, batch_size):
+        end = min(sample_count, start + batch_size)
+        batch = values[start:end] if selected is None else values[selected[start:end]]
+        if not np.isfinite(batch).all():
+            raise ValueError("descriptors must contain only finite values")
+        batch64 = batch.astype(np.float64, copy=False)
+        total += batch64.sum(axis=0)
+        total_squared += np.square(batch64).sum(axis=0)
+
+    mean64 = total / sample_count
+    variance = np.maximum(total_squared / sample_count - np.square(mean64), 0.0)
+    mean = mean64.astype(np.float32)
+    std = np.sqrt(variance).astype(np.float32)
     return mean, np.maximum(std, minimum_std)
 
 
