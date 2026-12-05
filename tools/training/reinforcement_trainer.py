@@ -245,12 +245,42 @@ def _move_batch_to_device(
     indices: Tensor,
     device: torch.device,
 ) -> tuple[dict[str, Tensor], Tensor]:
-    """Gather one CPU minibatch, then transfer only that minibatch to the device."""
-    batch = {
-        key: value.index_select(0, indices).to(device, non_blocking=False)
-        for key, value in data.items()
-        if key != "rewards"
+    """Gather one mapped CPU minibatch, remap/cast it, then transfer to device."""
+    source_indices = data.get("sample_indices")
+    if source_indices is not None:
+        source_indices = source_indices.index_select(0, indices)
+    else:
+        source_indices = indices
+
+    batch: dict[str, Tensor] = {}
+    remapped_keys = {
+        "entity_type_indices",
+        "terrain_block_indices",
+        "equipment_item_indices",
     }
+    long_keys = {
+        "entity_type_indices",
+        "terrain_block_indices",
+        "equipment_item_indices",
+        "action_types",
+        "move_grid_x",
+        "move_grid_z",
+        "target_indices",
+        "wait_ticks",
+    }
+    for key, value in data.items():
+        if key in ("rewards", "sample_indices", "game_times") or key.endswith("_remap"):
+            continue
+        selected = value.index_select(0, source_indices)
+        if key in remapped_keys:
+            remap = data[f"{key}_remap"]
+            selected = remap.index_select(0, selected.to(torch.long))
+        if key in long_keys:
+            selected = selected.to(torch.long)
+        elif key == "equipment_counts":
+            selected = selected.to(torch.float32)
+        batch[key] = selected.to(device, non_blocking=False)
+
     return batch, advantages.index_select(0, indices).to(device, non_blocking=False)
 
 
