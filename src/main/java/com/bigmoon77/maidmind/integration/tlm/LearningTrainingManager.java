@@ -673,7 +673,8 @@ public final class LearningTrainingManager {
             }
 
             Files.writeString(pendingDirectory.resolve("generation.properties"),
-                    "generation_id=" + generationId + System.lineSeparator()
+                    "managed_by=maidmind-episodic-background-v1" + System.lineSeparator()
+                            + "generation_id=" + generationId + System.lineSeparator()
                             + "sample_count=" + sampleCount + System.lineSeparator()
                             + "created_at_epoch_ms=" + System.currentTimeMillis() + System.lineSeparator(),
                     StandardCharsets.UTF_8);
@@ -723,7 +724,7 @@ public final class LearningTrainingManager {
             java.util.List<Path> generations = paths
                     .filter(Files::isDirectory)
                     .filter(path -> path.getFileName().toString().startsWith("generation-"))
-                    .filter(path -> Files.isRegularFile(path.resolve("generation.properties")))
+                    .filter(LearningTrainingManager::isManagedEpisodicGeneration)
                     .sorted(java.util.Comparator.comparing(path -> path.getFileName().toString()))
                     .toList();
             int excess = generations.size() - 5;
@@ -766,11 +767,24 @@ public final class LearningTrainingManager {
         }
     }
 
+    private static boolean isManagedEpisodicGeneration(Path directory) {
+        Path manifest = directory.resolve("generation.properties");
+        if (!Files.isRegularFile(manifest)) {
+            return false;
+        }
+        try {
+            return Files.readString(manifest, StandardCharsets.UTF_8)
+                    .contains("managed_by=maidmind-episodic-background-v1");
+        } catch (IOException exception) {
+            return false;
+        }
+    }
+
     private static void deleteGeneratedDirectory(Path directory) {
         if (directory == null || !Files.isDirectory(directory)) {
             return;
         }
-        boolean completedGeneration = Files.isRegularFile(directory.resolve("generation.properties"));
+        boolean completedGeneration = isManagedEpisodicGeneration(directory);
         boolean pendingGeneration = directory.getFileName().toString().startsWith(".pending-");
         if (!completedGeneration && !pendingGeneration) {
             return;
