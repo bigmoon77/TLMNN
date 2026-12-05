@@ -18,6 +18,23 @@ from unified_combat_policy import (
 
 
 class UnifiedCombatPolicyTests(unittest.TestCase):
+    def test_legacy_entity_layout_remains_supported(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=9,
+            entity_vocabulary_size=2,
+            terrain_block_vocabulary_size=2,
+            equipment_vocabulary_size=2,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+        self.assertEqual(model.entity_feature_count, 12)
+        self.assertEqual(model.entity_projection.in_features, 12)
+
     def test_logit_noise_can_mutate_the_greedy_action(self):
         logits = torch.tensor([[0.0, 0.0]])
         selected_actions = set()
@@ -39,7 +56,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
             _select_action_index(torch.tensor([[0.0, 1.0]]), False, -0.1)
 
     def test_stochastic_generation_returns_a_well_formed_sequence(self):
-        input_size = 17 + 32 * 12 + 17 * 17 * 9
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=17,
@@ -56,7 +73,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         entity_start = 17
         states[0, entity_start] = 1.0
         states[0, entity_start + 7] = 1.0
-        terrain_start = entity_start + 32 * 12
+        terrain_start = entity_start + 32 * 16
         states[0, terrain_start] = 1.0
         states[0, terrain_start + 3] = 1.0
         entity_types = torch.zeros(1, 32, dtype=torch.long)
@@ -78,7 +95,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
     def test_batched_generation_returns_independent_sequences(self):
-        input_size = 17 + 32 * 12 + 17 * 17 * 9
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=17,
@@ -95,7 +112,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         entity_start = 17
         states[:, entity_start] = 1.0
         states[:, entity_start + 7] = 1.0
-        terrain_start = entity_start + 32 * 12
+        terrain_start = entity_start + 32 * 16
         states[:, terrain_start] = 1.0
         states[:, terrain_start + 3] = 1.0
         entity_types = torch.zeros(2, 32, dtype=torch.long)
@@ -113,7 +130,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertTrue(all(1 <= len(sequence) <= 3 for sequence in actions))
 
     def test_invisible_entities_remain_in_attention_memory(self):
-        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        input_size = 9 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=9,
@@ -155,7 +172,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertIsNone(history_available)
 
     def test_memory_conditioned_policy_accepts_retrieved_context(self):
-        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        input_size = 9 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=9,
@@ -200,7 +217,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertIsNotNone(model.episodic_memory_projection.weight.grad)
 
     def test_recent_sequence_history_uses_gated_cross_attention(self):
-        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        input_size = 9 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=9,
@@ -336,7 +353,7 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
     def test_shared_decoder_predicts_all_sequence_token_types(self):
         batch_size = 2
         sequence_length = 4
-        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        input_size = 9 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
             input_size=input_size,
             maid_feature_count=9,
