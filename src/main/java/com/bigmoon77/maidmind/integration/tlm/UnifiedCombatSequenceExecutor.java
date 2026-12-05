@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -65,6 +66,28 @@ public final class UnifiedCombatSequenceExecutor {
 
     public int getActiveExecutionCount() {
         return executions.size();
+    }
+
+    /** Returns other active sequences committed to the specified target. */
+    public int getTargetingMaidCount(UUID targetUuid, UUID excludedMaidUuid) {
+        return (int) getMaidsTargeting(targetUuid).stream()
+                .filter(maidUuid -> !maidUuid.equals(excludedMaidUuid))
+                .count();
+    }
+
+    /**
+     * Returns a snapshot of active policy sequences committed to one target.
+     * A selected target remains visible until its sequence ends, including
+     * after a ranged projectile has been launched.
+     */
+    public Set<UUID> getMaidsTargeting(UUID targetUuid) {
+        Set<UUID> result = new java.util.LinkedHashSet<>();
+        for (Map.Entry<UUID, Execution> entry : executions.entrySet()) {
+            if (targetUuid.equals(entry.getValue().selectedTargetUuid)) {
+                result.add(entry.getKey());
+            }
+        }
+        return Set.copyOf(result);
     }
 
     public int getRemainingRangedCooldown(UUID maidUuid) {
@@ -380,6 +403,7 @@ public final class UnifiedCombatSequenceExecutor {
 
         CombatObservation.EntityObservation observedTarget =
                 entities.get(step.targetIndex());
+        execution.selectedTargetUuid = observedTarget.uuid();
         LivingEntity target = findTarget(maid, observedTarget.uuid());
         if (observedTarget.allied() || target == null || !target.isAlive()
                 || maid.isAlliedTo(target) || target instanceof EntityMaid
@@ -658,6 +682,7 @@ public final class UnifiedCombatSequenceExecutor {
     private static final class Execution {
         private final CombatObservation observation;
         private final CombatActionSequence sequence;
+        private UUID selectedTargetUuid;
         private int stepIndex;
         private int elapsedTicks;
         private int totalTicks;
@@ -675,6 +700,14 @@ public final class UnifiedCombatSequenceExecutor {
             this.maid = maid;
             this.observation = observation;
             this.sequence = sequence;
+            for (CombatActionSequence.ActionStep step : sequence.steps()) {
+                if (step.actionType() == CombatActionSequence.ActionType.ATTACK_TARGET
+                        && step.targetIndex() < observation.nearbyEntities().size()) {
+                    this.selectedTargetUuid = observation.nearbyEntities()
+                            .get(step.targetIndex()).uuid();
+                    break;
+                }
+            }
             this.originalRestrictCenter = maid.getRestrictCenter();
             this.originalRestrictRadius = maid.getRestrictRadius();
             this.ownerFollowTeleportSuppressed = true;

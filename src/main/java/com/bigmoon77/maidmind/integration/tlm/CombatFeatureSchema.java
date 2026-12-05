@@ -134,7 +134,7 @@ public final class CombatFeatureSchema {
 
     /** Default baseline schema. Keep its version/order stable after training starts. */
     public static CombatFeatureSchema defaultSchema() {
-        return builder(6)
+        return builder(7)
                 .maxEntities(CombatObservation.MAX_OBSERVED_ENTITIES)
                 .terrainRadius(8)
                 .addMaid("health_ratio", observation -> observation.maid().maxHealth() <= 0.0f
@@ -187,6 +187,14 @@ public final class CombatFeatureSchema {
                 .addEntity("on_ground", value -> value.onGround() ? 1.0 : 0.0)
                 .addEntity("line_of_sight", value -> value.lineOfSight() != null
                         && value.lineOfSight().clear() ? 1.0 : 0.0)
+                .addEntity("ally_proximity", value -> value.allyProximity() / 8.0,
+                        1.0, 0.0, 0.0, 1.0, 0.0)
+                .addEntity("nearby_ally_count", value -> value.nearbyAllyCount() / 8.0,
+                        1.0, 0.0, 0.0, 1.0, 0.0)
+                .addEntity("mean_ally_distance", value -> value.meanAllyDistance() / 128.0,
+                        1.0, 0.0, 0.0, 1.0, 1.0)
+                .addEntity("ally_targeting_count", value -> value.allyTargetingCount() / 8.0,
+                        1.0, 0.0, 0.0, 1.0, 0.0)
                 .addTerrain("height_delta", value -> value.hasGround() ? value.heightDelta() / 16.0 : 0.0,
                         1.0, 0.0, -1.0, 1.0, 0.0)
                 .addTerrain("has_ground", value -> value.hasGround() ? 1.0 : 0.0)
