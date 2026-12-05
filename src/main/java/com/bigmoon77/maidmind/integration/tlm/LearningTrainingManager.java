@@ -60,6 +60,9 @@ public final class LearningTrainingManager {
     private Path episodicMemoryCheckpointPath;
     private Path episodicMemoryBankPath;
     private Path episodicMemoryEvaluationCsvPath;
+    private Path episodicBackgroundStatePath;
+    private Path episodicCandidateDirectory;
+    private EpisodicBackgroundState episodicBackgroundState;
     private Path workerScriptPath;
     private Path activeCheckpointPath;
     private long lastTrainingSampleCount;
@@ -95,6 +98,9 @@ public final class LearningTrainingManager {
         episodicMemoryCheckpointPath = null;
         episodicMemoryBankPath = null;
         episodicMemoryEvaluationCsvPath = null;
+        episodicBackgroundStatePath = null;
+        episodicCandidateDirectory = null;
+        episodicBackgroundState = null;
         workerScriptPath = null;
         activeCheckpointPath = null;
         lastTrainingSampleCount = 0L;
@@ -230,6 +236,15 @@ public final class LearningTrainingManager {
         episodicMemoryEvaluationCsvPath = experiencePath.resolveSibling(
                 "episodic_memory_online_reranking" + schemaVersionSuffix + ".csv"
         );
+        episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
+        episodicCandidateDirectory = experiencePath.resolveSibling("episodic_memory_candidates");
+        episodicBackgroundState = new EpisodicBackgroundState(episodicBackgroundStatePath);
+        try {
+            episodicBackgroundState.load();
+        } catch (IOException exception) {
+            MaidMind.LOGGER.error("[Learning][EpisodicMemory] Could not load persisted background state: {}",
+                    episodicBackgroundStatePath, exception);
+        }
         lastTrainingSampleCount = 0L;
         lastAttemptedSampleCount = 0L;
         tickCounter = 0;
@@ -252,6 +267,11 @@ public final class LearningTrainingManager {
             return;
         }
 
+        if (!MaidMindConfig.LEARNING_EPISODIC_BACKGROUND_ENABLED.get()
+                && (!MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get().isBlank()
+                || !MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get().isBlank())) {
+            MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Automatic background refresh is disabled; the configured memory-conditioned query checkpoint and bank remain active and unchanged");
+        }
         MaidMind.LOGGER.info(
                 "[Learning] Training manager initialized: experiences={} worker={} converter={} reinforcementTrainer={} policyTrainer={} checkpoint={} checkpointAutoResolved={}",
                 experiencePath,
@@ -316,10 +336,28 @@ public final class LearningTrainingManager {
             return false;
         }
         lastAttemptedSampleCount = sampleCount;
-        return startTraining(sampleCount);
+        return startTraining(sampleCount, false);
+    }
+
+    public boolean requestBatchTrainingWithEpisodic() {
+        if (server == null || !MaidMindConfig.ENABLE_UNIFIED_COMBAT_POLICY.get()
+                || LearningModeController.getMode() != LearningMode.BATCH || training.get()) {
+            return false;
+        }
+        long sampleCount = countExperiences();
+        if (sampleCount < 2) {
+            lastResult = "経験データが2件未満";
+            return false;
+        }
+        lastAttemptedSampleCount = sampleCount;
+        return startTraining(sampleCount, true);
     }
 
     private boolean startTraining(long sampleCount) {
+        return startTraining(sampleCount, false);
+    }
+
+    private boolean startTraining(long sampleCount, boolean forceEpisodic) {
         if (!training.compareAndSet(false, true)) {
             return false;
         }
@@ -366,7 +404,7 @@ public final class LearningTrainingManager {
                 "学習を開始しました。mode=" + LearningModeController.getMode().id()
                         + " experiences=" + capturedSampleCount
         );
-        trainingExecutor.submit(() -> runTraining(capturedSampleCount, boundary.byteSize()));
+        trainingExecutor.submit(() -> runTraining(capturedSampleCount, boundary.byteSize(), forceEpisodic));
         MaidMind.LOGGER.info(
                 "[Learning] Reinforcement training started: mode={} samples={}",
                 LearningModeController.getMode().id(),
@@ -375,7 +413,7 @@ public final class LearningTrainingManager {
         return true;
     }
 
-    private void runTraining(long sampleCount, long inputBytes) {
+    private void runTraining(long sampleCount, long inputBytes, boolean forceEpisodic) {
         Path candidatePath = activeCheckpointPath.resolveSibling(
                 activeCheckpointPath.getFileName() + "." + UUID.randomUUID() + ".candidate.pt"
         );
@@ -402,7 +440,7 @@ public final class LearningTrainingManager {
                     fileSize(datasetPath)
             );
 
-            runEpisodicMemoryTraining(sampleCount);
+            runEpisodicMemoryTraining(sampleCount, forceEpisodic);
             if (server == null || stopping) {
                 throw new IOException("Minecraft server stopped during episodic-memory training");
             }
@@ -559,38 +597,57 @@ public final class LearningTrainingManager {
         }
     }
 
-    private void runEpisodicMemoryTraining(long sampleCount) {
-        if (!Files.isRegularFile(episodicMemoryTrainerScript)
-                || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
-            lastEpisodicMemoryResult = "学習スクリプトが見つからない";
-            MaidMind.LOGGER.warn(
-                    "[Learning][EpisodicMemory] Trainer or evaluator script is unavailable: trainer={} evaluator={}",
-                    episodicMemoryTrainerScript, episodicMemoryEvaluatorScript
+    private void runEpisodicMemoryTraining(long sampleCount, boolean forceRun) {
+        boolean enabled = MaidMindConfig.LEARNING_EPISODIC_BACKGROUND_ENABLED.get();
+        int intervalSamples = MaidMindConfig.LEARNING_EPISODIC_BACKGROUND_INTERVAL_SAMPLES.get();
+        if (!forceRun && !enabled) {
+            lastEpisodicMemoryResult = "自動背景学習は無効";
+            MaidMind.LOGGER.info("[Learning][EpisodicMemory] Skipped: automatic background processing is disabled");
+            return;
+        }
+        if (!forceRun && episodicBackgroundState != null
+                && !episodicBackgroundState.isDue(sampleCount, intervalSamples)) {
+            lastEpisodicMemoryResult = "次回実行まで経験データ待ち";
+            MaidMind.LOGGER.info(
+                    "[Learning][EpisodicMemory] Skipped by interval: samples={} lastAttempt={} interval={}",
+                    sampleCount, episodicBackgroundState.lastAttemptSampleCount(), intervalSamples
             );
             return;
         }
 
         long startedNanos = System.nanoTime();
+        String generationId = System.currentTimeMillis() + "_" + UUID.randomUUID();
+        Path pendingDirectory = episodicCandidateDirectory.resolve(".pending-" + generationId);
+        Path generationDirectory = episodicCandidateDirectory.resolve("generation-" + generationId);
+        Path queryCheckpoint = pendingDirectory.resolve("query_encoder.pt");
+        Path memoryBank = pendingDirectory.resolve("memory_bank.npz");
+        Path evaluationCsv = pendingDirectory.resolve("reranking.csv");
+        boolean promoted = false;
         try {
+            if (episodicBackgroundState == null) {
+                throw new IOException("Episodic background state is not initialized");
+            }
+            episodicBackgroundState.recordAttempt(sampleCount);
+            if (!Files.isRegularFile(episodicMemoryTrainerScript)
+                    || !Files.isRegularFile(episodicMemoryEvaluatorScript)) {
+                throw new IOException("Episodic trainer or evaluator script is unavailable");
+            }
+            Files.createDirectories(pendingDirectory);
+
             phase = "経験検索モデル学習";
-            Files.deleteIfExists(episodicMemoryCheckpointPath);
-            Files.deleteIfExists(episodicMemoryBankPath);
-            Files.deleteIfExists(episodicMemoryEvaluationCsvPath);
             runCommand(
                     "episodic_memory_training",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     episodicMemoryTrainerScript.toString(),
                     "--dataset", datasetPath.toString(),
-                    "--output", episodicMemoryCheckpointPath.toString(),
-                    "--memory-output", episodicMemoryBankPath.toString(),
+                    "--output", queryCheckpoint.toString(),
+                    "--memory-output", memoryBank.toString(),
                     "--epochs", Integer.toString(MaidMindConfig.LEARNING_EPISODIC_MEMORY_EPOCHS.get()),
                     "--state-similarity-weight", "1.0",
                     "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
             );
-            if (!Files.isRegularFile(episodicMemoryCheckpointPath)
-                    || Files.size(episodicMemoryCheckpointPath) == 0L
-                    || !Files.isRegularFile(episodicMemoryBankPath)
-                    || Files.size(episodicMemoryBankPath) == 0L) {
+            if (!Files.isRegularFile(queryCheckpoint) || Files.size(queryCheckpoint) == 0L
+                    || !Files.isRegularFile(memoryBank) || Files.size(memoryBank) == 0L) {
                 throw new IOException("Episodic-memory training did not produce both checkpoint and bank");
             }
 
@@ -600,36 +657,127 @@ public final class LearningTrainingManager {
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     episodicMemoryEvaluatorScript.toString(),
                     "--dataset", datasetPath.toString(),
-                    "--query-checkpoint", episodicMemoryCheckpointPath.toString(),
-                    "--memory", episodicMemoryBankPath.toString(),
+                    "--query-checkpoint", queryCheckpoint.toString(),
+                    "--memory", memoryBank.toString(),
                     "--top-k", "5",
-                    "--reranking-csv", episodicMemoryEvaluationCsvPath.toString(),
+                    "--reranking-csv", evaluationCsv.toString(),
                     "--reranking-candidate-sizes", "100", "250", "500", "1000",
                     "--reranking-reward-weights", "0.0", "0.5", "1.0", "1.5", "2.0",
                     "--device", MaidMindConfig.UNIFIED_POLICY_DEVICE.get()
             );
-            if (!Files.isRegularFile(episodicMemoryEvaluationCsvPath)
-                    || Files.size(episodicMemoryEvaluationCsvPath) == 0L) {
+            if (!Files.isRegularFile(evaluationCsv) || Files.size(evaluationCsv) == 0L) {
                 throw new IOException("Episodic-memory evaluation did not produce its reranking report");
             }
 
+            Files.writeString(pendingDirectory.resolve("generation.properties"),
+                    "generation_id=" + generationId + System.lineSeparator()
+                            + "sample_count=" + sampleCount + System.lineSeparator()
+                            + "created_at_epoch_ms=" + System.currentTimeMillis() + System.lineSeparator(),
+                    StandardCharsets.UTF_8);
+            try {
+                Files.move(pendingDirectory, generationDirectory, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicMoveException) {
+                Files.move(pendingDirectory, generationDirectory);
+            }
+            promoted = true;
+            episodicBackgroundState.recordSuccess(sampleCount);
             lastEpisodicMemoryResult = "評価完了: samples=" + sampleCount
-                    + ", checkpoint=" + episodicMemoryCheckpointPath.getFileName()
-                    + ", report=" + episodicMemoryEvaluationCsvPath.getFileName();
+                    + ", generation=" + generationDirectory.getFileName();
+            pruneEpisodicGenerations();
             MaidMind.LOGGER.info(
-                    "[Learning][EpisodicMemory] Candidate trained and evaluated: samples={} checkpointBytes={} bankBytes={} reportBytes={} elapsedMs={}",
-                    sampleCount,
-                    fileSize(episodicMemoryCheckpointPath),
-                    fileSize(episodicMemoryBankPath),
-                    fileSize(episodicMemoryEvaluationCsvPath),
+                    "[Learning][EpisodicMemory] Candidate generation completed: samples={} generation={} checkpointBytes={} bankBytes={} reportBytes={} elapsedMs={}",
+                    sampleCount, generationDirectory.getFileName(),
+                    fileSize(generationDirectory.resolve("query_encoder.pt")),
+                    fileSize(generationDirectory.resolve("memory_bank.npz")),
+                    fileSize(generationDirectory.resolve("reranking.csv")),
                     elapsedMillis(startedNanos)
             );
         } catch (Exception exception) {
             lastEpisodicMemoryResult = "失敗: " + exception.getMessage();
+            try {
+                if (episodicBackgroundState != null) {
+                    episodicBackgroundState.recordFailure();
+                }
+            } catch (IOException stateException) {
+                exception.addSuppressed(stateException);
+            }
             MaidMind.LOGGER.warn(
                     "[Learning][EpisodicMemory] Background training/evaluation failed; policy training will continue",
                     exception
             );
+        } finally {
+            if (!promoted) {
+                deleteGeneratedDirectory(pendingDirectory);
+            }
+        }
+    }
+
+    private void pruneEpisodicGenerations() {
+        if (episodicCandidateDirectory == null || !Files.isDirectory(episodicCandidateDirectory)) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> paths = Files.list(episodicCandidateDirectory)) {
+            java.util.List<Path> generations = paths
+                    .filter(Files::isDirectory)
+                    .filter(path -> path.getFileName().toString().startsWith("generation-"))
+                    .filter(path -> Files.isRegularFile(path.resolve("generation.properties")))
+                    .sorted(java.util.Comparator.comparing(path -> path.getFileName().toString()))
+                    .toList();
+            int excess = generations.size() - 5;
+            if (excess <= 0) {
+                return;
+            }
+            Path configuredQuery = configuredPath(MaidMindConfig.UNIFIED_POLICY_EPISODIC_QUERY_CHECKPOINT.get());
+            Path configuredBank = configuredPath(MaidMindConfig.UNIFIED_POLICY_EPISODIC_MEMORY.get());
+            for (Path generation : generations) {
+                if (excess <= 0) {
+                    break;
+                }
+                Path normalized = generation.toAbsolutePath().normalize();
+                if ((configuredQuery != null && configuredQuery.startsWith(normalized))
+                        || (configuredBank != null && configuredBank.startsWith(normalized))) {
+                    MaidMind.LOGGER.info("[Learning][EpisodicMemory] Retaining configured active generation: {}", generation);
+                    continue;
+                }
+                deleteGeneratedDirectory(generation);
+                if (!Files.exists(generation)) {
+                    excess--;
+                }
+            }
+            if (excess > 0) {
+                MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Retained {} generations above the limit because they contain configured active artifacts", excess);
+            }
+        } catch (IOException exception) {
+            MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Could not enforce candidate generation retention", exception);
+        }
+    }
+
+    private static Path configuredPath(String configuredValue) {
+        if (configuredValue == null || configuredValue.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(configuredValue).toAbsolutePath().normalize();
+        } catch (InvalidPathException exception) {
+            return null;
+        }
+    }
+
+    private static void deleteGeneratedDirectory(Path directory) {
+        if (directory == null || !Files.isDirectory(directory)
+                || !Files.isRegularFile(directory.resolve("generation.properties"))) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> paths = Files.walk(directory)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException exception) {
+                    MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Could not delete managed generation path: {}", path, exception);
+                }
+            });
+        } catch (IOException exception) {
+            MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Could not enumerate managed generation: {}", directory, exception);
         }
     }
 
@@ -845,7 +993,11 @@ public final class LearningTrainingManager {
                 + ", samples=" + countExperiences()
                 + ", experienceBytes=" + fileSize(experiencePath)
                 + ", lastResult=" + lastResult
-                + ", episodicMemory=" + lastEpisodicMemoryResult;
+                + ", episodicMemory=" + lastEpisodicMemoryResult
+                + ", episodicBackgroundEnabled=" + MaidMindConfig.LEARNING_EPISODIC_BACKGROUND_ENABLED.get()
+                + ", episodicBackgroundLastAttempt=" + (episodicBackgroundState == null ? -1L : episodicBackgroundState.lastAttemptSampleCount())
+                + ", episodicBackgroundLastSuccess=" + (episodicBackgroundState == null ? -1L : episodicBackgroundState.lastSuccessSampleCount())
+                + ", episodicBackgroundStatus=" + (episodicBackgroundState == null ? "未初期化" : episodicBackgroundState.lastStatus());
     }
 
     private static long fileSize(Path path) {
