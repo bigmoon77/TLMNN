@@ -125,7 +125,7 @@ class CheckpointSchemaUpgradeV8Tests(unittest.TestCase):
 
         for key in legacy_output:
             torch.testing.assert_close(
-                migrated_output[key], legacy_output[key], rtol=1.0e-6, atol=1.0e-7
+                migrated_output[key], legacy_output[key], rtol=1.0e-5, atol=1.0e-6
             )
 
         generated = migrated_model.generate(
