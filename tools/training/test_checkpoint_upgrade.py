@@ -45,6 +45,32 @@ class CheckpointUpgradeTests(unittest.TestCase):
         )
         self.assertIn("recent_history_gate", upgraded["model_state_dict"])
 
+    def test_ten_entry_checkpoint_expands_and_preserves_recent_positions(self):
+        config = dict(self.legacy_config)
+        config["recent_history_feature_size"] = 16
+        model = UnifiedCombatPolicy(**config)
+        state_dict = model.state_dict()
+        old_positions = state_dict["recent_history_position_embedding.weight"][:10].clone()
+        state_dict["recent_history_position_embedding.weight"] = old_positions
+        checkpoint = {
+            "model_config": config,
+            "model_state_dict": state_dict,
+            "schema_version": 6,
+            "categorical_schema_version": 2,
+            "schema_fingerprint": "ten-entry-test",
+        }
+
+        upgraded, changed = upgrade_checkpoint_for_recent_history(checkpoint)
+
+        self.assertTrue(changed)
+        expanded = upgraded["model_state_dict"]["recent_history_position_embedding.weight"]
+        self.assertEqual(tuple(expanded.shape), (30, config["model_width"]))
+        torch.testing.assert_close(expanded[-10:], old_positions, rtol=0.0, atol=0.0)
+        self.assertEqual(
+            upgraded["recent_sequence_working_memory"]["expanded_from_history_size"],
+            10,
+        )
+
     def test_zero_gate_preserves_legacy_policy_output_with_history_present(self):
         upgraded, _ = upgrade_checkpoint_for_recent_history(self.checkpoint)
         legacy_model = UnifiedCombatPolicy(**self.legacy_config)
