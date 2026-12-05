@@ -67,7 +67,9 @@ def main() -> int:
         game_times = dataset["game_times"].astype(np.int64)
         rewards = dataset["rewards"].astype(np.float32)
         fingerprint = str(np.asarray(dataset["schema_fingerprint"]).item())
-    if descriptors.shape[0] < 3:
+    sample_count, descriptor_size = descriptors.shape
+    observation_size = (descriptor_size - 290) // 2
+    if sample_count < 3:
         parser.error("at least three experiences are required for train/validation splitting")
 
     try:
@@ -93,21 +95,20 @@ def main() -> int:
     tensor = torch.from_numpy(training_descriptors)
     del training_descriptors
     reward_tensor = torch.from_numpy(np.tanh(training_rewards).astype(np.float32).reshape(-1, 1))
-    observation_size = (descriptors.shape[1] - 290) // 2
     loader = DataLoader(
         TensorDataset(tensor, reward_tensor),
         batch_size=args.batch_size,
         shuffle=True,
         drop_last=False,
     )
-    model = EpisodicMemoryAutoencoder(descriptors.shape[1], args.latent_size).to(device)
+    model = EpisodicMemoryAutoencoder(descriptor_size, args.latent_size).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     started = time.perf_counter()
     print(
-        f"[EpisodicMemory] start samples={len(descriptors)} train={len(training_indices)} "
+        f"[EpisodicMemory] start samples={sample_count} train={len(training_indices)} "
         f"validation={len(validation_indices)} validation_fraction={args.validation_fraction:.3f} "
         f"split=per_maid_chronological "
-        f"descriptor_size={descriptors.shape[1]} latent_size={args.latent_size} "
+        f"descriptor_size={descriptor_size} latent_size={args.latent_size} "
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
         f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight} "
