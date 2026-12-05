@@ -94,6 +94,77 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertLessEqual(len(actions), 3)
         self.assertEqual(actions[-1]["actionType"], "END_SEQUENCE")
 
+    def test_hostile_observation_cannot_end_before_an_action(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+        model.action_type_head.weight.data.zero_()
+        model.action_type_head.bias.data.zero_()
+        model.action_type_head.bias.data[END_SEQUENCE] = 100.0
+
+        states = torch.zeros(1, input_size)
+        entity_start = 17
+        states[0, entity_start] = 1.0
+        states[0, entity_start + 7] = 1.0
+        states[0, entity_start + 9] = 0.0
+        entity_types = torch.zeros(1, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(1, 289, 3, dtype=torch.long)
+        equipment_items = torch.zeros(1, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(1, 4)
+
+        actions = model.generate(
+            states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            stochastic=False,
+        )
+
+        self.assertNotEqual(actions[0]["actionType"], "END_SEQUENCE")
+        self.assertTrue(model.last_generation_diagnostics[0][0]["endSequenceMasked"])
+        self.assertEqual(model.last_generation_diagnostics[0][0]["validTargetCount"], 1)
+
+    def test_no_target_observation_can_end_immediately(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+        model.action_type_head.weight.data.zero_()
+        model.action_type_head.bias.data.zero_()
+        model.action_type_head.bias.data[END_SEQUENCE] = 100.0
+        states = torch.zeros(1, input_size)
+        actions = model.generate(
+            states,
+            torch.zeros(1, 32, dtype=torch.long),
+            torch.zeros(1, 289, 3, dtype=torch.long),
+            torch.zeros(1, 4, dtype=torch.long),
+            torch.zeros(1, 4),
+            stochastic=False,
+        )
+
+        self.assertEqual(actions[0]["actionType"], "END_SEQUENCE")
+        self.assertFalse(model.last_generation_diagnostics[0][0]["endSequenceMasked"])
+
     def test_batched_generation_returns_independent_sequences(self):
         input_size = 17 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
