@@ -192,17 +192,18 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             second_record["experience"]["gameTime"] = 121
             second_line = json.dumps(second_record, ensure_ascii=False) + "\n"
             input_path.write_text(first_line + second_line, encoding="utf-8")
+            captured_bytes = len(input_path.read_bytes().splitlines(keepends=True)[0])
 
             summary = convert_dataset(
                 input_path,
                 schema_path,
                 output_path,
                 strict=True,
-                input_bytes=len(first_line.encode("utf-8")),
+                input_bytes=captured_bytes,
             )
 
             self.assertEqual(summary["counts"]["accepted"], 1)
-            self.assertEqual(summary["input_bytes"], len(first_line.encode("utf-8")))
+            self.assertEqual(summary["input_bytes"], captured_bytes)
             with np.load(output_path, allow_pickle=False) as dataset:
                 self.assertEqual(dataset["states"].shape[0], 1)
 
@@ -215,6 +216,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
             line = json.dumps(self.make_record(), ensure_ascii=False) + "\n"
             input_path.write_text(line, encoding="utf-8")
+            actual_line_bytes = len(input_path.read_bytes())
 
             with self.assertRaisesRegex(DatasetError, "splits a JSONL record"):
                 convert_dataset(
@@ -222,7 +224,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                     schema_path,
                     output_path,
                     strict=True,
-                    input_bytes=len(line.encode("utf-8")) - 2,
+                    input_bytes=actual_line_bytes - 2,
                 )
 
     def test_conversion_exports_sequence_and_categorical_terrain_arrays(self):
