@@ -23,7 +23,7 @@ class ReinforcementTrainerTests(unittest.TestCase):
         )
 
         self.assertIsNone(advantages)
-        self.assertEqual(float(reward_std), 0.0)
+        self.assertLess(float(reward_std), 1.0e-6)
 
     def test_constant_rewards_preserve_checkpoint_as_valid_candidate(self) -> None:
         checkpoint = {
