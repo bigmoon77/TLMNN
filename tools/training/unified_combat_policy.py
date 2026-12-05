@@ -748,6 +748,9 @@ class UnifiedCombatPolicy(nn.Module):
         )
 
         generated: list[list[dict[str, int | str]]] = [[] for _ in range(batch_size)]
+        generation_diagnostics: list[list[dict[str, float | int]]] = [
+            [] for _ in range(batch_size)
+        ]
         ended = torch.zeros(batch_size, dtype=torch.bool, device=device)
         for generation_step in range(min(max_steps, MAX_STEPS - 1)):
             prefixes = [[BEGIN_SEQUENCE] for _ in range(batch_size)]
@@ -845,13 +848,37 @@ class UnifiedCombatPolicy(nn.Module):
             else:
                 action_logits[:, RAISE_SHIELD] = -torch.inf
                 action_logits[:, LOWER_SHIELD] = -torch.inf
+            action_probabilities = torch.softmax(action_logits, dim=-1)
+            action_log_probabilities = torch.log_softmax(action_logits, dim=-1)
+            action_entropy = -(
+                action_probabilities
+                * torch.where(
+                    torch.isfinite(action_log_probabilities),
+                    action_log_probabilities,
+                    torch.zeros_like(action_log_probabilities),
+                )
+            ).sum(dim=-1)
+            action_top_probability = action_probabilities.max(dim=-1).values
             action_ids = _select_action_indices(
                 action_logits, stochastic_flags, noise_scales
             )
+            selected_action_probability = action_probabilities.gather(
+                1, action_ids.unsqueeze(1)
+            ).squeeze(1)
             action_ids = torch.where(
                 ended, torch.full_like(action_ids, END_SEQUENCE), action_ids
             )
             active = torch.nonzero(~ended, as_tuple=False).flatten()
+            for row in active.tolist():
+                generation_diagnostics[row].append({
+                    "step": generation_step,
+                    "actionTypeId": int(action_ids[row].item()),
+                    "actionTypeEntropy": float(action_entropy[row].item()),
+                    "actionTypeTopProbability": float(action_top_probability[row].item()),
+                    "selectedActionTypeProbability": float(
+                        selected_action_probability[row].item()
+                    ),
+                })
 
             for action_id in (RAISE_SHIELD, LOWER_SHIELD):
                 rows = active[action_ids[active] == action_id]
@@ -871,14 +898,37 @@ class UnifiedCombatPolicy(nn.Module):
                     )
             rows = active[action_ids[active] == MOVE_TO_CELL]
             if rows.numel():
-                choices = _select_action_indices(
-                    self.move_cell_head(last[rows]).masked_fill(
-                        ~allowed_move_cells[rows], -torch.inf
-                    ),
-                    stochastic_flags[rows],
-                    noise_scales[rows],
+                move_logits = self.move_cell_head(last[rows]).masked_fill(
+                    ~allowed_move_cells[rows], -torch.inf
                 )
-                for row, cell in zip(rows.tolist(), choices.tolist()):
+                move_probabilities = torch.softmax(move_logits, dim=-1)
+                move_log_probabilities = torch.log_softmax(move_logits, dim=-1)
+                move_entropy = -(
+                    move_probabilities
+                    * torch.where(
+                        torch.isfinite(move_log_probabilities),
+                        move_log_probabilities,
+                        torch.zeros_like(move_log_probabilities),
+                    )
+                ).sum(dim=-1)
+                move_top_probability = move_probabilities.max(dim=-1).values
+                choices = _select_action_indices(
+                    move_logits, stochastic_flags[rows], noise_scales[rows]
+                )
+                move_selected_probability = move_probabilities.gather(
+                    1, choices.unsqueeze(1)
+                ).squeeze(1)
+                for local_index, (row, cell) in enumerate(zip(rows.tolist(), choices.tolist())):
+                    generation_diagnostics[row][-1].update({
+                        "conditionalHead": 1,
+                        "conditionalEntropy": float(move_entropy[local_index].item()),
+                        "conditionalTopProbability": float(
+                            move_top_probability[local_index].item()
+                        ),
+                        "selectedConditionalProbability": float(
+                            move_selected_probability[local_index].item()
+                        ),
+                    })
                     generated[row].append(
                         {
                             "actionType": "MOVE_TO_CELL",
@@ -890,14 +940,37 @@ class UnifiedCombatPolicy(nn.Module):
                     )
             rows = active[action_ids[active] == ATTACK_TARGET]
             if rows.numel():
-                choices = _select_action_indices(
-                    self.target_head(last[rows]).masked_fill(
-                        ~valid_targets[rows], -torch.inf
-                    ),
-                    stochastic_flags[rows],
-                    noise_scales[rows],
+                target_logits = self.target_head(last[rows]).masked_fill(
+                    ~valid_targets[rows], -torch.inf
                 )
-                for row, target in zip(rows.tolist(), choices.tolist()):
+                target_probabilities = torch.softmax(target_logits, dim=-1)
+                target_log_probabilities = torch.log_softmax(target_logits, dim=-1)
+                target_entropy = -(
+                    target_probabilities
+                    * torch.where(
+                        torch.isfinite(target_log_probabilities),
+                        target_log_probabilities,
+                        torch.zeros_like(target_log_probabilities),
+                    )
+                ).sum(dim=-1)
+                target_top_probability = target_probabilities.max(dim=-1).values
+                choices = _select_action_indices(
+                    target_logits, stochastic_flags[rows], noise_scales[rows]
+                )
+                target_selected_probability = target_probabilities.gather(
+                    1, choices.unsqueeze(1)
+                ).squeeze(1)
+                for local_index, (row, target) in enumerate(zip(rows.tolist(), choices.tolist())):
+                    generation_diagnostics[row][-1].update({
+                        "conditionalHead": 2,
+                        "conditionalEntropy": float(target_entropy[local_index].item()),
+                        "conditionalTopProbability": float(
+                            target_top_probability[local_index].item()
+                        ),
+                        "selectedConditionalProbability": float(
+                            target_selected_probability[local_index].item()
+                        ),
+                    })
                     generated[row].append(
                         {
                             "actionType": "ATTACK_TARGET",
@@ -915,12 +988,35 @@ class UnifiedCombatPolicy(nn.Module):
                 & (action_ids[active] != END_SEQUENCE)
             ]
             if rows.numel():
+                wait_logits = self.wait_head(last[rows])
+                wait_probabilities = torch.softmax(wait_logits, dim=-1)
+                wait_log_probabilities = torch.log_softmax(wait_logits, dim=-1)
+                wait_entropy = -(
+                    wait_probabilities
+                    * torch.where(
+                        torch.isfinite(wait_log_probabilities),
+                        wait_log_probabilities,
+                        torch.zeros_like(wait_log_probabilities),
+                    )
+                ).sum(dim=-1)
+                wait_top_probability = wait_probabilities.max(dim=-1).values
                 choices = _select_action_indices(
-                    self.wait_head(last[rows]),
-                    stochastic_flags[rows],
-                    noise_scales[rows],
+                    wait_logits, stochastic_flags[rows], noise_scales[rows]
                 )
-                for row, duration in zip(rows.tolist(), choices.tolist()):
+                wait_selected_probability = wait_probabilities.gather(
+                    1, choices.unsqueeze(1)
+                ).squeeze(1)
+                for local_index, (row, duration) in enumerate(zip(rows.tolist(), choices.tolist())):
+                    generation_diagnostics[row][-1].update({
+                        "conditionalHead": 3,
+                        "conditionalEntropy": float(wait_entropy[local_index].item()),
+                        "conditionalTopProbability": float(
+                            wait_top_probability[local_index].item()
+                        ),
+                        "selectedConditionalProbability": float(
+                            wait_selected_probability[local_index].item()
+                        ),
+                    })
                     generated[row].append(
                         {
                             "actionType": "WAIT",
@@ -944,6 +1040,7 @@ class UnifiedCombatPolicy(nn.Module):
                     "durationTicks": 0,
                 }
             )
+        self.last_generation_diagnostics = generation_diagnostics
         return generated[0] if batch_size == 1 else generated
 
 

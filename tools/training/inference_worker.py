@@ -9,6 +9,7 @@ to standard error so a Java process can safely use this as a protocol.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -85,6 +86,7 @@ class UnifiedPolicyInference:
         self.model.load_state_dict(checkpoint["model_state_dict"], strict=True)
         self.model.to(self.device)
         self.model.eval()
+        self.diagnostic_batch_count = 0
         self.episodic_memory_runtime: EpisodicMemoryRuntime | None = None
         if (episodic_query_checkpoint_path is None) != (episodic_memory_path is None):
             raise InferenceError(
@@ -344,6 +346,66 @@ class UnifiedPolicyInference:
             )
         if len(observations) == 1 and actions and isinstance(actions[0], dict):
             actions = [actions]
+        generation_diagnostics = self.model.last_generation_diagnostics
+        self.diagnostic_batch_count += 1
+        if self.diagnostic_batch_count % 10 == 0:
+            action_counts: dict[str, int] = {}
+            diagnostic_steps = [
+                step
+                for sequence in generation_diagnostics
+                for step in sequence
+            ]
+            for step in diagnostic_steps:
+                action_type_id = str(step["actionTypeId"])
+                action_counts[action_type_id] = action_counts.get(action_type_id, 0) + 1
+            diagnostic_summary = {
+                "batch": self.diagnostic_batch_count,
+                "batchSize": len(observations),
+                "stochastic": stochastic,
+                "noiseScale": noises,
+                "actionTypeCounts": action_counts,
+                "meanActionTypeEntropy": (
+                    sum(step["actionTypeEntropy"] for step in diagnostic_steps)
+                    / len(diagnostic_steps)
+                    if diagnostic_steps else 0.0
+                ),
+                "meanActionTypeTopProbability": (
+                    sum(step["actionTypeTopProbability"] for step in diagnostic_steps)
+                    / len(diagnostic_steps)
+                    if diagnostic_steps else 0.0
+                ),
+                "meanSelectedActionTypeProbability": (
+                    sum(step["selectedActionTypeProbability"] for step in diagnostic_steps)
+                    / len(diagnostic_steps)
+                    if diagnostic_steps else 0.0
+                ),
+                "meanConditionalEntropy": (
+                    sum(
+                        step["conditionalEntropy"]
+                        for step in diagnostic_steps
+                        if "conditionalEntropy" in step
+                    )
+                    / sum(1 for step in diagnostic_steps if "conditionalEntropy" in step)
+                    if any("conditionalEntropy" in step for step in diagnostic_steps)
+                    else 0.0
+                ),
+                "meanConditionalTopProbability": (
+                    sum(
+                        step["conditionalTopProbability"]
+                        for step in diagnostic_steps
+                        if "conditionalTopProbability" in step
+                    )
+                    / sum(1 for step in diagnostic_steps if "conditionalTopProbability" in step)
+                    if any("conditionalTopProbability" in step for step in diagnostic_steps)
+                    else 0.0
+                ),
+            }
+            print(
+                "policy_action_diagnostics "
+                + json.dumps(diagnostic_summary, separators=(",", ":")),
+                file=sys.stderr,
+                flush=True,
+            )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         policy_ms = (time.perf_counter() - policy_started) * 1000.0
@@ -361,6 +423,7 @@ class UnifiedPolicyInference:
                 "predictTotalTimeMs": total_ms,
                 "batchSize": len(observations),
                 "actions": sequence,
+                "generationDiagnostics": generation_diagnostics[i],
                 "memories": retrieved[i],
             }
             for i, sequence in enumerate(actions)
@@ -401,6 +464,25 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": str(exception)}), flush=True)
         return 1
 
+    checkpoint_digest = hashlib.sha256()
+    with args.checkpoint.open("rb") as checkpoint_file:
+        for chunk in iter(lambda: checkpoint_file.read(1024 * 1024), b""):
+            checkpoint_digest.update(chunk)
+    print(
+        "policy_checkpoint_loaded "
+        + json.dumps(
+            {
+                "path": str(args.checkpoint.resolve()),
+                "sha256": checkpoint_digest.hexdigest(),
+                "schemaVersion": inference.schema_version,
+                "schemaFingerprint": inference.schema_fingerprint,
+                "device": str(inference.device),
+            },
+            separators=(",", ":"),
+        ),
+        file=sys.stderr,
+        flush=True,
+    )
     print(
         json.dumps(
             {

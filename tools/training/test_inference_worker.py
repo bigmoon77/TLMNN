@@ -107,6 +107,24 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
         self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
         self.assertLessEqual(len(response["actions"]), 32)
 
+    def test_predict_reports_policy_distribution_diagnostics(self):
+        response = self.inference.predict(self.make_observation())
+
+        self.assertTrue(response["ok"])
+        diagnostics = response["generationDiagnostics"]
+        self.assertGreaterEqual(len(diagnostics), 1)
+        for step in diagnostics:
+            self.assertIn("actionTypeId", step)
+            self.assertGreaterEqual(step["actionTypeEntropy"], 0.0)
+            self.assertLessEqual(step["actionTypeTopProbability"], 1.0)
+            self.assertGreaterEqual(step["selectedActionTypeProbability"], 0.0)
+            self.assertLessEqual(step["selectedActionTypeProbability"], 1.0)
+            if "conditionalEntropy" in step:
+                self.assertGreaterEqual(step["conditionalEntropy"], 0.0)
+                self.assertLessEqual(step["conditionalTopProbability"], 1.0)
+                self.assertGreaterEqual(step["selectedConditionalProbability"], 0.0)
+                self.assertLessEqual(step["selectedConditionalProbability"], 1.0)
+
     def test_predict_batch_runs_multiple_observations(self):
         observations = [self.make_observation(), self.make_observation()]
         history_entry = [0.0] * 16
