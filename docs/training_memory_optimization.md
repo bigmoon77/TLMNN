@@ -63,3 +63,17 @@ The native data layer must preserve sample ordering, schema fingerprints, vocabu
 - Keep original JSONL experience data intact.
 - Require equivalence tests before replacing the Python reference path.
 - Do not change live Minecraft world data or restart a running game as part of offline training-memory optimization.
+
+
+### Sequence dataset conversion
+
+`tools/dataset/prepare_sequence_dataset.py` previously retained every parsed JSONL record, including decoded observation vectors, categorical terrain/entity identifiers, inventory tuples, and action lists. It then allocated the final dense NumPy arrays while the full parsed record graph was still resident.
+
+The converter now uses two input passes:
+
+1. Validate each record and collect only categorical vocabularies, counts, and the maximum inventory slot.
+2. Reparse one record at a time and write it directly into the final typed arrays.
+
+Recent-history features retain the existing per-maid chronological ordering and same-game-time grouping semantics. Only compact 16-value summaries are retained for this history pass, rather than full parsed observations and actions. The converter detects if the input file changes between passes.
+
+This reduces the Python object-graph peak substantially for large JSONL inputs. The final NumPy output arrays are still resident in host memory, and `np.savez_compressed` still compresses them during export. The next optimization should use temporary memory-mapped arrays and a bounded/chunked export path, then compare peak RSS on a representative large dataset.
