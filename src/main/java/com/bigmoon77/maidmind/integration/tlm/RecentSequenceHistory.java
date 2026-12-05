@@ -9,13 +9,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Keeps compact summaries of the ten most recently completed policy sequences per maid.
+ * Keeps compact summaries of the thirty most recently completed policy sequences per maid.
  *
  * Feature layout: six normalized action counts, scaled reward, terminal flag,
  * normalized action count, and the first seven normalized maid observation features.
  */
 public final class RecentSequenceHistory {
-    public static final int HISTORY_SIZE = 10;
+    public static final int HISTORY_SIZE = 30;
     public static final int FEATURE_SIZE = 16;
 
     private static final Map<UUID, Deque<List<Double>>> HISTORY = new HashMap<>();
