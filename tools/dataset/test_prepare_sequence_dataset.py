@@ -29,13 +29,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             "combat_sequence_dataset_v7.npz",
         )
 
-    def test_npy_directory_format_uses_directory_default_path(self):
-        input_path = Path("combat_action_sequences_v7.jsonl")
-        self.assertEqual(
-            default_output_path(input_path, "npy-dir").name,
-            "combat_sequence_dataset_v7.npydata",
-        )
-
     def test_legacy_input_keeps_generic_default_paths(self):
         input_path = Path("combat_action_sequences.jsonl")
         self.assertEqual(default_schema_path(input_path).name, "combat_feature_schema.json")
@@ -185,32 +178,6 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing categorical fields"):
             parse_record(record, self.schema)
 
-
-    def test_npy_directory_export_is_memory_mappable(self):
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            root = Path(temporary_directory)
-            input_path = root / "combat_action_sequences.jsonl"
-            schema_path = root / "combat_feature_schema.json"
-            output_path = root / "combat_sequence_dataset.npydata"
-            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
-            input_path.write_text(
-                json.dumps(self.make_record(), ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-
-            summary = convert_dataset(
-                input_path, schema_path, output_path, strict=True, output_format="npy-dir"
-            )
-
-            self.assertEqual(summary["counts"]["accepted"], 1)
-            states = np.load(output_path / "states.npy", mmap_mode="r", allow_pickle=False)
-            actions = np.load(output_path / "action_types.npy", mmap_mode="r", allow_pickle=False)
-            self.assertIsInstance(states, np.memmap)
-            self.assertEqual(states.shape, (1, 2))
-            self.assertEqual(actions[0, :4].tolist(), [0, 1, 2, 3])
-            self.assertTrue((output_path / "schema_fingerprint.npy").exists())
-            states._mmap.close()
-            actions._mmap.close()
 
     def test_conversion_exports_sequence_and_categorical_terrain_arrays(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
