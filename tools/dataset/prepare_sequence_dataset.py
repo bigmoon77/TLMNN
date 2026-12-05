@@ -256,7 +256,7 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, output_format: str = "npz") -> dict[str, Any]:
+def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool) -> dict[str, Any]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -264,8 +264,6 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
-    if output_format != "npz":
-        raise DatasetError(f"Unsupported output format: {output_format}; use the RAM-backed NPZ pipeline")
     schema = load_schema(schema_path)
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
