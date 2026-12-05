@@ -76,7 +76,7 @@ def upgrade_file(checkpoint_path: Path, output_path: Path | None, in_place: bool
 
     print(
         f"upgraded_checkpoint={destination} "
-        f"history_entries=10 history_features=16 "
+        f"history_entries=30 history_features=16 "
         f"gate={float(upgraded['model_state_dict']['recent_history_gate'])} "
         f"requires_reinforce_finetuning=true",
         flush=True,
