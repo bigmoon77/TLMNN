@@ -305,145 +305,145 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     # Pass 1 validates one immutable byte prefix and collects only compact vocabularies.
     # The append-only source can continue growing while both passes read this prefix.
     for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
-            if not line.strip():
+    if not line.strip():
+        continue
+    counts["lines"] += 1
+    try:
+        parsed = parse_record(json.loads(line), schema)
+        counts["accepted"] += 1
+        counts["terminal"] += int(parsed["terminal"])
+        for observation in (parsed["state"], parsed["next_state"]):
+            if observation is None:
                 continue
-            counts["lines"] += 1
-            try:
-                parsed = parse_record(json.loads(line), schema)
-                counts["accepted"] += 1
-                counts["terminal"] += int(parsed["terminal"])
-                for observation in (parsed["state"], parsed["next_state"]):
-                    if observation is None:
-                        continue
-                    entity_vocabulary.update(observation["entity_types"])
-                    for block_triplet in observation["terrain_blocks"]:
-                        terrain_block_vocabulary.update(block_triplet)
-                    for slot, item_id, _ in observation["inventory"]:
-                        vocabulary.add(item_id)
-                        max_inventory_slot = max(max_inventory_slot, slot)
-            except (json.JSONDecodeError, ValueError, TypeError) as exc:
-                counts["invalid"] += 1
-                if len(errors) < 20:
-                    errors.append(f"line {line_number}: {exc}")
+            entity_vocabulary.update(observation["entity_types"])
+            for block_triplet in observation["terrain_blocks"]:
+                terrain_block_vocabulary.update(block_triplet)
+            for slot, item_id, _ in observation["inventory"]:
+                vocabulary.add(item_id)
+                max_inventory_slot = max(max_inventory_slot, slot)
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        counts["invalid"] += 1
+        if len(errors) < 20:
+            errors.append(f"line {line_number}: {exc}")
 
-    if strict and counts["invalid"]:
-        raise DatasetError(
-            f"Strict mode rejected dataset: {counts['invalid']} invalid records. " + "; ".join(errors[:5])
-        )
-    if counts["accepted"] == 0:
-        raise DatasetError("No valid unified action-sequence records were found")
-
-    vocabulary = sorted(vocabulary)
-    entity_vocabulary = sorted(entity_vocabulary)
-    terrain_block_vocabulary = sorted(terrain_block_vocabulary)
-    vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
-    entity_vocabulary_index = {
-        entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
-    }
-    terrain_block_vocabulary_index = {
-        block_id: index + 1 for index, block_id in enumerate(terrain_block_vocabulary)
-    }
-    max_inventory_slots = max(1, max_inventory_slot + 1)
-
-    sample_count = counts["accepted"]
-    input_size = schema["inputSize"]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    def allocate_array(shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
-        array = np.zeros(shape, dtype=dtype)
-        if fill_value != 0:
-            array.fill(fill_value)
-        return array
-
-    # Keep conversion buffers in RAM. Temporary memory-mapped staging caused
-    # continuous disk traffic and unnecessary SSD writes during training setup.
-    recent_history = allocate_array(
-        (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
-        np.float32,
+if strict and counts["invalid"]:
+    raise DatasetError(
+        f"Strict mode rejected dataset: {counts['invalid']} invalid records. " + "; ".join(errors[:5])
     )
-    states = allocate_array((sample_count, input_size), np.float32)
-    next_states = allocate_array((sample_count, input_size), np.float32)
-    action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
-    move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
-    move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
-    target_indices = allocate_array((sample_count, MAX_STEPS), np.int16, -1)
-    wait_ticks = allocate_array((sample_count, MAX_STEPS), np.int16)
-    action_mask = allocate_array((sample_count, MAX_STEPS), np.bool_)
-    entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
-    next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
-    terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
-    equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
-    next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
-    next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
-    rewards = allocate_array((sample_count,), np.float32)
-    terminals = allocate_array((sample_count,), np.bool_)
-    maid_uuids: list[str] = []
-    game_times = np.zeros(sample_count, dtype=np.int64)
-    history_rows: list[tuple[str, int, int, np.ndarray]] = []
-    action_token_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
-    action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
+if counts["accepted"] == 0:
+    raise DatasetError("No valid unified action-sequence records were found")
 
-    # Pass 2 decodes one record at a time and writes directly into RAM arrays.
-    row = 0
-    for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
-            if not line.strip():
-                continue
-            try:
-                record = parse_record(json.loads(line), schema)
-            except (json.JSONDecodeError, ValueError, TypeError):
-                continue
-            state = record["state"]
-            next_state = record["next_state"]
-            states[row] = state["values"]
-            if next_state is not None:
-                next_states[row] = next_state["values"]
+vocabulary = sorted(vocabulary)
+entity_vocabulary = sorted(entity_vocabulary)
+terrain_block_vocabulary = sorted(terrain_block_vocabulary)
+vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
+entity_vocabulary_index = {
+    entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
+}
+terrain_block_vocabulary_index = {
+    block_id: index + 1 for index, block_id in enumerate(terrain_block_vocabulary)
+}
+max_inventory_slots = max(1, max_inventory_slot + 1)
 
-            seen_action_types: set[int] = set()
-            summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
-            action_counts = np.zeros(len(ACTION_TYPES), dtype=np.float32)
-            for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
-                action_types[row, step_index] = action_id
-                move_grid_x[row, step_index] = grid_x
-                move_grid_z[row, step_index] = grid_z
-                target_indices[row, step_index] = target_index
-                wait_ticks[row, step_index] = duration
-                action_mask[row, step_index] = True
-                action_counts[action_id] += 1.0
-                action_token_counts[action_id] += 1
-                seen_action_types.add(action_id)
-            action_sequence_counts[list(seen_action_types)] += 1
-            summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
-            summary[6] = np.tanh(record["reward"] / 5.0)
-            summary[7] = float(record["terminal"])
-            summary[8] = len(record["actions"]) / float(MAX_STEPS)
-            maid_feature_count = min(7, len(state["values"]))
-            summary[9:9 + maid_feature_count] = state["values"][:maid_feature_count]
-            history_rows.append((record["maid_uuid"], record["game_time"], row, summary))
+sample_count = counts["accepted"]
+input_size = schema["inputSize"]
+output_path.parent.mkdir(parents=True, exist_ok=True)
+def allocate_array(shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
+    array = np.zeros(shape, dtype=dtype)
+    if fill_value != 0:
+        array.fill(fill_value)
+    return array
 
-            for entity_index, entity_type in enumerate(state["entity_types"]):
-                entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-            for cell_index, block_triplet in enumerate(state["terrain_blocks"]):
+# Keep conversion buffers in RAM. Temporary memory-mapped staging caused
+# continuous disk traffic and unnecessary SSD writes during training setup.
+recent_history = allocate_array(
+    (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
+    np.float32,
+)
+states = allocate_array((sample_count, input_size), np.float32)
+next_states = allocate_array((sample_count, input_size), np.float32)
+action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
+move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
+move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
+target_indices = allocate_array((sample_count, MAX_STEPS), np.int16, -1)
+wait_ticks = allocate_array((sample_count, MAX_STEPS), np.int16)
+action_mask = allocate_array((sample_count, MAX_STEPS), np.bool_)
+entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+rewards = allocate_array((sample_count,), np.float32)
+terminals = allocate_array((sample_count,), np.bool_)
+maid_uuids: list[str] = []
+game_times = np.zeros(sample_count, dtype=np.int64)
+history_rows: list[tuple[str, int, int, np.ndarray]] = []
+action_token_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
+action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
+
+# Pass 2 decodes one record at a time and writes directly into RAM arrays.
+row = 0
+for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
+        if not line.strip():
+            continue
+        try:
+            record = parse_record(json.loads(line), schema)
+        except (json.JSONDecodeError, ValueError, TypeError):
+            continue
+        state = record["state"]
+        next_state = record["next_state"]
+        states[row] = state["values"]
+        if next_state is not None:
+            next_states[row] = next_state["values"]
+
+        seen_action_types: set[int] = set()
+        summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
+        action_counts = np.zeros(len(ACTION_TYPES), dtype=np.float32)
+        for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
+            action_types[row, step_index] = action_id
+            move_grid_x[row, step_index] = grid_x
+            move_grid_z[row, step_index] = grid_z
+            target_indices[row, step_index] = target_index
+            wait_ticks[row, step_index] = duration
+            action_mask[row, step_index] = True
+            action_counts[action_id] += 1.0
+            action_token_counts[action_id] += 1
+            seen_action_types.add(action_id)
+        action_sequence_counts[list(seen_action_types)] += 1
+        summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
+        summary[6] = np.tanh(record["reward"] / 5.0)
+        summary[7] = float(record["terminal"])
+        summary[8] = len(record["actions"]) / float(MAX_STEPS)
+        maid_feature_count = min(7, len(state["values"]))
+        summary[9:9 + maid_feature_count] = state["values"][:maid_feature_count]
+        history_rows.append((record["maid_uuid"], record["game_time"], row, summary))
+
+        for entity_index, entity_type in enumerate(state["entity_types"]):
+            entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+        for cell_index, block_triplet in enumerate(state["terrain_blocks"]):
+            for block_index, block_id in enumerate(block_triplet):
+                terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+        for slot, item_id, count in state["inventory"]:
+            equipment_item_indices[row, slot] = vocabulary_index[item_id]
+            equipment_counts[row, slot] = min(count, 32767)
+        if next_state is not None:
+            for entity_index, entity_type in enumerate(next_state["entity_types"]):
+                next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+            for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
                 for block_index, block_id in enumerate(block_triplet):
-                    terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
-            for slot, item_id, count in state["inventory"]:
-                equipment_item_indices[row, slot] = vocabulary_index[item_id]
-                equipment_counts[row, slot] = min(count, 32767)
-            if next_state is not None:
-                for entity_index, entity_type in enumerate(next_state["entity_types"]):
-                    next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-                for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
-                    for block_index, block_id in enumerate(block_triplet):
-                        next_terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
-                for slot, item_id, count in next_state["inventory"]:
-                    next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
-                    next_equipment_counts[row, slot] = min(count, 32767)
+                    next_terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+            for slot, item_id, count in next_state["inventory"]:
+                next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
+                next_equipment_counts[row, slot] = min(count, 32767)
 
-            rewards[row] = record["reward"]
-            terminals[row] = record["terminal"]
-            maid_uuids.append(record["maid_uuid"])
-            game_times[row] = record["game_time"]
-            row += 1
+        rewards[row] = record["reward"]
+        terminals[row] = record["terminal"]
+        maid_uuids.append(record["maid_uuid"])
+        game_times[row] = record["game_time"]
+        row += 1
 
     if row != sample_count:
         raise DatasetError(
