@@ -30,6 +30,7 @@ BEGIN_SEQUENCE = ACTION_TYPE_COUNT
 SHIELD_HOLDING_FEATURE_INDEX = 13
 SHIELD_RAISED_FEATURE_INDEX = 14
 MAX_STEPS = 32
+DEFAULT_GENERATED_ACTION_STEPS = 2
 GRID_RADIUS = 8
 GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32
@@ -586,7 +587,7 @@ class UnifiedCombatPolicy(nn.Module):
         terrain_block_indices: Tensor,
         equipment_item_indices: Tensor,
         equipment_counts: Tensor,
-        max_steps: int = 2,
+        max_steps: int = DEFAULT_GENERATED_ACTION_STEPS,
         stochastic: bool = False,
         episodic_memory: Tensor | None = None,
         noise_scale: float = 0.0,
