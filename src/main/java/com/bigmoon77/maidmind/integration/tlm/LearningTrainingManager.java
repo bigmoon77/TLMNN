@@ -223,6 +223,7 @@ public final class LearningTrainingManager {
         episodicMemoryEvaluatorScript = trainingDirectory.resolve("evaluate_observation_query_encoder.py");
         episodicBackgroundStatePath = experiencePath.resolveSibling("episodic_background_state.properties");
         episodicCandidateDirectory = experiencePath.resolveSibling("episodic_memory_candidates");
+        cleanupPendingEpisodicGenerations();
         episodicBackgroundState = new EpisodicBackgroundState(episodicBackgroundStatePath);
         try {
             episodicBackgroundState.load();
@@ -716,6 +717,19 @@ public final class LearningTrainingManager {
             if (!promoted) {
                 deleteGeneratedDirectory(pendingDirectory);
             }
+        }
+    }
+
+    private void cleanupPendingEpisodicGenerations() {
+        if (episodicCandidateDirectory == null || !Files.isDirectory(episodicCandidateDirectory)) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> paths = Files.list(episodicCandidateDirectory)) {
+            paths.filter(Files::isDirectory)
+                    .filter(path -> path.getFileName().toString().startsWith(".pending-"))
+                    .forEach(LearningTrainingManager::deleteGeneratedDirectory);
+        } catch (IOException exception) {
+            MaidMind.LOGGER.warn("[Learning][EpisodicMemory] Could not clean abandoned pending generations", exception);
         }
     }
 
