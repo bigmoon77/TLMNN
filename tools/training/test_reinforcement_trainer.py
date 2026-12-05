@@ -8,6 +8,7 @@ import numpy as np
 
 from reinforcement_trainer import (
     _compute_advantages,
+    _move_training_tensors_to_device,
     _remap_vocabulary_indices,
     _save_unchanged_candidate,
     _sequence_log_probability,
@@ -55,6 +56,22 @@ class ReinforcementTrainerTests(unittest.TestCase):
         self.assertGreater(float(reward_std), 0.0)
         self.assertTrue(torch.isfinite(advantages).all())
         self.assertLessEqual(float(advantages.abs().max()), 1.0)
+
+    def test_training_tensors_and_advantages_move_to_same_device(self) -> None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        data = {"states": torch.zeros(4, 3), "action_mask": torch.ones(4, 2, dtype=torch.bool)}
+        advantages = torch.tensor([-1.0, 0.0, 0.5, 1.0])
+
+        moved_data, moved_advantages = _move_training_tensors_to_device(
+            data,
+            advantages,
+            device,
+        )
+
+        self.assertEqual(moved_advantages.device, device)
+        self.assertTrue(all(value.device == device for value in moved_data.values()))
+        indices = torch.randperm(4, device=device)
+        self.assertEqual(moved_advantages[indices].device, device)
 
     def test_vocabulary_indices_are_remapped_to_checkpoint_and_unknowns_use_padding(self) -> None:
         indices = np.asarray([0, 1, 2, 3], dtype=np.int64)
