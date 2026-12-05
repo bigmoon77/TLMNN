@@ -57,3 +57,11 @@
 - The runtime sorts eligible tracked maids by their minimum squared distance to any online player before submitting observations. This makes nearby maids enter the FIFO inference queue first. If no player is online, the tracked-maid order is retained.
 - Batch size and collection delay are emitted in DEBUG logs. Existing per-maid queue, worker, round-trip, and server-dispatch timings remain available to distinguish batching delay from model compute and Minecraft scheduling.
 - Single-observation callers remain supported. Batching changes transport and tensor execution only; it does not merge maid state, rewards, histories, or action execution.
+
+## Cover-aware movement and break-contact reward (schema v8)
+
+- Numeric observation schema v8 appends `hostile_exposure` to each terrain cell. The value is the fraction of up to four nearest non-allied `Enemy` entities within 32 blocks that have unobstructed block-collision line of sight to the candidate cell's maid eye position. Non-standable cells are not ray-tested. Keep the sample count in the value-only terrain observation so missing samples are not interpreted as confirmed cover.
+- The Python terrain projection supports legacy 9-value cells and current 10-value cells. Keep the v7 layout loadable; the v7-to-v8 migration copies the existing nine terrain projection columns and zero-initializes the new exposure column.
+- Break-contact reward is computed once at sequence completion only when a hostile is present and the maid is at or below the configured low-health ratio or received the configured damage during that active sequence. It combines reduction in current-cell hostile exposure and normalized increase in nearest-hostile distance, then clamps the total to the configured per-sequence absolute cap.
+- Do not award break-contact reward for moving farther from the owner when the maid is already beyond `reward_owner_distance_start`. Preserve existing damage, death, survival, formation, team-coordination, and movement rewards.
+- Keep schema v7 experience, sidecars, datasets, checkpoints, and episodic-memory artifacts separate and untouched. New schema v8 artifacts use versioned filenames. Validate migration parity with zero hostile-exposure input before using v8 checkpoints.

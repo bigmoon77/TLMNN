@@ -1,9 +1,11 @@
 package com.bigmoon77.maidmind.integration.tlm;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
@@ -87,12 +89,20 @@ public record CombatObservation(
                 .limit(MAX_OBSERVED_ENTITIES)
                 .map(target -> captureEntity(maid, target, target == owner, nearbyMaids))
                 .toList();
+        double coverRadiusSquared = Math.pow(
+                MaidMindConfig.COMBAT_COVER_HOSTILE_RADIUS.get(), 2.0
+        );
+        List<LivingEntity> coverHostiles = candidates.stream()
+                .filter(target -> target instanceof Enemy && !maid.isAlliedTo(target))
+                .filter(target -> maid.distanceToSqr(target) <= coverRadiusSquared)
+                .limit(MaidMindConfig.COMBAT_COVER_MAX_HOSTILES.get())
+                .toList();
 
         return new CombatObservation(
                 maid.level().getGameTime(),
                 MaidSnapshot.capture(maid),
                 entities,
-                TerrainObservation.capture(maid)
+                TerrainObservation.capture(maid, coverHostiles)
         );
     }
 
@@ -111,6 +121,7 @@ public record CombatObservation(
             List<EntityMaid> nearbyMaids
     ) {
         boolean alliedMaid = target instanceof EntityMaid;
+        boolean allied = owner || alliedMaid || maid.isAlliedTo(target);
         double allyProximity = 0.0;
         double totalAllyDistance = 0.0;
         int nearbyAllyCount = 0;
@@ -141,13 +152,12 @@ public record CombatObservation(
                 target.getHealth(),
                 target.getMaxHealth(),
                 maid.distanceToSqr(target),
-                owner || alliedMaid || maid.isAlliedTo(target),
+                allied,
                 target.onGround(),
                 owner ? null : LineOfSightObservation.capture(maid, target),
                 owner,
                 alliedMaid,
-                !owner && !alliedMaid
-                        && target instanceof net.minecraft.world.entity.monster.Enemy,
+                !allied && target instanceof Enemy,
                 allyProximity,
                 nearbyAllyCount,
                 meanAllyDistance,

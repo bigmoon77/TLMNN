@@ -36,6 +36,9 @@ GRID_WIDTH = GRID_RADIUS * 2 + 1
 MAX_ENTITY_TARGETS = 32
 RECENT_SEQUENCE_HISTORY_SIZE = 30
 RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
+LEGACY_TERRAIN_FEATURE_COUNT = 9
+CURRENT_TERRAIN_FEATURE_COUNT = 10
+SUPPORTED_ENTITY_FEATURE_COUNTS = (12, 16)
 
 
 class SequenceDataset(Dataset):
@@ -215,6 +218,7 @@ class UnifiedCombatPolicy(nn.Module):
         memory_size: int = 0,
         recent_history_feature_size: int = 0,
         entity_feature_count: int | None = None,
+        terrain_feature_count: int | None = None,
     ) -> None:
         super().__init__()
         if model_width % attention_heads != 0:
@@ -225,22 +229,53 @@ class UnifiedCombatPolicy(nn.Module):
             raise ValueError(
                 "recent_history_feature_size must be zero or the supported 16 features"
             )
-        terrain_feature_count = GRID_WIDTH * GRID_WIDTH * 9
-        entity_value_count = input_size - maid_feature_count - terrain_feature_count
-        if entity_value_count <= 0 or entity_value_count % MAX_ENTITY_TARGETS != 0:
-            raise ValueError("input_size does not contain a valid fixed entity feature block")
-        inferred_entity_feature_count = entity_value_count // MAX_ENTITY_TARGETS
-        if inferred_entity_feature_count not in (12, 16):
-            raise ValueError(
-                f"unsupported entity feature count {inferred_entity_feature_count}; expected 12 or 16"
+        if entity_feature_count is None:
+            layouts = [
+                (entity_count, terrain_count)
+                for entity_count in SUPPORTED_ENTITY_FEATURE_COUNTS
+                for terrain_count in (
+                    LEGACY_TERRAIN_FEATURE_COUNT,
+                    CURRENT_TERRAIN_FEATURE_COUNT,
+                )
+                if input_size
+                == maid_feature_count
+                + MAX_ENTITY_TARGETS * entity_count
+                + GRID_WIDTH * GRID_WIDTH * terrain_count
+            ]
+            if len(layouts) != 1:
+                raise ValueError("input_size does not identify one supported observation layout")
+            inferred_entity_feature_count, inferred_terrain_feature_count = layouts[0]
+        else:
+            inferred_entity_feature_count = entity_feature_count
+            terrain_value_count = (
+                input_size
+                - maid_feature_count
+                - MAX_ENTITY_TARGETS * inferred_entity_feature_count
             )
-        if entity_feature_count is not None and entity_feature_count != inferred_entity_feature_count:
-            raise ValueError("entity_feature_count does not match input_size")
+            if terrain_value_count <= 0 or terrain_value_count % (GRID_WIDTH * GRID_WIDTH) != 0:
+                raise ValueError("input_size does not contain a valid fixed terrain feature block")
+            inferred_terrain_feature_count = terrain_value_count // (GRID_WIDTH * GRID_WIDTH)
+
+        if inferred_entity_feature_count not in SUPPORTED_ENTITY_FEATURE_COUNTS:
+            raise ValueError(
+                f"unsupported entity feature count {inferred_entity_feature_count}; "
+                f"expected one of {SUPPORTED_ENTITY_FEATURE_COUNTS}"
+            )
+        if inferred_terrain_feature_count not in (
+            LEGACY_TERRAIN_FEATURE_COUNT,
+            CURRENT_TERRAIN_FEATURE_COUNT,
+        ):
+            raise ValueError(
+                f"unsupported terrain feature count {inferred_terrain_feature_count}; "
+                f"expected {LEGACY_TERRAIN_FEATURE_COUNT} or {CURRENT_TERRAIN_FEATURE_COUNT}"
+            )
+        if terrain_feature_count is not None and terrain_feature_count != inferred_terrain_feature_count:
+            raise ValueError("terrain_feature_count does not match input_size")
 
         expected_input_size = (
             maid_feature_count
             + MAX_ENTITY_TARGETS * inferred_entity_feature_count
-            + terrain_feature_count
+            + GRID_WIDTH * GRID_WIDTH * inferred_terrain_feature_count
         )
         if input_size != expected_input_size:
             raise ValueError(
@@ -250,6 +285,7 @@ class UnifiedCombatPolicy(nn.Module):
         self.input_size = input_size
         self.maid_feature_count = maid_feature_count
         self.entity_feature_count = inferred_entity_feature_count
+        self.terrain_feature_count = inferred_terrain_feature_count
         self.inventory_slot_count = inventory_slot_count
         self.model_width = model_width
         self.memory_size = memory_size
@@ -261,7 +297,7 @@ class UnifiedCombatPolicy(nn.Module):
             entity_vocabulary_size, model_width, padding_idx=0
         )
         self.entity_position_embedding = nn.Embedding(MAX_ENTITY_TARGETS, model_width)
-        self.terrain_projection = nn.Linear(9, model_width)
+        self.terrain_projection = nn.Linear(self.terrain_feature_count, model_width)
         self.terrain_ground_embedding = nn.Embedding(
             terrain_block_vocabulary_size, model_width, padding_idx=0
         )
@@ -358,14 +394,14 @@ class UnifiedCombatPolicy(nn.Module):
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
         entity_end = maid_end + MAX_ENTITY_TARGETS * self.entity_feature_count
-        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
+        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * self.terrain_feature_count
 
         maid_features = states[:, :maid_end]
         entity_features = states[:, maid_end:entity_end].reshape(
             batch_size, MAX_ENTITY_TARGETS, self.entity_feature_count
         )
         terrain_features = states[:, entity_end:terrain_end].reshape(
-            batch_size, GRID_WIDTH * GRID_WIDTH, 9
+            batch_size, GRID_WIDTH * GRID_WIDTH, self.terrain_feature_count
         )
 
         maid_token = self.maid_projection(maid_features).unsqueeze(1)
@@ -677,12 +713,12 @@ class UnifiedCombatPolicy(nn.Module):
 
         entity_start = self.maid_feature_count
         entity_end = entity_start + MAX_ENTITY_TARGETS * self.entity_feature_count
-        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * 9
+        terrain_end = entity_end + GRID_WIDTH * GRID_WIDTH * self.terrain_feature_count
         entity_features = states[:, entity_start:entity_end].reshape(
             batch_size, MAX_ENTITY_TARGETS, self.entity_feature_count
         )
         terrain_features = states[:, entity_end:terrain_end].reshape(
-            batch_size, GRID_WIDTH * GRID_WIDTH, 9
+            batch_size, GRID_WIDTH * GRID_WIDTH, self.terrain_feature_count
         )
         valid_targets = (
             (entity_features[:, :, 0] > 0.0)
@@ -1336,6 +1372,7 @@ def train(args: argparse.Namespace) -> None:
                     "input_size": dataset.states.shape[1],
                     "maid_feature_count": maid_feature_count,
                     "entity_feature_count": model.entity_feature_count,
+                    "terrain_feature_count": model.terrain_feature_count,
                     "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
                     "terrain_block_vocabulary_size": len(
                         dataset.terrain_block_vocabulary

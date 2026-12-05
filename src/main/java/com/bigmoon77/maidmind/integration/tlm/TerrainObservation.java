@@ -9,6 +9,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.LivingEntity;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +28,7 @@ public record TerrainObservation(
         int centerZ,
         int radius,
         int verticalRange,
+        int sampledHostileCount,
         List<Cell> cells
 ) {
     public static final int DEFAULT_RADIUS = 8;
@@ -37,10 +40,26 @@ public record TerrainObservation(
     }
 
     public static TerrainObservation capture(EntityMaid maid) {
-        return capture(maid, DEFAULT_RADIUS, DEFAULT_VERTICAL_RANGE);
+        return capture(maid, DEFAULT_RADIUS, DEFAULT_VERTICAL_RANGE, List.of());
+    }
+
+    public static TerrainObservation capture(
+            EntityMaid maid,
+            List<? extends LivingEntity> hostiles
+    ) {
+        return capture(maid, DEFAULT_RADIUS, DEFAULT_VERTICAL_RANGE, hostiles);
     }
 
     public static TerrainObservation capture(EntityMaid maid, int radius, int verticalRange) {
+        return capture(maid, radius, verticalRange, List.of());
+    }
+
+    public static TerrainObservation capture(
+            EntityMaid maid,
+            int radius,
+            int verticalRange,
+            List<? extends LivingEntity> hostiles
+    ) {
         if (radius < 1 || radius > 16) {
             throw new IllegalArgumentException("radius must be between 1 and 16");
         }
@@ -48,6 +67,7 @@ public record TerrainObservation(
             throw new IllegalArgumentException("verticalRange must be between 1 and 16");
         }
 
+        List<? extends LivingEntity> sampledHostiles = List.copyOf(hostiles);
         Level level = maid.level();
         int centerX = BlockPos.containing(maid.getX(), maid.getY(), maid.getZ()).getX();
         int centerY = BlockPos.containing(maid.getX(), maid.getY(), maid.getZ()).getY() - 1;
@@ -59,11 +79,14 @@ public record TerrainObservation(
         for (int dz = -radius; dz <= radius; dz++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 cells.add(captureCell(level, maid, pos, centerX + dx, centerY, centerZ + dz,
-                        dx, dz, verticalRange, centerY));
+                        dx, dz, verticalRange, centerY, sampledHostiles));
             }
         }
 
-        return new TerrainObservation(centerX, centerY, centerZ, radius, verticalRange, cells);
+        return new TerrainObservation(
+                centerX, centerY, centerZ, radius, verticalRange,
+                sampledHostiles.size(), cells
+        );
     }
 
     private static Cell captureCell(
@@ -76,7 +99,8 @@ public record TerrainObservation(
             int offsetX,
             int offsetZ,
             int verticalRange,
-            int centerGroundY
+            int centerGroundY,
+            List<? extends LivingEntity> hostiles
     ) {
         for (int y = referenceY + verticalRange; y >= referenceY - verticalRange; y--) {
             pos.set(x, y, z);
@@ -111,11 +135,14 @@ public record TerrainObservation(
             );
             boolean bodyBlocked = level.getBlockCollisions(maid, candidateBox).iterator().hasNext();
             boolean standable = !bodyBlocked && !lava;
+            double hostileExposure = standable
+                    ? calculateHostileExposure(level, maid, x, y + 1.0, z, hostiles)
+                    : 0.0;
 
             return new Cell(
                     offsetX, offsetZ, y, y - centerGroundY,
                     true, standable, feetBlocked, headBlocked, bodyBlocked,
-                    water, lava,
+                    water, lava, hostileExposure,
                     BuiltInRegistries.BLOCK.getKey(groundState.getBlock()),
                     BuiltInRegistries.BLOCK.getKey(feetState.getBlock()),
                     BuiltInRegistries.BLOCK.getKey(headState.getBlock())
@@ -124,11 +151,38 @@ public record TerrainObservation(
 
         return new Cell(
                 offsetX, offsetZ, NO_GROUND, 0,
-                false, false, false, false, false, false, false,
+                false, false, false, false, false, false, false, 0.0,
                 BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos.set(x, referenceY, z)).getBlock()),
                 BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos.set(x, referenceY + 1, z)).getBlock()),
                 BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos.set(x, referenceY + 2, z)).getBlock())
         );
+    }
+
+    private static double calculateHostileExposure(
+            Level level,
+            EntityMaid maid,
+            int x,
+            double feetY,
+            int z,
+            List<? extends LivingEntity> hostiles
+    ) {
+        if (hostiles.isEmpty()) {
+            return 0.0;
+        }
+        Vec3 candidateEyePosition = new Vec3(
+                x + 0.5,
+                feetY + maid.getEyeHeight(),
+                z + 0.5
+        );
+        int visibleHostiles = 0;
+        for (LivingEntity hostile : hostiles) {
+            if (LineOfSightObservation.trace(
+                    level, hostile.getEyePosition(), candidateEyePosition, hostile
+            ).clear()) {
+                visibleHostiles++;
+            }
+        }
+        return (double) visibleHostiles / hostiles.size();
     }
 
     public Cell cellAt(int offsetX, int offsetZ) {
@@ -151,6 +205,7 @@ public record TerrainObservation(
             boolean bodyBlocked,
             boolean water,
             boolean lava,
+            double hostileExposure,
             ResourceLocation groundBlockId,
             ResourceLocation feetBlockId,
             ResourceLocation headBlockId

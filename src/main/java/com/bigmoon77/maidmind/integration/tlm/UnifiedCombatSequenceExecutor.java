@@ -606,9 +606,17 @@ public final class UnifiedCombatSequenceExecutor {
                 .count();
         double movementPenalty = movementActionCount
                 * MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
-        double reward = CombatRewardTracker.INSTANCE.drain(maid.getUUID()).totalReward()
+        CombatRewardTracker.CombatReward sequenceReward =
+                CombatRewardTracker.INSTANCE.drain(maid.getUUID());
+        double breakContactReward = CombatRewardTracker.calculateBreakContactReward(
+                execution.observation,
+                nextObservation,
+                sequenceReward.damageReceived()
+        );
+        double reward = sequenceReward.totalReward()
                 + formationReward
-                + movementPenalty;
+                + movementPenalty
+                + breakContactReward;
         try {
             CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
                     maid.getUUID(),
@@ -630,6 +638,10 @@ public final class UnifiedCombatSequenceExecutor {
             MaidMind.LOGGER.debug(
                     "[UnifiedPolicy] Movement action cost: maid={} actions={} penalty={}",
                     maid.getUUID(), movementActionCount, movementPenalty
+            );
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Break-contact reward: maid={} damageReceived={} reward={}",
+                    maid.getUUID(), sequenceReward.damageReceived(), breakContactReward
             );
         } catch (RuntimeException exception) {
             MaidMind.LOGGER.error(

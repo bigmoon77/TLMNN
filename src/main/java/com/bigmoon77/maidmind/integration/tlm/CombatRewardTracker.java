@@ -305,6 +305,89 @@ public final class CombatRewardTracker {
         return reward;
     }
 
+    /**
+     * Computes a bounded potential-difference reward for a low-health maid
+     * reducing hostile exposure and creating distance from the nearest hostile.
+     * The reward is evaluated once when the sequence closes.
+     */
+    public static double calculateBreakContactReward(
+            CombatObservation previous,
+            CombatObservation current,
+            float damageReceived
+    ) {
+        if (!MaidMindConfig.REWARD_BREAK_CONTACT_ENABLED.get()
+                || previous == null || current == null
+                || (!containsHostile(previous) && !containsHostile(current))) {
+            return 0.0;
+        }
+
+        double previousHealthRatio = healthRatio(previous);
+        double currentHealthRatio = healthRatio(current);
+        boolean lowHealth = previousHealthRatio <= MaidMindConfig.REWARD_BREAK_CONTACT_LOW_HEALTH_RATIO.get()
+                || currentHealthRatio <= MaidMindConfig.REWARD_BREAK_CONTACT_LOW_HEALTH_RATIO.get();
+        boolean heavilyDamaged = damageReceived
+                >= MaidMindConfig.REWARD_BREAK_CONTACT_DAMAGE_THRESHOLD.get();
+        if (!lowHealth && !heavilyDamaged) {
+            return 0.0;
+        }
+
+        double previousOwnerDistance = ownerDistance(previous);
+        double currentOwnerDistance = ownerDistance(current);
+        double ownerDistanceLimit = MaidMindConfig.REWARD_OWNER_DISTANCE_START.get();
+        if (Double.isFinite(previousOwnerDistance)
+                && Double.isFinite(currentOwnerDistance)
+                && currentOwnerDistance > ownerDistanceLimit
+                && currentOwnerDistance > previousOwnerDistance) {
+            return 0.0;
+        }
+
+        double reward = 0.0;
+        if (previous.terrain().sampledHostileCount() > 0
+                && current.terrain().sampledHostileCount() > 0) {
+            TerrainObservation.Cell previousCell = previous.terrain().cellAt(0, 0);
+            TerrainObservation.Cell currentCell = current.terrain().cellAt(0, 0);
+            if (previousCell != null && currentCell != null
+                    && previousCell.standable() && currentCell.standable()) {
+                reward += (previousCell.hostileExposure() - currentCell.hostileExposure())
+                        * MaidMindConfig.REWARD_BREAK_CONTACT_EXPOSURE_WEIGHT.get();
+            }
+        }
+
+        double previousHostileDistance = nearestHostileDistance(previous);
+        double currentHostileDistance = nearestHostileDistance(current);
+        if (Double.isFinite(previousHostileDistance)
+                && Double.isFinite(currentHostileDistance)) {
+            double maximumDistance = MaidMindConfig.REWARD_BREAK_CONTACT_DISTANCE.get();
+            double previousDistancePotential = Math.min(previousHostileDistance, maximumDistance);
+            double currentDistancePotential = Math.min(currentHostileDistance, maximumDistance);
+            reward += (currentDistancePotential - previousDistancePotential)
+                    / maximumDistance
+                    * MaidMindConfig.REWARD_BREAK_CONTACT_DISTANCE_WEIGHT.get();
+        }
+
+        double maximumReward = MaidMindConfig.REWARD_BREAK_CONTACT_MAX_ABS.get();
+        return clamp(reward, -maximumReward, maximumReward);
+    }
+
+    private static double healthRatio(CombatObservation observation) {
+        float maximumHealth = observation.maid().maxHealth();
+        return maximumHealth <= 0.0F ? 0.0
+                : observation.maid().health() / maximumHealth;
+    }
+
+    private static double ownerDistance(CombatObservation observation) {
+        CombatObservation.EntityObservation owner = findOwner(observation);
+        return owner == null ? Double.NaN : Math.sqrt(owner.distanceSquared());
+    }
+
+    private static double nearestHostileDistance(CombatObservation observation) {
+        return observation.nearbyEntities().stream()
+                .filter(CombatObservation.EntityObservation::hostile)
+                .mapToDouble(entity -> Math.sqrt(entity.distanceSquared()))
+                .min()
+                .orElse(Double.POSITIVE_INFINITY);
+    }
+
     private static boolean containsHostile(CombatObservation observation) {
         return observation.nearbyEntities().stream()
                 .anyMatch(CombatObservation.EntityObservation::hostile);

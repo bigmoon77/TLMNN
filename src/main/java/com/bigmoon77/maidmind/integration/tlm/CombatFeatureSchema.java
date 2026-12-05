@@ -134,7 +134,7 @@ public final class CombatFeatureSchema {
 
     /** Default baseline schema. Keep its version/order stable after training starts. */
     public static CombatFeatureSchema defaultSchema() {
-        return builder(7)
+        return builder(8)
                 .maxEntities(CombatObservation.MAX_OBSERVED_ENTITIES)
                 .terrainRadius(8)
                 .addMaid("health_ratio", observation -> observation.maid().maxHealth() <= 0.0f
@@ -204,6 +204,7 @@ public final class CombatFeatureSchema {
                 .addTerrain("body_blocked", value -> value.bodyBlocked() ? 1.0 : 0.0)
                 .addTerrain("water", value -> value.water() ? 1.0 : 0.0)
                 .addTerrain("lava", value -> value.lava() ? 1.0 : 0.0)
+                .addTerrain("hostile_exposure", TerrainObservation.Cell::hostileExposure)
                 .build();
     }
 
