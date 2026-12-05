@@ -29,6 +29,13 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             "combat_sequence_dataset_v7.npz",
         )
 
+    def test_npy_directory_format_uses_directory_default_path(self):
+        input_path = Path("combat_action_sequences_v7.jsonl")
+        self.assertEqual(
+            default_output_path(input_path, "npy-dir").name,
+            "combat_sequence_dataset_v7.npydata",
+        )
+
     def test_legacy_input_keeps_generic_default_paths(self):
         input_path = Path("combat_action_sequences.jsonl")
         self.assertEqual(default_schema_path(input_path).name, "combat_feature_schema.json")
