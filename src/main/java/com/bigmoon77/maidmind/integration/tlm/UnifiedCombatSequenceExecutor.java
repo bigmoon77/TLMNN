@@ -53,8 +53,6 @@ public final class UnifiedCombatSequenceExecutor {
     private static final int MOVE_PROGRESS_SAMPLE_TICKS = 20;
     private static final int MAX_STUCK_RECOVERY_ATTEMPTS = 3;
     private static final int STUCK_RECOVERY_SEARCH_RADIUS = 1;
-    /** Keeps one complete chunk between policy movement and the active chunk-distance edge. */
-    private static final int OWNER_RANGE_SAFETY_CHUNKS = 1;
     /** Horizontal width of one Minecraft chunk. */
     private static final double BLOCKS_PER_CHUNK = 16.0;
 
@@ -516,8 +514,7 @@ public final class UnifiedCombatSequenceExecutor {
     }
 
     private Vec3 constrainMovementTarget(EntityMaid maid, Vec3 requestedTarget) {
-        if (LearningModeController.getMode() != LearningMode.INFERENCE_ONLY
-                || !(maid.level() instanceof ServerLevel serverLevel)) {
+        if (!(maid.level() instanceof ServerLevel serverLevel)) {
             return requestedTarget;
         }
 
@@ -529,9 +526,10 @@ public final class UnifiedCombatSequenceExecutor {
         int viewDistance = serverLevel.getServer().getPlayerList().getViewDistance();
         int simulationDistance = serverLevel.getServer().getPlayerList().getSimulationDistance();
         int effectiveChunkDistance = Math.min(viewDistance, simulationDistance);
+        int safetyMarginChunks = MaidMindConfig.UNIFIED_POLICY_OWNER_RANGE_SAFETY_CHUNKS.get();
         int safeChunkDistance = Math.max(
                 1,
-                effectiveChunkDistance - OWNER_RANGE_SAFETY_CHUNKS
+                effectiveChunkDistance - safetyMarginChunks
         );
         double maximumDistance = safeChunkDistance * BLOCKS_PER_CHUNK;
 
@@ -543,11 +541,17 @@ public final class UnifiedCombatSequenceExecutor {
         }
 
         double scale = maximumDistance / targetDistance;
-        return new Vec3(
+        Vec3 constrainedTarget = new Vec3(
                 owner.getX() + offsetX * scale,
                 requestedTarget.y,
                 owner.getZ() + offsetZ * scale
         );
+        MaidMind.LOGGER.debug(
+                "[UnifiedPolicy] Owner range clamp: maid={} requestedDistance={} allowedDistance={} effectiveChunkDistance={} safetyMarginChunks={}",
+                maid.getUUID(), targetDistance, maximumDistance,
+                effectiveChunkDistance, safetyMarginChunks
+        );
+        return constrainedTarget;
     }
 
     private void tickAttack(
