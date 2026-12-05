@@ -271,7 +271,8 @@ def _move_batch_to_device(
     for key, value in data.items():
         if key in ("rewards", "sample_indices", "game_times") or key.endswith("_remap"):
             continue
-        selected = value.index_select(0, source_indices)
+        row_indices = indices if key == "episodic_memory" else source_indices
+        selected = value.index_select(0, row_indices)
         if key in remapped_keys:
             remap = data[f"{key}_remap"]
             selected = remap.index_select(0, selected.to(torch.long))
