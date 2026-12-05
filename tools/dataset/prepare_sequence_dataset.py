@@ -530,7 +530,7 @@ def convert_dataset(
             continue
         try:
             record = parse_record(
-                json.loads(line), schema, profile=profile, collect_next_categories=False
+                json.loads(line), schema, profile=profile, collect_next_categories=True
             )
         except (json.JSONDecodeError, ValueError, TypeError):
             continue
