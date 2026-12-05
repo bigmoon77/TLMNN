@@ -70,9 +70,14 @@ public final class UnifiedCombatSequenceExecutor {
 
     /** Returns other active sequences committed to the specified target. */
     public int getTargetingMaidCount(UUID targetUuid, UUID excludedMaidUuid) {
-        return (int) getMaidsTargeting(targetUuid).stream()
-                .filter(maidUuid -> !maidUuid.equals(excludedMaidUuid))
-                .count();
+        int count = 0;
+        for (Map.Entry<UUID, Execution> entry : executions.entrySet()) {
+            if (!entry.getKey().equals(excludedMaidUuid)
+                    && targetUuid.equals(entry.getValue().selectedTargetUuid)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
