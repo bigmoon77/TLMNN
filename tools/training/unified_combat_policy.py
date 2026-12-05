@@ -1372,6 +1372,7 @@ def train(args: argparse.Namespace) -> None:
                     "input_size": dataset.states.shape[1],
                     "maid_feature_count": maid_feature_count,
                     "entity_feature_count": model.entity_feature_count,
+                    "terrain_feature_count": model.terrain_feature_count,
                     "entity_vocabulary_size": len(dataset.entity_type_vocabulary),
                     "terrain_block_vocabulary_size": len(
                         dataset.terrain_block_vocabulary
