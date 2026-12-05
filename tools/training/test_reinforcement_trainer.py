@@ -58,7 +58,7 @@ class ReinforcementTrainerTests(unittest.TestCase):
         self.assertLessEqual(float(advantages.abs().max()), 1.0)
 
     def test_training_tensors_and_advantages_move_to_same_device(self) -> None:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         data = {"states": torch.zeros(4, 3), "action_mask": torch.ones(4, 2, dtype=torch.bool)}
         advantages = torch.tensor([-1.0, 0.0, 0.5, 1.0])
 
