@@ -834,12 +834,15 @@ class UnifiedCombatPolicy(nn.Module):
             action_logits[:, MOVE_TO_CELL] = action_logits[:, MOVE_TO_CELL].masked_fill(
                 ~allowed_move_cells.any(dim=1), -torch.inf
             )
-            end_sequence_mask = (
+            hostile_action_mask = (
                 valid_targets.any(dim=1)
                 if generation_step == 0
                 else torch.zeros(batch_size, dtype=torch.bool, device=device)
             )
+            end_sequence_mask = hostile_action_mask
+            wait_sequence_mask = hostile_action_mask
             action_logits[end_sequence_mask, END_SEQUENCE] = -torch.inf
+            action_logits[wait_sequence_mask, WAIT] = -torch.inf
             if self.maid_feature_count > SHIELD_RAISED_FEATURE_INDEX:
                 action_logits[:, RAISE_SHIELD] = action_logits[
                     :, RAISE_SHIELD
@@ -882,6 +885,7 @@ class UnifiedCombatPolicy(nn.Module):
                     "validTargetCount": int(valid_targets[row].sum().item()),
                     "validMoveCellCount": int(allowed_move_cells[row].sum().item()),
                     "endSequenceMasked": int(end_sequence_mask[row].item()),
+                    "waitMasked": int(wait_sequence_mask[row].item()),
                     "actionTypeProbabilities": [
                         float(value) for value in action_probabilities[row].tolist()
                     ],

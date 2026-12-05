@@ -19,19 +19,19 @@ from unified_combat_policy import UnifiedCombatPolicy
 
 class ReinforcementTrainerTests(unittest.TestCase):
     def test_hostile_noop_samples_are_removed_from_reinforce_replay(self) -> None:
-        states = np.zeros((3, 9 + 32 * 16 + 17 * 17 * 9), dtype=np.float32)
+        states = np.zeros((4, 9 + 32 * 16 + 17 * 17 * 9), dtype=np.float32)
         entity_start = 9
-        states[0, entity_start] = 1.0
-        states[0, entity_start + 7] = 1.0
-        states[0, entity_start + 9] = 0.0
-        states[2, entity_start] = 1.0
-        states[2, entity_start + 7] = 1.0
-        states[2, entity_start + 9] = 0.0
+        for row in (0, 2):
+            states[row, entity_start] = 1.0
+            states[row, entity_start + 7] = 1.0
+            states[row, entity_start + 9] = 0.0
         arrays = {
             "states": states,
-            "action_types": np.asarray([[3, 0], [3, 0], [0, 3]], dtype=np.int64),
-            "action_mask": np.asarray([[True, False], [True, False], [True, True]]),
-            "rewards": np.asarray([0.0, 0.0, -0.01], dtype=np.float32),
+            "action_types": np.asarray([[3, 0], [3, 0], [2, 3], [0, 3]], dtype=np.int64),
+            "action_mask": np.asarray([
+                [True, False], [True, False], [True, True], [True, True]
+            ]),
+            "rewards": np.asarray([0.0, 0.0, -0.01, 0.0], dtype=np.float32),
         }
 
         filtered, filtered_count = _filter_hostile_noop_samples(
@@ -39,7 +39,7 @@ class ReinforcementTrainerTests(unittest.TestCase):
             {"maid_feature_count": 9, "entity_feature_count": 16},
         )
 
-        self.assertEqual(filtered_count, 1)
+        self.assertEqual(filtered_count, 2)
         self.assertEqual(filtered["states"].shape[0], 2)
         self.assertEqual(filtered["action_types"][:, 0].tolist(), [3, 0])
 
