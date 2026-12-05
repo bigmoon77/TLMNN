@@ -116,12 +116,41 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
         "equipment_vocabulary",
     )
 
-    if arrays["states"].shape[0] < 2:
-        raise ValueError("REINFORCE requires at least two completed sequence experiences")
     if not np.isfinite(arrays["states"]).all() or not np.isfinite(arrays["rewards"]).all():
         raise ValueError("dataset contains non-finite values")
     if not arrays["action_mask"].any(axis=1).all():
         raise ValueError("dataset contains an empty action sequence")
+
+    model_config = checkpoint["model_config"]
+    maid_feature_count = int(model_config["maid_feature_count"])
+    entity_feature_count = int(model_config.get("entity_feature_count", 16))
+    entity_start = maid_feature_count
+    entity_end = entity_start + 32 * entity_feature_count
+    entity_features = arrays["states"][:, entity_start:entity_end].reshape(
+        -1, 32, entity_feature_count
+    )
+    valid_attack_targets = (
+        (entity_features[:, :, 0] > 0.0)
+        & (entity_features[:, :, 7] > 0.0)
+        & (entity_features[:, :, 9] < 0.5)
+    ).any(axis=1)
+    immediate_end = (
+        arrays["action_mask"][:, 0]
+        & (arrays["action_types"][:, 0] == END_SEQUENCE)
+        & valid_attack_targets
+    )
+    filtered_count = int(immediate_end.sum())
+    if filtered_count:
+        keep = ~immediate_end
+        arrays = {
+            key: value[keep]
+            for key, value in arrays.items()
+        }
+        print(
+            f"reinforce_filtered_hostile_noop_sequences={filtered_count} "
+            f"remaining_samples={arrays['states'].shape[0]}",
+            flush=True,
+        )
     return {key: torch.from_numpy(value) for key, value in arrays.items()}
 
 
@@ -142,13 +171,15 @@ def _save_unchanged_candidate(
     output: Path,
     rewards: Tensor,
     reward_std: Tensor,
+    reason: str = "no_reward_variance",
 ) -> None:
     """Produce a valid no-op candidate without changing a policy on tied rewards."""
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(checkpoint, output)
+    mean_reward = float(rewards.mean().item()) if rewards.numel() else 0.0
     print(
-        f"reinforce_skipped reason=no_reward_variance samples={rewards.numel()} "
-        f"mean_reward={rewards.mean().item():.6f} reward_std={reward_std.item():.6f} "
+        f"reinforce_skipped reason={reason} samples={rewards.numel()} "
+        f"mean_reward={mean_reward:.6f} reward_std={reward_std.item():.6f} "
         f"checkpoint_preserved=true saved_candidate={output}",
         flush=True,
     )
@@ -185,7 +216,19 @@ def _sequence_log_probability(
     action_types = batch["action_types"]
     valid = batch["action_mask"]
 
-    action_log_probs = F.log_softmax(outputs["action_types"], dim=-1)
+    policy_logits = outputs["action_types"].clone()
+    model_entity_features = batch["states"][
+        :,
+        model.maid_feature_count:
+        model.maid_feature_count + 32 * model.entity_feature_count,
+    ].reshape(-1, 32, model.entity_feature_count)
+    has_valid_attack_target = (
+        (model_entity_features[:, :, 0] > 0.0)
+        & (model_entity_features[:, :, 7] > 0.0)
+        & (model_entity_features[:, :, 9] < 0.5)
+    ).any(dim=1)
+    policy_logits[has_valid_attack_target, 0, END_SEQUENCE] = -torch.inf
+    action_log_probs = F.log_softmax(policy_logits, dim=-1)
     token_log_probs = action_log_probs.gather(
         -1, action_types.unsqueeze(-1)
     ).squeeze(-1)
@@ -212,7 +255,14 @@ def _sequence_log_probability(
     sequence_log_probs = (token_log_probs * valid).sum(dim=1)
 
     action_probabilities = action_log_probs.exp()
-    action_entropy = -(action_probabilities * action_log_probs).sum(dim=-1)
+    action_entropy = -(
+        action_probabilities
+        * torch.where(
+            torch.isfinite(action_log_probs),
+            action_log_probs,
+            torch.zeros_like(action_log_probs),
+        )
+    ).sum(dim=-1)
     sequence_entropy = (action_entropy * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1)
     return sequence_log_probs, sequence_entropy
 
@@ -229,6 +279,15 @@ def train(args: argparse.Namespace) -> None:
         )
     data = _load_dataset(args.dataset, checkpoint)
     rewards = data["rewards"]
+    if rewards.numel() < 2:
+        _save_unchanged_candidate(
+            checkpoint,
+            args.output,
+            rewards,
+            torch.zeros((), dtype=torch.float32),
+            reason="insufficient_non_noop_samples",
+        )
+        return
     advantages, reward_std = _compute_advantages(rewards, args.advantage_clip)
     if advantages is None:
         _save_unchanged_candidate(checkpoint, args.output, rewards, reward_std)
