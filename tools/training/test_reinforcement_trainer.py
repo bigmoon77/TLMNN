@@ -204,7 +204,7 @@ class ReinforcementTrainerTests(unittest.TestCase):
             "model_config": {"maid_feature_count": 9, "entity_feature_count": 16},
         }
 
-    def test_mmap_replay_loader_keeps_full_arrays_and_filters_by_index(self) -> None:
+    def test_legacy_npy_replay_loader_reads_arrays_into_ram(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             arrays = self.make_replay_dataset()
@@ -212,6 +212,8 @@ class ReinforcementTrainerTests(unittest.TestCase):
                 np.save(root / f"{name}.npy", value, allow_pickle=False)
 
             with open_sequence_dataset(root) as dataset:
+                self.assertIsInstance(dataset["states"], np.ndarray)
+                self.assertNotIsInstance(dataset["states"], np.memmap)
                 data = _load_dataset(dataset, self.make_replay_checkpoint())
                 self.assertEqual(data["states"].shape[0], 3)
                 self.assertEqual(data["sample_indices"].tolist(), [1, 2])
