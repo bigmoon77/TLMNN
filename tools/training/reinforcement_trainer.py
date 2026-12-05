@@ -275,7 +275,7 @@ def _move_batch_to_device(
         selected = value.index_select(0, row_indices)
         if key in remapped_keys:
             remap = data[f"{key}_remap"]
-            selected = remap.index_select(0, selected.to(torch.long))
+            selected = remap[selected.to(torch.long)]
         if key in long_keys:
             selected = selected.to(torch.long)
         elif key == "equipment_counts":
