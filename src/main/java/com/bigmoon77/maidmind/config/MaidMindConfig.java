@@ -145,6 +145,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("reward_move_action_penalty", -0.005, -1000.0, 1000.0);
 
+    public static final ForgeConfigSpec.DoubleValue REWARD_NO_ATTACK_WITH_HOSTILE_PENALTY =
+            BUILDER.comment(
+                            "Reward adjustment for completing a sequence without ATTACK_TARGET while at least one hostile is observed.",
+                            "Negative values discourage idle, wait-only, and movement-only sequences during combat."
+                    )
+                    .defineInRange("reward_no_attack_with_hostile_penalty", -0.25, -1000.0, 0.0);
+
     public static final ForgeConfigSpec.DoubleValue REWARD_MOVE_MIN_PROGRESS_PER_SECOND =
             BUILDER.comment(
                             "Minimum horizontal reduction in waypoint distance expected per second while executing MOVE_TO_CELL.",

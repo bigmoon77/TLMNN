@@ -8,6 +8,7 @@ import numpy as np
 
 from reinforcement_trainer import (
     _compute_advantages,
+    _filter_hostile_noop_samples,
     _move_training_tensors_to_device,
     _remap_vocabulary_indices,
     _save_unchanged_candidate,
@@ -17,6 +18,31 @@ from unified_combat_policy import UnifiedCombatPolicy
 
 
 class ReinforcementTrainerTests(unittest.TestCase):
+    def test_hostile_noop_samples_are_removed_from_reinforce_replay(self) -> None:
+        states = np.zeros((3, 9 + 32 * 16 + 17 * 17 * 9), dtype=np.float32)
+        entity_start = 9
+        states[0, entity_start] = 1.0
+        states[0, entity_start + 7] = 1.0
+        states[0, entity_start + 9] = 0.0
+        states[2, entity_start] = 1.0
+        states[2, entity_start + 7] = 1.0
+        states[2, entity_start + 9] = 0.0
+        arrays = {
+            "states": states,
+            "action_types": np.asarray([[3, 0], [3, 0], [0, 3]], dtype=np.int64),
+            "action_mask": np.asarray([[True, False], [True, False], [True, True]]),
+            "rewards": np.asarray([0.0, 0.0, -0.01], dtype=np.float32),
+        }
+
+        filtered, filtered_count = _filter_hostile_noop_samples(
+            arrays,
+            {"maid_feature_count": 9, "entity_feature_count": 16},
+        )
+
+        self.assertEqual(filtered_count, 1)
+        self.assertEqual(filtered["states"].shape[0], 2)
+        self.assertEqual(filtered["action_types"][:, 0].tolist(), [3, 0])
+
     def test_constant_rewards_skip_reinforce_without_advantages(self) -> None:
         advantages, reward_std = _compute_advantages(
             torch.full((8,), -0.01),

@@ -606,6 +606,14 @@ public final class UnifiedCombatSequenceExecutor {
                 .count();
         double movementPenalty = movementActionCount
                 * MaidMindConfig.REWARD_MOVE_ACTION_PENALTY.get();
+        boolean hostileObserved = execution.observation.nearbyEntities().stream()
+                .anyMatch(CombatObservation.EntityObservation::hostile);
+        boolean attackActionSelected = execution.sequence.steps().stream()
+                .anyMatch(step -> step.actionType()
+                        == CombatActionSequence.ActionType.ATTACK_TARGET);
+        double noAttackPenalty = hostileObserved && !attackActionSelected
+                ? MaidMindConfig.REWARD_NO_ATTACK_WITH_HOSTILE_PENALTY.get()
+                : 0.0;
         CombatRewardTracker.CombatReward sequenceReward =
                 CombatRewardTracker.INSTANCE.drain(maid.getUUID());
         double breakContactReward = CombatRewardTracker.calculateBreakContactReward(
@@ -616,6 +624,7 @@ public final class UnifiedCombatSequenceExecutor {
         double reward = sequenceReward.totalReward()
                 + formationReward
                 + movementPenalty
+                + noAttackPenalty
                 + breakContactReward;
         try {
             CombatSequenceRecorder.INSTANCE.record(new CombatSequenceExperience(
@@ -638,6 +647,10 @@ public final class UnifiedCombatSequenceExecutor {
             MaidMind.LOGGER.debug(
                     "[UnifiedPolicy] Movement action cost: maid={} actions={} penalty={}",
                     maid.getUUID(), movementActionCount, movementPenalty
+            );
+            MaidMind.LOGGER.debug(
+                    "[UnifiedPolicy] Engagement reward: maid={} hostileObserved={} attackActionSelected={} penalty={}",
+                    maid.getUUID(), hostileObserved, attackActionSelected, noAttackPenalty
             );
             MaidMind.LOGGER.debug(
                     "[UnifiedPolicy] Break-contact reward: maid={} damageReceived={} reward={}",

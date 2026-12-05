@@ -26,6 +26,7 @@
 - Keep the standard and noisy reinforcement-combat tasks on the same unified policy and action executor. Apply configurable Gaussian logit noise only to the noisy task; keep action validity masks and live-world sequence validation in force.
 - Keep the randomized reinforcement-combat task on the same unified policy, executor, reward tracker, and world-scoped experience store. Sample autoregressively from the policy's masked categorical distributions so REINFORCE remains on-policy; preserve all action masks and live-world sequence validation.
 - When a REINFORCE snapshot has constant rewards (standard deviation below `1e-6`), skip gradient updates and emit the original validated checkpoint as a no-op candidate. Do not fail the training pipeline or apply entropy-only changes without a reward ranking signal; log the skipped-update reason and reward statistics.
+- When a valid non-allied living target exists, the unified policy must not emit `END_SEQUENCE` as its first token. REINFORCE must apply the same first-token action mask, filter legacy hostile-context immediate-END samples, and penalize completed hostile-context sequences that contain no `ATTACK_TARGET` using the configurable reward setting.
 
 
 - Persist world-level gameplay command settings through Minecraft SavedData; load them before player login and document their default/fallback behavior.
