@@ -41,7 +41,7 @@ class CheckpointUpgradeTests(unittest.TestCase):
         self.assertEqual(float(upgraded["model_state_dict"]["recent_history_gate"]), 0.0)
         self.assertEqual(
             upgraded["recent_sequence_working_memory"]["history_size"],
-            10,
+            30,
         )
         self.assertIn("recent_history_gate", upgraded["model_state_dict"])
 
@@ -63,7 +63,7 @@ class CheckpointUpgradeTests(unittest.TestCase):
         action_types = torch.tensor([[END_SEQUENCE]])
         move_values = torch.zeros(1, 1, dtype=torch.long)
         target_indices = torch.full((1, 1), -1, dtype=torch.long)
-        recent_history = torch.zeros(1, 10, 16)
+        recent_history = torch.zeros(1, 30, 16)
         recent_history[0, -1, 0] = 0.75
         recent_history[0, -1, 8] = 0.25
 
@@ -115,7 +115,7 @@ class CheckpointUpgradeTests(unittest.TestCase):
         action_types = torch.tensor([[END_SEQUENCE]])
         move_values = torch.zeros(1, 1, dtype=torch.long)
         target_indices = torch.full((1, 1), -1, dtype=torch.long)
-        recent_history = torch.randn(1, 10, 16)
+        recent_history = torch.randn(1, 30, 16)
         recent_history[:, :, 8] = 0.25
 
         output = model(
