@@ -135,6 +135,44 @@ class UnifiedCombatPolicyTests(unittest.TestCase):
         self.assertTrue(model.last_generation_diagnostics[0][0]["endSequenceMasked"])
         self.assertEqual(model.last_generation_diagnostics[0][0]["validTargetCount"], 1)
 
+    def test_hostile_observation_cannot_wait_as_first_action(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+        )
+        model.action_type_head.weight.data.zero_()
+        model.action_type_head.bias.data.zero_()
+        model.action_type_head.bias.data[WAIT] = 100.0
+        model.action_type_head.bias.data[END_SEQUENCE] = 90.0
+
+        states = torch.zeros(1, input_size)
+        entity_start = 17
+        states[0, entity_start] = 1.0
+        states[0, entity_start + 7] = 1.0
+        states[0, entity_start + 9] = 0.0
+        actions = model.generate(
+            states,
+            torch.zeros(1, 32, dtype=torch.long),
+            torch.zeros(1, 289, 3, dtype=torch.long),
+            torch.zeros(1, 4, dtype=torch.long),
+            torch.zeros(1, 4),
+            stochastic=False,
+        )
+
+        self.assertEqual(actions[0]["actionType"], "ATTACK_TARGET")
+        diagnostic = model.last_generation_diagnostics[0][0]
+        self.assertEqual(diagnostic["waitMasked"], 1)
+        self.assertEqual(diagnostic["endSequenceMasked"], 1)
+
     def test_no_target_observation_can_end_immediately(self):
         input_size = 17 + 32 * 16 + 17 * 17 * 9
         model = UnifiedCombatPolicy(
