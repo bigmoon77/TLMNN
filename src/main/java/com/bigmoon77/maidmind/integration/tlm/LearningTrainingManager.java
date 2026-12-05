@@ -429,6 +429,7 @@ public final class LearningTrainingManager {
                     "--input-bytes", Long.toString(inputBytes),
                     "--schema", schemaPath.toString(),
                     "--output", datasetPath.toString(),
+                    "--profile", "normal",
                     "--strict"
             );
             MaidMind.LOGGER.info(

@@ -1,9 +1,13 @@
 """Unit tests for unified combat action-sequence record validation."""
 
 import base64
+import copy
 import json
 import struct
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -343,6 +347,219 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         record["experience"]["actions"].pop()
         with self.assertRaisesRegex(ValueError, "must end with END_SEQUENCE"):
             parse_record(record, self.schema)
+
+
+    def test_profiles_preserve_current_arrays_and_exact_vocabulary_ids(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            all_output = root / "all.npz"
+            normal_output = root / "normal.npz"
+            first = self.make_record()
+            next_vector = dict(self.vector)
+            next_vector["entityTypeIds"] = ["minecraft:blaze", "minecraft:zombie"]
+            next_vector["terrainGroundBlockIds"] = ["minecraft:netherrack"] + ["minecraft:stone"] * 288
+            next_vector["inventorySlots"] = [0, 1, 2]
+            next_vector["inventoryItemIds"] = [
+                "minecraft:iron_sword", "minecraft:shield", "minecraft:bow"
+            ]
+            next_vector["inventoryCounts"] = [1, 1, 1]
+            first["nextObservation"] = next_vector
+            second = self.make_record(terminal=True)
+            second["experience"]["gameTime"] = 121
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(first) + "\n" + json.dumps(second) + "\n", encoding="utf-8"
+            )
+
+            all_summary = convert_dataset(input_path, schema_path, all_output, True, profile="all")
+            normal_summary = convert_dataset(input_path, schema_path, normal_output, True, profile="normal")
+
+            self.assertEqual(all_summary["counts"], normal_summary["counts"])
+            self.assertEqual(
+                all_summary["entity_type_vocabulary_size"],
+                normal_summary["entity_type_vocabulary_size"],
+            )
+            self.assertEqual(
+                all_summary["terrain_block_vocabulary_size"],
+                normal_summary["terrain_block_vocabulary_size"],
+            )
+            self.assertEqual(
+                all_summary["equipment_vocabulary_size"],
+                normal_summary["equipment_vocabulary_size"],
+            )
+            with np.load(all_output, allow_pickle=False) as full, np.load(
+                normal_output, allow_pickle=False
+            ) as normal:
+                self.assertFalse(any(name.startswith("next_") for name in normal.files))
+                self.assertEqual(set(name for name in full.files if not name.startswith("next_")),
+                                 set(normal.files))
+                for name in normal.files:
+                    np.testing.assert_array_equal(full[name], normal[name])
+                self.assertEqual(
+                    normal["entity_type_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:blaze", "minecraft:zombie"],
+                )
+                self.assertEqual(
+                    normal["terrain_block_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:air", "minecraft:netherrack", "minecraft:stone"],
+                )
+                self.assertEqual(
+                    normal["equipment_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:bow", "minecraft:iron_sword", "minecraft:shield"],
+                )
+
+    def test_normal_profile_skips_only_next_numeric_validation(self):
+        record = self.make_record()
+        record["nextObservation"] = copy.deepcopy(record["observation"])
+        record["nextObservation"]["values"] = [float("nan")]
+        with self.assertRaisesRegex(ValueError, "values must contain exactly 2 numbers"):
+            parse_record(record, self.schema, profile="all")
+        parsed = parse_record(record, self.schema, profile="normal")
+        self.assertIsNone(parsed["next_state"])
+        self.assertEqual(
+            parsed["next_vocabulary"]["entity_types"], ["minecraft:zombie"]
+        )
+
+    def test_both_profiles_reject_invalid_next_categorical_data(self):
+        record = self.make_record()
+        record["nextObservation"]["inventoryCounts"] = []
+        for profile in ("all", "normal"):
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(ValueError, "must have equal lengths"):
+                    parse_record(record, self.schema, profile=profile)
+
+
+    def test_conversion_profiles_skip_the_same_invalid_next_categorical_records(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            all_output = root / "all.npz"
+            normal_output = root / "normal.npz"
+            valid = copy.deepcopy(self.make_record())
+            invalid = copy.deepcopy(self.make_record())
+            invalid["experience"]["gameTime"] = 121
+            invalid["nextObservation"]["inventoryCounts"] = []
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(valid) + "\n" + json.dumps(invalid) + "\n",
+                encoding="utf-8",
+            )
+
+            all_summary = convert_dataset(input_path, schema_path, all_output, False, profile="all")
+            normal_summary = convert_dataset(input_path, schema_path, normal_output, False, profile="normal")
+
+            self.assertEqual(all_summary["counts"], normal_summary["counts"])
+            self.assertEqual(all_summary["counts"]["accepted"], 1)
+            self.assertEqual(all_summary["counts"]["invalid"], 1)
+            with np.load(all_output, allow_pickle=False) as full, np.load(
+                normal_output, allow_pickle=False
+            ) as normal:
+                for name in normal.files:
+                    np.testing.assert_array_equal(full[name], normal[name])
+
+
+    def test_normal_profile_keeps_terminal_validation_and_rejects_next_observation(self):
+        terminal = self.make_record(terminal=True)
+        parsed = parse_record(terminal, self.schema, profile="normal")
+        self.assertTrue(parsed["terminal"])
+        self.assertIsNone(parsed["next_state"])
+        terminal["nextObservation"] = self.vector
+        with self.assertRaisesRegex(ValueError, "terminal record must not contain"):
+            parse_record(terminal, self.schema, profile="normal")
+
+    def test_conversion_reports_stage_timings_and_omits_next_arrays_in_normal_profile(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "normal.npz"
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(json.dumps(self.make_record()) + "\n", encoding="utf-8")
+
+            summary = convert_dataset(
+                input_path, schema_path, output_path, True, profile="normal"
+            )
+
+            self.assertEqual(
+                set(summary["stage_timings"]),
+                {"pass1_seconds", "pass2_seconds", "npz_compression_write_seconds"},
+            )
+            self.assertIn("pass1", summary["stage_peak_rss"])
+            self.assertIn("pass2", summary["stage_peak_rss"])
+            self.assertIn("npz_compression_write", summary["stage_peak_rss"])
+            self.assertEqual(summary["npz_bytes"], output_path.stat().st_size)
+            with np.load(output_path, allow_pickle=False) as dataset:
+                self.assertFalse(any(name.startswith("next_") for name in dataset.files))
+
+
+    def test_profile_benchmark_on_fixed_synthetic_fixture(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "benchmark.jsonl"
+            schema_path = root / "schema.json"
+            schema = dict(self.schema)
+            schema["inputSize"] = 512
+            schema["featureNames"] = [f"feature.{index}" for index in range(512)]
+            vector = dict(self.vector)
+            vector["featureNames"] = schema["featureNames"]
+            vector["values"] = [0.25] * 512
+            next_vector = dict(vector)
+            next_vector["entityTypeIds"] = ["minecraft:blaze"]
+            with input_path.open("w", encoding="utf-8") as writer:
+                for index in range(512):
+                    record = self.make_record()
+                    record["experience"]["gameTime"] = index
+                    record["observation"] = vector
+                    record["nextObservation"] = next_vector
+                    writer.write(json.dumps(record, separators=(",", ":")) + "\n")
+            schema_path.write_text(json.dumps(schema), encoding="utf-8")
+
+            # Separate child processes keep peak-RSS high-water marks comparable.
+            measurements = {}
+            for profile in ("all", "normal"):
+                output_path = root / f"{profile}.npz"
+                command = [
+                    sys.executable,
+                    str(Path(__file__).with_name("prepare_sequence_dataset.py")),
+                    "--input", str(input_path),
+                    "--schema", str(schema_path),
+                    "--output", str(output_path),
+                    "--profile", profile,
+                    "--strict",
+                ]
+                started = time.perf_counter()
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, check=False
+                )
+                wall_seconds = time.perf_counter() - started
+                self.assertEqual(
+                    completed.returncode, 0,
+                    msg=f"{profile} benchmark failed: {completed.stderr}",
+                )
+                summary = json.loads(completed.stdout)
+                measurements[profile] = {
+                    "wall_seconds": wall_seconds,
+                    "stage_timings": summary["stage_timings"],
+                    "peak_rss_bytes": summary["peak_rss_bytes"],
+                    "npz_bytes": summary["npz_bytes"],
+                }
+
+            reduction = 1.0 - (
+                measurements["normal"]["wall_seconds"]
+                / measurements["all"]["wall_seconds"]
+            )
+            print(
+                "PROFILE_BENCHMARK "
+                + json.dumps({
+                    "fixture_records": 512,
+                    "fixture_input_bytes": input_path.stat().st_size,
+                    "wall_time_reduction_ratio": reduction,
+                    "measurements": measurements,
+                }, sort_keys=True)
+            )
 
 
 if __name__ == "__main__":
