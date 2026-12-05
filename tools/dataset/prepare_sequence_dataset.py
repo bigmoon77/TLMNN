@@ -9,6 +9,7 @@ import json
 import math
 import sys
 import struct
+import time
 from pathlib import Path
 from typing import Any
 
@@ -158,7 +159,115 @@ def validate_observation(encoded: Any, schema: dict[str, Any], name: str) -> dic
     }
 
 
-def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
+
+def validate_observation_categories(encoded: Any, name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """Validate categorical fields without decoding or materializing numeric values."""
+    if not isinstance(encoded, dict):
+        raise ValueError(f"{name} must be an object")
+    if encoded.get("schemaVersion") != schema["schemaVersion"]:
+        raise ValueError(f"{name} schemaVersion mismatch")
+    if encoded.get("schemaFingerprint") != schema["fingerprint"]:
+        raise ValueError(f"{name} schemaFingerprint mismatch")
+    if encoded.get("categoricalSchemaVersion") != CATEGORICAL_SCHEMA_VERSION:
+        raise ValueError(f"{name} categoricalSchemaVersion mismatch")
+    feature_names = encoded.get("featureNames")
+    if feature_names is not None and feature_names != schema["featureNames"]:
+        raise ValueError(f"{name} feature order does not match schema")
+
+    categorical_fields = (
+        "entityTypeIds", "inventorySlots", "inventoryItemIds", "inventoryCounts",
+        "terrainGroundBlockIds", "terrainFeetBlockIds", "terrainHeadBlockIds",
+    )
+    missing = [field for field in categorical_fields if field not in encoded]
+    if missing:
+        raise ValueError(f"{name} is missing categorical fields: {', '.join(missing)}")
+    entity_types = encoded["entityTypeIds"]
+    if not isinstance(entity_types, list) or len(entity_types) > MAX_ENTITY_TARGETS:
+        raise ValueError(f"{name} entityTypeIds must be an array of at most {MAX_ENTITY_TARGETS} entries")
+    if not all(isinstance(value, str) and value for value in entity_types):
+        raise ValueError(f"{name} entityTypeIds must contain non-empty strings")
+    terrain_blocks = (
+        encoded["terrainGroundBlockIds"], encoded["terrainFeetBlockIds"],
+        encoded["terrainHeadBlockIds"],
+    )
+    if any(
+        not isinstance(values, list) or len(values) != TERRAIN_CELL_COUNT
+        or not all(isinstance(value, str) and value for value in values)
+        for values in terrain_blocks
+    ):
+        raise ValueError(
+            f"{name} terrain block arrays must each contain {TERRAIN_CELL_COUNT} identifiers"
+        )
+    slots = encoded["inventorySlots"]
+    item_ids = encoded["inventoryItemIds"]
+    counts = encoded["inventoryCounts"]
+    if not isinstance(slots, list) or not isinstance(item_ids, list) or not isinstance(counts, list):
+        raise ValueError(f"{name} inventory categorical fields must be arrays")
+    if not (len(slots) == len(item_ids) == len(counts)):
+        raise ValueError(f"{name} inventory categorical arrays must have equal lengths")
+    inventory = []
+    seen_slots = set()
+    for index, (slot, item_id, count) in enumerate(zip(slots, item_ids, counts)):
+        if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot < 256:
+            raise ValueError(f"{name}.inventorySlots[{index}] must be an integer in [0, 256)")
+        if slot in seen_slots:
+            raise ValueError(f"{name} contains duplicate inventory slot {slot}")
+        seen_slots.add(slot)
+        if not isinstance(item_id, str) or not item_id:
+            raise ValueError(f"{name}.inventoryItemIds[{index}] must be a non-empty string")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError(f"{name}.inventoryCounts[{index}] must be a non-negative integer")
+        inventory.append((slot, item_id, count))
+    return {
+        "entity_types": entity_types,
+        "terrain_blocks": terrain_blocks,
+        "inventory": inventory,
+    }
+
+
+def _peak_rss_bytes() -> int | None:
+    """Return process peak RSS using the platform's high-water mark API."""
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(peak if sys.platform == "darwin" else peak * 1024)
+    except (ImportError, AttributeError, OSError):
+        if sys.platform != "win32":
+            return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+        counters = ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        process = ctypes.windll.kernel32.GetCurrentProcess()
+        if ctypes.windll.psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
+            return int(counters.PeakWorkingSetSize)
+    except (AttributeError, OSError, TypeError):
+        return None
+    return None
+
+
+def _rss_stage_snapshot(previous_peak: int | None) -> tuple[dict[str, int | None], int | None]:
+    current_peak = _peak_rss_bytes()
+    growth = (
+        max(0, current_peak - previous_peak)
+        if current_peak is not None and previous_peak is not None else None
+    )
+    return {"peak_rss_bytes": current_peak, "peak_rss_growth_bytes": growth}, current_peak
+
+def parse_record(
+    record: Any, schema: dict[str, Any], profile: str = "all",
+    collect_next_categories: bool = True,
+) -> dict[str, Any]:
     if not isinstance(record, dict):
         raise ValueError("record must be a JSON object")
     record_version = record.get("schemaVersion")
@@ -237,13 +346,23 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     for index, (action_id, _, _, target_index, _) in enumerate(actions):
         if action_id == ACTION_TYPES["ATTACK_TARGET"] and target_index >= len(state["entity_types"]):
             raise ValueError(f"actions[{index}] targetIndex is outside the observed entity slots")
+    if profile not in ("all", "normal"):
+        raise ValueError(f"unknown dataset profile: {profile}")
     next_encoded = record.get("nextObservation")
+    next_vocabulary = None
     if terminal:
         if next_encoded is not None:
             raise ValueError("terminal record must not contain nextObservation")
         next_state = None
-    else:
+    elif profile == "all":
         next_state = validate_observation(next_encoded, schema, "nextObservation")
+        next_vocabulary = next_state
+    else:
+        if not isinstance(next_encoded, dict):
+            raise ValueError("nextObservation must be an object")
+        next_state = None
+        if collect_next_categories:
+            next_vocabulary = validate_observation_categories(next_encoded, "nextObservation", schema)
 
     return {
         "maid_uuid": maid_uuid,
@@ -253,6 +372,7 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         "actions": actions,
         "state": state,
         "next_state": next_state,
+        "next_vocabulary": next_vocabulary,
     }
 
 
@@ -278,7 +398,10 @@ def iter_input_lines(input_path: Path, byte_limit: int):
         raise DatasetError(f"Cannot read sequence file '{input_path}': {exc}") from exc
 
 
-def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, input_bytes: int | None = None) -> dict[str, Any]:
+def convert_dataset(
+    input_path: Path, schema_path: Path, output_path: Path, strict: bool,
+    input_bytes: int | None = None, profile: str = "all",
+) -> dict[str, Any]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -286,7 +409,12 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
+    if profile not in ("all", "normal"):
+        raise DatasetError(f"Unknown dataset profile: {profile}")
     schema = load_schema(schema_path)
+    stage_timings: dict[str, float] = {}
+    stage_rss: dict[str, dict[str, int | None]] = {}
+    previous_peak_rss = _peak_rss_bytes()
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
     vocabulary: set[str] = set()
@@ -302,19 +430,25 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     if input_bytes <= 0:
         raise DatasetError("Input byte limit must be positive")
 
-    # Pass 1 validates one immutable byte prefix and collects only compact vocabularies.
-    # The append-only source can continue growing while both passes read this prefix.
+    # Pass 1 validates one immutable byte prefix and collects compact vocabularies.
+    # Normal mode validates next categorical data only to preserve the exact legacy vocabularies.
+    pass_started = time.perf_counter()
     for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
         if not line.strip():
             continue
         counts["lines"] += 1
         try:
-            parsed = parse_record(json.loads(line), schema)
+            parsed = parse_record(
+                json.loads(line), schema, profile=profile, collect_next_categories=True
+            )
             counts["accepted"] += 1
             counts["terminal"] += int(parsed["terminal"])
-            for observation in (parsed["state"], parsed["next_state"]):
-                if observation is None:
-                    continue
+            observations = [parsed["state"]]
+            if parsed["next_state"] is not None:
+                observations.append(parsed["next_state"])
+            elif parsed["next_vocabulary"] is not None:
+                observations.append(parsed["next_vocabulary"])
+            for observation in observations:
                 entity_vocabulary.update(observation["entity_types"])
                 for block_triplet in observation["terrain_blocks"]:
                     terrain_block_vocabulary.update(block_triplet)
@@ -325,6 +459,10 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             counts["invalid"] += 1
             if len(errors) < 20:
                 errors.append(f"line {line_number}: {exc}")
+
+    stage_timings["pass1_seconds"] = time.perf_counter() - pass_started
+    rss_snapshot, previous_peak_rss = _rss_stage_snapshot(previous_peak_rss)
+    stage_rss["pass1"] = rss_snapshot
 
     if strict and counts["invalid"]:
         raise DatasetError(
@@ -361,7 +499,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         np.float32,
     )
     states = allocate_array((sample_count, input_size), np.float32)
-    next_states = allocate_array((sample_count, input_size), np.float32)
+    next_states = allocate_array((sample_count, input_size), np.float32) if profile == "all" else None
     action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
     move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
     move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
@@ -369,13 +507,13 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     wait_ticks = allocate_array((sample_count, MAX_STEPS), np.int16)
     action_mask = allocate_array((sample_count, MAX_STEPS), np.bool_)
     entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
-    next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+    next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32) if profile == "all" else None
     terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32) if profile == "all" else None
     equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
     equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
-    next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
-    next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+    next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32) if profile == "all" else None
+    next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16) if profile == "all" else None
     rewards = allocate_array((sample_count,), np.float32)
     terminals = allocate_array((sample_count,), np.bool_)
     maid_uuids: list[str] = []
@@ -385,18 +523,21 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
 
     # Pass 2 decodes one record at a time and writes directly into RAM arrays.
+    pass_started = time.perf_counter()
     row = 0
     for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
         if not line.strip():
             continue
         try:
-            record = parse_record(json.loads(line), schema)
+            record = parse_record(
+                json.loads(line), schema, profile=profile, collect_next_categories=False
+            )
         except (json.JSONDecodeError, ValueError, TypeError):
             continue
         state = record["state"]
         next_state = record["next_state"]
         states[row] = state["values"]
-        if next_state is not None:
+        if next_state is not None and next_states is not None:
             next_states[row] = next_state["values"]
 
         seen_action_types: set[int] = set()
@@ -429,7 +570,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         for slot, item_id, count in state["inventory"]:
             equipment_item_indices[row, slot] = vocabulary_index[item_id]
             equipment_counts[row, slot] = min(count, 32767)
-        if next_state is not None:
+        if next_state is not None and next_entity_type_indices is not None:
             for entity_index, entity_type in enumerate(next_state["entity_types"]):
                 next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
             for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
@@ -444,6 +585,10 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         maid_uuids.append(record["maid_uuid"])
         game_times[row] = record["game_time"]
         row += 1
+
+    stage_timings["pass2_seconds"] = time.perf_counter() - pass_started
+    rss_snapshot, previous_peak_rss = _rss_stage_snapshot(previous_peak_rss)
+    stage_rss["pass2"] = rss_snapshot
 
     if row != sample_count:
         raise DatasetError(
@@ -490,7 +635,6 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
 
     output_arrays = {
         "states": states,
-        "next_states": next_states,
         "action_types": action_types,
         "move_grid_x": move_grid_x,
         "move_grid_z": move_grid_z,
@@ -498,15 +642,11 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "wait_ticks": wait_ticks,
         "action_mask": action_mask,
         "entity_type_indices": entity_type_indices,
-        "next_entity_type_indices": next_entity_type_indices,
         "terrain_block_indices": terrain_block_indices,
-        "next_terrain_block_indices": next_terrain_block_indices,
         "terrain_block_vocabulary": np.asarray(["<padding>"] + terrain_block_vocabulary, dtype=np.str_),
         "entity_type_vocabulary": np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
         "equipment_item_indices": equipment_item_indices,
         "equipment_counts": equipment_counts,
-        "next_equipment_item_indices": next_equipment_item_indices,
-        "next_equipment_counts": next_equipment_counts,
         "equipment_vocabulary": np.asarray(["<padding>"] + vocabulary, dtype=np.str_),
         "rewards": rewards,
         "terminals": terminals,
@@ -518,7 +658,19 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "schema_fingerprint": np.asarray(schema["fingerprint"]),
         "feature_names": np.asarray(schema["featureNames"], dtype=np.str_),
     }
+    if profile == "all":
+        output_arrays.update({
+            "next_states": next_states,
+            "next_entity_type_indices": next_entity_type_indices,
+            "next_terrain_block_indices": next_terrain_block_indices,
+            "next_equipment_item_indices": next_equipment_item_indices,
+            "next_equipment_counts": next_equipment_counts,
+        })
+    compression_started = time.perf_counter()
     np.savez_compressed(output_path, **output_arrays)
+    stage_timings["npz_compression_write_seconds"] = time.perf_counter() - compression_started
+    rss_snapshot, previous_peak_rss = _rss_stage_snapshot(previous_peak_rss)
+    stage_rss["npz_compression_write"] = rss_snapshot
 
     return {
         "input": str(input_path),
@@ -535,17 +687,24 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "action_distribution": action_distribution,
         "total_action_tokens": total_action_tokens,
         "errors": errors,
+        "profile": profile,
+        "stage_timings": stage_timings,
+        "stage_peak_rss": stage_rss,
+        "peak_rss_bytes": _peak_rss_bytes(),
+        "npz_bytes": output_path.stat().st_size,
         "arrays": {
             "states": list(states.shape),
             "action_types": list(action_types.shape),
             "action_mask": list(action_mask.shape),
             "entity_type_indices": list(entity_type_indices.shape),
-            "next_entity_type_indices": list(next_entity_type_indices.shape),
             "terrain_block_indices": list(terrain_block_indices.shape),
-            "next_terrain_block_indices": list(next_terrain_block_indices.shape),
             "equipment_item_indices": list(equipment_item_indices.shape),
-            "next_equipment_item_indices": list(next_equipment_item_indices.shape),
-            "next_states": list(next_states.shape),
+            **({
+                "next_entity_type_indices": list(next_entity_type_indices.shape),
+                "next_terrain_block_indices": list(next_terrain_block_indices.shape),
+                "next_equipment_item_indices": list(next_equipment_item_indices.shape),
+                "next_states": list(next_states.shape),
+            } if profile == "all" else {}),
             "recent_history": list(recent_history.shape),
         },
     }
@@ -580,12 +739,18 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="output NPZ file (defaults beside input)")
     parser.add_argument("--input-bytes", type=int, help="read only this fixed byte prefix of an append-only input")
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
+    parser.add_argument(
+        "--profile", choices=("all", "normal"), default="all",
+        help="all preserves next-observation arrays for legacy descriptor consumers; normal skips next numeric decoding and arrays",
+    )
     args = parser.parse_args()
 
     schema_path = args.schema or default_schema_path(args.input)
     output_path = args.output or default_output_path(args.input)
     try:
-        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.input_bytes)
+        summary = convert_dataset(
+            args.input, schema_path, output_path, args.strict, args.input_bytes, args.profile
+        )
     except DatasetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

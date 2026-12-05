@@ -345,5 +345,119 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             parse_record(record, self.schema)
 
 
+    def test_profiles_preserve_current_arrays_and_exact_vocabulary_ids(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            all_output = root / "all.npz"
+            normal_output = root / "normal.npz"
+            first = self.make_record()
+            next_vector = dict(self.vector)
+            next_vector["entityTypeIds"] = ["minecraft:blaze", "minecraft:zombie"]
+            next_vector["terrainGroundBlockIds"] = ["minecraft:netherrack"] + ["minecraft:stone"] * 288
+            next_vector["inventorySlots"] = [0, 1, 2]
+            next_vector["inventoryItemIds"] = [
+                "minecraft:iron_sword", "minecraft:shield", "minecraft:bow"
+            ]
+            next_vector["inventoryCounts"] = [1, 1, 1]
+            first["nextObservation"] = next_vector
+            second = self.make_record(terminal=True)
+            second["experience"]["gameTime"] = 121
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(first) + "\n" + json.dumps(second) + "\n", encoding="utf-8"
+            )
+
+            all_summary = convert_dataset(input_path, schema_path, all_output, True, profile="all")
+            normal_summary = convert_dataset(input_path, schema_path, normal_output, True, profile="normal")
+
+            self.assertEqual(all_summary["counts"], normal_summary["counts"])
+            self.assertEqual(
+                all_summary["entity_type_vocabulary_size"],
+                normal_summary["entity_type_vocabulary_size"],
+            )
+            self.assertEqual(
+                all_summary["terrain_block_vocabulary_size"],
+                normal_summary["terrain_block_vocabulary_size"],
+            )
+            self.assertEqual(
+                all_summary["equipment_vocabulary_size"],
+                normal_summary["equipment_vocabulary_size"],
+            )
+            with np.load(all_output, allow_pickle=False) as full, np.load(
+                normal_output, allow_pickle=False
+            ) as normal:
+                self.assertFalse(any(name.startswith("next_") for name in normal.files))
+                self.assertEqual(set(name for name in full.files if not name.startswith("next_")),
+                                 set(normal.files))
+                for name in normal.files:
+                    np.testing.assert_array_equal(full[name], normal[name])
+                self.assertEqual(
+                    normal["entity_type_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:blaze", "minecraft:zombie"],
+                )
+                self.assertEqual(
+                    normal["terrain_block_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:air", "minecraft:netherrack", "minecraft:stone"],
+                )
+                self.assertEqual(
+                    normal["equipment_vocabulary"].tolist(),
+                    ["<padding>", "minecraft:bow", "minecraft:iron_sword", "minecraft:shield"],
+                )
+
+    def test_normal_profile_skips_only_next_numeric_validation(self):
+        record = self.make_record()
+        record["nextObservation"]["values"] = [float("nan")]
+        with self.assertRaisesRegex(ValueError, "nextObservation values must contain"):
+            parse_record(record, self.schema, profile="all")
+        parsed = parse_record(record, self.schema, profile="normal")
+        self.assertIsNone(parsed["next_state"])
+        self.assertEqual(
+            parsed["next_vocabulary"]["entity_types"], ["minecraft:zombie"]
+        )
+
+    def test_both_profiles_reject_invalid_next_categorical_data(self):
+        record = self.make_record()
+        record["nextObservation"]["inventoryCounts"] = []
+        for profile in ("all", "normal"):
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(ValueError, "must have equal lengths"):
+                    parse_record(record, self.schema, profile=profile)
+
+    def test_normal_profile_keeps_terminal_validation_and_rejects_next_observation(self):
+        terminal = self.make_record(terminal=True)
+        parsed = parse_record(terminal, self.schema, profile="normal")
+        self.assertTrue(parsed["terminal"])
+        self.assertIsNone(parsed["next_state"])
+        terminal["nextObservation"] = self.vector
+        with self.assertRaisesRegex(ValueError, "terminal record must not contain"):
+            parse_record(terminal, self.schema, profile="normal")
+
+    def test_conversion_reports_stage_timings_and_omits_next_arrays_in_normal_profile(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "normal.npz"
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(json.dumps(self.make_record()) + "\n", encoding="utf-8")
+
+            summary = convert_dataset(
+                input_path, schema_path, output_path, True, profile="normal"
+            )
+
+            self.assertEqual(
+                set(summary["stage_timings"]),
+                {"pass1_seconds", "pass2_seconds", "npz_compression_write_seconds"},
+            )
+            self.assertIn("pass1", summary["stage_peak_rss"])
+            self.assertIn("pass2", summary["stage_peak_rss"])
+            self.assertIn("npz_compression_write", summary["stage_peak_rss"])
+            self.assertEqual(summary["npz_bytes"], output_path.stat().st_size)
+            with np.load(output_path, allow_pickle=False) as dataset:
+                self.assertFalse(any(name.startswith("next_") for name in dataset.files))
+
+
 if __name__ == "__main__":
     unittest.main()
