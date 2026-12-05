@@ -120,6 +120,15 @@ Feature schema version 6 adds holding_shield, shield_raised, shield_blocking, an
 - The owner-distance penalty is sampled once per second during an active sequence. It starts beyond `reward_owner_distance_start`, grows exponentially, and is capped by `reward_owner_distance_max_per_second`.
 - The penalty pauses while hostiles are nearby and ignores absent, dead, unloaded, or cross-dimension owners. Idle time is excluded from the sequence reward.
 
+## Maid-to-maid combat coordination
+
+- Each observed entity slot includes four coordination values: exponential ally proximity (sum of `exp(-distance / 16)` over other loaded maids), count of maids within 16 blocks of that entity, mean distance to other loaded maids, and count of other active unified-policy sequences committed to that entity.
+- Allied-maid proximity is measured from each ally to the observed entity, not from the observing maid to its allies. Values are normalized and clamped in the numeric schema; no absolute maid coordinates are exposed.
+- A sequence's selected hostile target is tracked from its first planned `ATTACK_TARGET` token until sequence completion/cancellation. This includes the interval after a ranged projectile is launched, so other maids can observe and receive credit for coordinated attacks.
+- When at least two active sequences select the same hostile target, damage grants configurable shared focus-fire reward to all active participants and an additional assist reward to participants other than the direct attacker. Defeating that target grants a configurable shared defeat bonus.
+- Proximity/count/distance inputs and focus-fire/assist rewards are separate signals. Being near a target or ally alone does not produce combat reward.
+- The four per-enemy features advance the numeric observation schema to v7. Existing v1-v6 datasets and checkpoints remain preserved and isolated; v7 receives a fresh checkpoint/dataset and must be trained with the new feature layout.
+
 ## Recent sequence working memory
 
 - The unified combat policy receives a per-maid short-term history of up to thirty previously completed sequences. Each entry summarizes normalized counts for the six action types, the bounded sequence reward, terminal outcome, sequence length, and the first seven normalized maid-state features.
