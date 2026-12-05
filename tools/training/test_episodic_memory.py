@@ -1,7 +1,5 @@
 """Tests for the small trainable episodic memory prototype."""
-import tempfile
 import unittest
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -44,21 +42,17 @@ class EpisodicMemoryTests(unittest.TestCase):
         self.assertEqual(descriptors.shape, (3, 2 * 5 + 32 * 11 + 2))
         self.assertTrue(np.isfinite(descriptors).all())
 
-    def test_chunked_descriptor_build_matches_in_memory_and_memmap(self):
+    def test_chunked_descriptor_build_matches_resident_ram_output(self):
         dataset = self.make_dataset(count=5, input_size=7)
         dataset["action_types"][1, 3] = 2
         dataset["move_grid_x"][1, 3] = 4
         dataset["action_mask"][1, 3] = True
         expected = build_episode_descriptors(dataset, batch_size=5)
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "descriptors.npy"
-            actual = build_episode_descriptors(
-                dataset, batch_size=2, output_path=str(output)
-            )
-            np.testing.assert_allclose(actual, expected, rtol=0.0, atol=0.0)
-            self.assertTrue(output.exists())
-            self.assertEqual(actual.shape, expected.shape)
-            actual._mmap.close()
+        actual = build_episode_descriptors(dataset, batch_size=2)
+        np.testing.assert_allclose(actual, expected, rtol=0.0, atol=0.0)
+        self.assertIsInstance(actual, np.ndarray)
+        self.assertNotIsInstance(actual, np.memmap)
+        self.assertEqual(actual.shape, expected.shape)
 
     def test_descriptor_builder_rejects_non_positive_batch_size(self):
         with self.assertRaises(ValueError):
@@ -75,6 +69,18 @@ class EpisodicMemoryTests(unittest.TestCase):
         np.testing.assert_allclose(restored, descriptors, atol=1.0e-6)
         self.assertTrue(np.isfinite(normalized).all())
         self.assertGreaterEqual(float(np.min(std)), 0.05)
+
+    def test_descriptor_normalizer_uses_only_selected_training_rows(self):
+        descriptors = np.asarray(
+            [[1.0, 10.0], [3.0, 30.0], [100.0, 1000.0], [5.0, 50.0]],
+            dtype=np.float32,
+        )
+        indices = np.asarray([0, 1, 3], dtype=np.int64)
+        mean, std = fit_descriptor_normalizer(
+            descriptors, indices=indices, batch_size=2
+        )
+        np.testing.assert_allclose(mean, descriptors[indices].mean(axis=0), atol=1e-6)
+        np.testing.assert_allclose(std, descriptors[indices].std(axis=0), atol=1e-5)
 
     def test_reward_transform_preserves_order_and_separates_large_rewards(self):
         rewards = np.asarray([0.01, 1.0, 12.0, 14.0, 126.0], dtype=np.float32)

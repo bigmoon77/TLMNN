@@ -50,7 +50,6 @@ public final class LearningTrainingManager {
 
     private volatile MinecraftServer server;
     private Path experiencePath;
-    private Path trainingSnapshotPath;
     private Path schemaPath;
     private Path datasetPath;
     private Path converterScript;
@@ -86,7 +85,6 @@ public final class LearningTrainingManager {
         lastResult = "未実行";
         lastEpisodicMemoryResult = "未実行";
         experiencePath = null;
-        trainingSnapshotPath = null;
         schemaPath = null;
         datasetPath = null;
         converterScript = null;
@@ -212,9 +210,6 @@ public final class LearningTrainingManager {
         }
 
         String schemaVersionSuffix = "_v" + CombatFeatureSchema.defaultSchema().version();
-        trainingSnapshotPath = experiencePath.resolveSibling(
-                "combat_action_sequences" + schemaVersionSuffix + ".training.jsonl"
-        );
         schemaPath = experiencePath.resolveSibling(
                 "combat_feature_schema" + schemaVersionSuffix + ".json"
         );
@@ -333,25 +328,54 @@ public final class LearningTrainingManager {
             return false;
         }
 
+        long boundaryStartedNanos = System.nanoTime();
+        CombatSequenceExperienceStorage.TrainingBoundary boundary;
+        try {
+            boundary = CombatSequenceExperienceStorage.captureTrainingBoundary();
+        } catch (IOException exception) {
+            lastResult = "学習入力の確定に失敗: " + exception.getMessage();
+            phase = "失敗";
+            training.set(false);
+            MaidMind.LOGGER.error("[Learning] Could not capture append-only input boundary", exception);
+            return false;
+        }
+        long capturedSampleCount = boundary.sampleCount();
+        if (capturedSampleCount < 2 || boundary.byteSize() <= 0L) {
+            lastResult = "経験データが2件未満";
+            phase = "待機中";
+            training.set(false);
+            return false;
+        }
+        lastAttemptedSampleCount = capturedSampleCount;
         lastResult = "学習中";
-        phase = "スナップショット作成";
+        phase = "学習入力境界取得";
         lastTrainingStartedNanos = System.nanoTime();
         lastTrainingFinishedNanos = 0L;
+        MaidMind.LOGGER.info(
+                "[Learning][Stage] stage=input_boundary_capture elapsedMs={}",
+                elapsedMillis(boundaryStartedNanos)
+        );
+        MaidMind.LOGGER.info(
+                "[Learning] Training input fixed: samples={} bytes={} source={}",
+                capturedSampleCount,
+                boundary.byteSize(),
+                experiencePath
+        );
         LearningChatNotifier.broadcast(
                 server,
                 "学習を開始しました。mode=" + LearningModeController.getMode().id()
-                        + " experiences=" + sampleCount
+                        + " experiences=" + capturedSampleCount
         );
-        trainingExecutor.submit(() -> runTraining(sampleCount));
+        trainingExecutor.submit(() -> runTraining(capturedSampleCount, boundary.byteSize()));
         MaidMind.LOGGER.info(
                 "[Learning] Reinforcement training started: mode={} samples={}",
                 LearningModeController.getMode().id(),
-                sampleCount
+                capturedSampleCount
         );
         return true;
     }
 
-    private void runTraining(long sampleCount) {
+    private void runTraining(long sampleCount, long inputBytes) {
         Path candidatePath = activeCheckpointPath.resolveSibling(
                 activeCheckpointPath.getFileName() + "." + UUID.randomUUID() + ".candidate.pt"
         );
@@ -362,24 +386,13 @@ public final class LearningTrainingManager {
         AtomicBoolean activationCompleted = new AtomicBoolean(false);
         AtomicBoolean trainingFinalized = new AtomicBoolean(false);
         try {
-            phase = "スナップショット作成";
-            long snapshotStartedNanos = System.nanoTime();
-            CombatSequenceExperienceStorage.createTrainingSnapshot(trainingSnapshotPath);
-            MaidMind.LOGGER.info(
-                    "[Learning][Stage] stage=snapshot_creation elapsedMs={}",
-                    elapsedMillis(snapshotStartedNanos)
-            );
-            MaidMind.LOGGER.info(
-                    "[Learning] Snapshot ready: samples={} size={} bytes",
-                    sampleCount, fileSize(trainingSnapshotPath)
-            );
-
             phase = "データセット変換";
             runCommand(
                     "dataset_conversion",
                     MaidMindConfig.UNIFIED_POLICY_PYTHON.get(),
                     converterScript.toString(),
-                    "--input", trainingSnapshotPath.toString(),
+                    "--input", experiencePath.toString(),
+                    "--input-bytes", Long.toString(inputBytes),
                     "--schema", schemaPath.toString(),
                     "--output", datasetPath.toString(),
                     "--strict"
@@ -515,9 +528,6 @@ public final class LearningTrainingManager {
             }
         } finally {
             try {
-                if (trainingSnapshotPath != null) {
-                    Files.deleteIfExists(trainingSnapshotPath);
-                }
                 if (trainingSucceeded && datasetPath != null) {
                     Files.deleteIfExists(datasetPath);
                 }

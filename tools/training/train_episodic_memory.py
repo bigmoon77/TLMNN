@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import tempfile
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, Subset, TensorDataset
 
 from training_telemetry import format_host_memory_metrics
 from sequence_dataset_io import open_sequence_dataset
@@ -17,7 +16,6 @@ from episodic_memory import (
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
     fit_descriptor_normalizer,
-    normalize_descriptors,
     semantic_contrastive_loss,
     split_episodes_by_maid_time,
     vicreg_regularization_loss,
@@ -26,7 +24,7 @@ from episodic_memory import (
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, required=True, help="converted combat sequence NPZ or memory-mappable NPY directory")
+    parser.add_argument("--dataset", type=Path, required=True, help="converted combat sequence NPZ or legacy NPY directory (loaded into RAM)")
     parser.add_argument("--checkpoint", type=Path, required=True, help="output autoencoder checkpoint")
     parser.add_argument("--memory", type=Path, required=True, help="output latent episode bank NPZ")
     parser.add_argument("--latent-size", type=int, default=64)
@@ -63,16 +61,10 @@ def main() -> int:
         "cuda" if args.device == "cuda" or (args.device == "auto" and torch.cuda.is_available()) else "cpu"
     )
 
-    descriptor_staging = tempfile.TemporaryDirectory(
-        prefix="episodic_descriptors_",
-        dir=args.checkpoint.parent if args.checkpoint.parent.exists() else None,
-    )
-    descriptor_path = Path(descriptor_staging.name) / "descriptors.npy"
     with open_sequence_dataset(args.dataset) as dataset:
         descriptors = build_episode_descriptors(
             dataset,
             batch_size=args.batch_size,
-            output_path=str(descriptor_path),
         )
         maid_uuids = dataset["maid_uuids"].astype(str)
         game_times = dataset["game_times"].astype(np.int64)
@@ -90,25 +82,30 @@ def main() -> int:
     except ValueError as error:
         parser.error(str(error))
 
-    training_descriptors = descriptors[training_indices]
-    del descriptors
-    descriptor_staging.cleanup()
     training_rewards = rewards[training_indices]
     training_maid_uuids = maid_uuids[training_indices]
     training_game_times = game_times[training_indices]
     normalization_mean, normalization_std = fit_descriptor_normalizer(
-        training_descriptors, minimum_std=args.minimum_feature_std
+        descriptors,
+        minimum_std=args.minimum_feature_std,
+        indices=training_indices,
+        batch_size=max(args.batch_size, 256),
     )
-    # Normalize the selected training matrix in place. Keeping both the raw
-    # subset and a second normalized copy doubles the largest host allocation.
-    training_descriptors -= normalization_mean[None, :]
-    training_descriptors /= normalization_std[None, :]
-    training_descriptor_bytes = training_descriptors.nbytes
-    tensor = torch.from_numpy(training_descriptors)
-    del training_descriptors
-    reward_tensor = torch.from_numpy(np.tanh(training_rewards).astype(np.float32).reshape(-1, 1))
-    loader = DataLoader(
+    # Normalize the resident descriptor matrix in place. A Subset view selects
+    # training rows without allocating a second full descriptor matrix.
+    descriptors -= normalization_mean[None, :]
+    descriptors /= normalization_std[None, :]
+    tensor = torch.from_numpy(descriptors)
+    del descriptors
+    reward_tensor = torch.from_numpy(
+        np.tanh(rewards).astype(np.float32).reshape(-1, 1)
+    )
+    training_dataset = Subset(
         TensorDataset(tensor, reward_tensor),
+        training_indices.tolist(),
+    )
+    loader = DataLoader(
+        training_dataset,
         batch_size=args.batch_size,
         shuffle=True,
         drop_last=False,
@@ -124,8 +121,8 @@ def main() -> int:
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
         f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight} "
-        f"descriptor_bytes={training_descriptor_bytes} "
-        f"tensor_bytes={tensor.numel() * tensor.element_size()} "
+        f"training_descriptor_bytes={len(training_indices) * descriptor_size * 4} "
+        f"resident_descriptor_bytes={tensor.numel() * tensor.element_size()} "
         f"{format_host_memory_metrics()}",
         flush=True,
     )
@@ -200,11 +197,11 @@ def main() -> int:
     # Preallocate the compact float16 bank and write each encoded batch directly.
     # A list of float32 batch arrays followed by concatenate temporarily held
     # both the complete float32 bank and the final float16 bank.
-    vectors = np.empty((len(tensor), args.latent_size), dtype=np.float16)
+    vectors = np.empty((len(training_indices), args.latent_size), dtype=np.float16)
     offset = 0
     with torch.inference_mode():
         export_loader = DataLoader(
-            TensorDataset(tensor, reward_tensor),
+            training_dataset,
             batch_size=args.batch_size,
             shuffle=False,
         )
@@ -213,9 +210,9 @@ def main() -> int:
             batch_end = offset + encoded.shape[0]
             vectors[offset:batch_end] = encoded
             offset = batch_end
-    if offset != len(tensor):
+    if offset != len(training_indices):
         raise RuntimeError(
-            f"episodic memory export wrote {offset} of {len(tensor)} vectors"
+            f"episodic memory export wrote {offset} of {len(training_indices)} vectors"
         )
 
     args.checkpoint.parent.mkdir(parents=True, exist_ok=True)

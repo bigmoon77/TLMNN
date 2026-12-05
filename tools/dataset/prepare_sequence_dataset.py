@@ -9,7 +9,6 @@ import json
 import math
 import sys
 import struct
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -257,7 +256,29 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, output_format: str = "npz") -> dict[str, Any]:
+def iter_input_lines(input_path: Path, byte_limit: int):
+    """Read exactly one stable JSONL prefix without copying it to another file."""
+    if byte_limit <= 0:
+        raise DatasetError("Input byte limit must be positive")
+    try:
+        with input_path.open("rb") as reader:
+            remaining = byte_limit
+            while remaining > 0:
+                line = reader.readline(remaining)
+                if not line:
+                    raise DatasetError(
+                        f"Input ended before captured byte boundary: missing={remaining} bytes"
+                    )
+                remaining -= len(line)
+                if remaining == 0 and not line.endswith(b"\n"):
+                    if reader.read(1):
+                        raise DatasetError("Input byte limit splits a JSONL record")
+                yield line.decode("utf-8")
+    except OSError as exc:
+        raise DatasetError(f"Cannot read sequence file '{input_path}': {exc}") from exc
+
+
+def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, input_bytes: int | None = None) -> dict[str, Any]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -265,8 +286,6 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
-    if output_format not in ("npz", "npy-dir"):
-        raise DatasetError(f"Unsupported output format: {output_format}")
     schema = load_schema(schema_path)
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
@@ -275,36 +294,37 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     terrain_block_vocabulary: set[str] = set()
     max_inventory_slot = -1
 
-    try:
-        reader = input_path.open("r", encoding="utf-8")
-    except OSError as exc:
-        raise DatasetError(f"Cannot open sequence file '{input_path}': {exc}") from exc
+    if input_bytes is None:
+        try:
+            input_bytes = input_path.stat().st_size
+        except OSError as exc:
+            raise DatasetError(f"Cannot stat sequence file '{input_path}': {exc}") from exc
+    if input_bytes <= 0:
+        raise DatasetError("Input byte limit must be positive")
 
-    # Pass 1 validates records and collects only compact categorical vocabularies.
-    # Parsed observations/actions are discarded immediately instead of retaining
-    # the entire decoded JSONL dataset as nested Python objects.
-    with reader:
-        for line_number, line in enumerate(reader, start=1):
-            if not line.strip():
-                continue
-            counts["lines"] += 1
-            try:
-                parsed = parse_record(json.loads(line), schema)
-                counts["accepted"] += 1
-                counts["terminal"] += int(parsed["terminal"])
-                for observation in (parsed["state"], parsed["next_state"]):
-                    if observation is None:
-                        continue
-                    entity_vocabulary.update(observation["entity_types"])
-                    for block_triplet in observation["terrain_blocks"]:
-                        terrain_block_vocabulary.update(block_triplet)
-                    for slot, item_id, _ in observation["inventory"]:
-                        vocabulary.add(item_id)
-                        max_inventory_slot = max(max_inventory_slot, slot)
-            except (json.JSONDecodeError, ValueError, TypeError) as exc:
-                counts["invalid"] += 1
-                if len(errors) < 20:
-                    errors.append(f"line {line_number}: {exc}")
+    # Pass 1 validates one immutable byte prefix and collects only compact vocabularies.
+    # The append-only source can continue growing while both passes read this prefix.
+    for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
+        if not line.strip():
+            continue
+        counts["lines"] += 1
+        try:
+            parsed = parse_record(json.loads(line), schema)
+            counts["accepted"] += 1
+            counts["terminal"] += int(parsed["terminal"])
+            for observation in (parsed["state"], parsed["next_state"]):
+                if observation is None:
+                    continue
+                entity_vocabulary.update(observation["entity_types"])
+                for block_triplet in observation["terrain_blocks"]:
+                    terrain_block_vocabulary.update(block_triplet)
+                for slot, item_id, _ in observation["inventory"]:
+                    vocabulary.add(item_id)
+                    max_inventory_slot = max(max_inventory_slot, slot)
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            counts["invalid"] += 1
+            if len(errors) < 20:
+                errors.append(f"line {line_number}: {exc}")
 
     if strict and counts["invalid"]:
         raise DatasetError(
@@ -328,118 +348,102 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     sample_count = counts["accepted"]
     input_size = schema["inputSize"]
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    staging_directory = tempfile.TemporaryDirectory(
-        prefix=".sequence_dataset_staging_",
-        dir=output_path.parent,
-    )
-    staging_arrays = []
-
-    def allocate_staging_array(name: str, shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
-        array = np.lib.format.open_memmap(
-            Path(staging_directory.name) / f"{name}.npy",
-            mode="w+",
-            dtype=dtype,
-            shape=shape,
-        )
-        array[...] = fill_value
-        staging_arrays.append(array)
+    def allocate_array(shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
+        array = np.zeros(shape, dtype=dtype)
+        if fill_value != 0:
+            array.fill(fill_value)
         return array
 
-    recent_history = allocate_staging_array(
-        "recent_history",
+    # Keep conversion buffers in RAM. Temporary memory-mapped staging caused
+    # continuous disk traffic and unnecessary SSD writes during training setup.
+    recent_history = allocate_array(
         (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
         np.float32,
     )
-    states = allocate_staging_array("states", (sample_count, input_size), np.float32)
-    next_states = allocate_staging_array("next_states", (sample_count, input_size), np.float32)
-    action_types = allocate_staging_array("action_types", (sample_count, MAX_STEPS), np.int8)
-    move_grid_x = allocate_staging_array("move_grid_x", (sample_count, MAX_STEPS), np.int8)
-    move_grid_z = allocate_staging_array("move_grid_z", (sample_count, MAX_STEPS), np.int8)
-    target_indices = allocate_staging_array("target_indices", (sample_count, MAX_STEPS), np.int16, -1)
-    wait_ticks = allocate_staging_array("wait_ticks", (sample_count, MAX_STEPS), np.int16)
-    action_mask = allocate_staging_array("action_mask", (sample_count, MAX_STEPS), np.bool_)
-    entity_type_indices = allocate_staging_array("entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
-    next_entity_type_indices = allocate_staging_array("next_entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
-    terrain_block_indices = allocate_staging_array("terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    next_terrain_block_indices = allocate_staging_array("next_terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    equipment_item_indices = allocate_staging_array("equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
-    equipment_counts = allocate_staging_array("equipment_counts", (sample_count, max_inventory_slots), np.int16)
-    next_equipment_item_indices = allocate_staging_array("next_equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
-    next_equipment_counts = allocate_staging_array("next_equipment_counts", (sample_count, max_inventory_slots), np.int16)
-    rewards = allocate_staging_array("rewards", (sample_count,), np.float32)
-    terminals = allocate_staging_array("terminals", (sample_count,), np.bool_)
+    states = allocate_array((sample_count, input_size), np.float32)
+    next_states = allocate_array((sample_count, input_size), np.float32)
+    action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
+    move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
+    move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
+    target_indices = allocate_array((sample_count, MAX_STEPS), np.int16, -1)
+    wait_ticks = allocate_array((sample_count, MAX_STEPS), np.int16)
+    action_mask = allocate_array((sample_count, MAX_STEPS), np.bool_)
+    entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+    next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+    terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+    equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+    next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+    next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+    rewards = allocate_array((sample_count,), np.float32)
+    terminals = allocate_array((sample_count,), np.bool_)
     maid_uuids: list[str] = []
     game_times = np.zeros(sample_count, dtype=np.int64)
     history_rows: list[tuple[str, int, int, np.ndarray]] = []
     action_token_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
     action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
 
-    # Pass 2 decodes one record at a time and writes directly into final arrays.
-    try:
-        reader = input_path.open("r", encoding="utf-8")
-    except OSError as exc:
-        raise DatasetError(f"Cannot reopen sequence file '{input_path}': {exc}") from exc
-
+    # Pass 2 decodes one record at a time and writes directly into RAM arrays.
     row = 0
-    with reader:
-        for line_number, line in enumerate(reader, start=1):
-            if not line.strip():
-                continue
-            try:
-                record = parse_record(json.loads(line), schema)
-            except (json.JSONDecodeError, ValueError, TypeError):
-                continue
-            state = record["state"]
-            next_state = record["next_state"]
-            states[row] = state["values"]
-            if next_state is not None:
-                next_states[row] = next_state["values"]
+    for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
+        if not line.strip():
+            continue
+        try:
+            record = parse_record(json.loads(line), schema)
+        except (json.JSONDecodeError, ValueError, TypeError):
+            continue
+        state = record["state"]
+        next_state = record["next_state"]
+        states[row] = state["values"]
+        if next_state is not None:
+            next_states[row] = next_state["values"]
 
-            seen_action_types: set[int] = set()
-            summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
-            action_counts = np.zeros(len(ACTION_TYPES), dtype=np.float32)
-            for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
-                action_types[row, step_index] = action_id
-                move_grid_x[row, step_index] = grid_x
-                move_grid_z[row, step_index] = grid_z
-                target_indices[row, step_index] = target_index
-                wait_ticks[row, step_index] = duration
-                action_mask[row, step_index] = True
-                action_counts[action_id] += 1.0
-                action_token_counts[action_id] += 1
-                seen_action_types.add(action_id)
-            action_sequence_counts[list(seen_action_types)] += 1
-            summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
-            summary[6] = np.tanh(record["reward"] / 5.0)
-            summary[7] = float(record["terminal"])
-            summary[8] = len(record["actions"]) / float(MAX_STEPS)
-            maid_feature_count = min(7, len(state["values"]))
-            summary[9:9 + maid_feature_count] = state["values"][:maid_feature_count]
-            history_rows.append((record["maid_uuid"], record["game_time"], row, summary))
+        seen_action_types: set[int] = set()
+        summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
+        action_counts = np.zeros(len(ACTION_TYPES), dtype=np.float32)
+        for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
+            action_types[row, step_index] = action_id
+            move_grid_x[row, step_index] = grid_x
+            move_grid_z[row, step_index] = grid_z
+            target_indices[row, step_index] = target_index
+            wait_ticks[row, step_index] = duration
+            action_mask[row, step_index] = True
+            action_counts[action_id] += 1.0
+            action_token_counts[action_id] += 1
+            seen_action_types.add(action_id)
+        action_sequence_counts[list(seen_action_types)] += 1
+        summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
+        summary[6] = np.tanh(record["reward"] / 5.0)
+        summary[7] = float(record["terminal"])
+        summary[8] = len(record["actions"]) / float(MAX_STEPS)
+        maid_feature_count = min(7, len(state["values"]))
+        summary[9:9 + maid_feature_count] = state["values"][:maid_feature_count]
+        history_rows.append((record["maid_uuid"], record["game_time"], row, summary))
 
-            for entity_index, entity_type in enumerate(state["entity_types"]):
-                entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-            for cell_index, block_triplet in enumerate(state["terrain_blocks"]):
+        for entity_index, entity_type in enumerate(state["entity_types"]):
+            entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+        for cell_index, block_triplet in enumerate(state["terrain_blocks"]):
+            for block_index, block_id in enumerate(block_triplet):
+                terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+        for slot, item_id, count in state["inventory"]:
+            equipment_item_indices[row, slot] = vocabulary_index[item_id]
+            equipment_counts[row, slot] = min(count, 32767)
+        if next_state is not None:
+            for entity_index, entity_type in enumerate(next_state["entity_types"]):
+                next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+            for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
                 for block_index, block_id in enumerate(block_triplet):
-                    terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
-            for slot, item_id, count in state["inventory"]:
-                equipment_item_indices[row, slot] = vocabulary_index[item_id]
-                equipment_counts[row, slot] = min(count, 32767)
-            if next_state is not None:
-                for entity_index, entity_type in enumerate(next_state["entity_types"]):
-                    next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-                for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
-                    for block_index, block_id in enumerate(block_triplet):
-                        next_terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
-                for slot, item_id, count in next_state["inventory"]:
-                    next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
-                    next_equipment_counts[row, slot] = min(count, 32767)
+                    next_terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+            for slot, item_id, count in next_state["inventory"]:
+                next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
+                next_equipment_counts[row, slot] = min(count, 32767)
 
-            rewards[row] = record["reward"]
-            terminals[row] = record["terminal"]
-            maid_uuids.append(record["maid_uuid"])
-            game_times[row] = record["game_time"]
-            row += 1
+        rewards[row] = record["reward"]
+        terminals[row] = record["terminal"]
+        maid_uuids.append(record["maid_uuid"])
+        game_times[row] = record["game_time"]
+        row += 1
 
     if row != sample_count:
         raise DatasetError(
@@ -514,27 +518,11 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "schema_fingerprint": np.asarray(schema["fingerprint"]),
         "feature_names": np.asarray(schema["featureNames"], dtype=np.str_),
     }
-    if output_format == "npz":
-        np.savez_compressed(output_path, **output_arrays)
-    else:
-        if output_path.exists() and (
-            not output_path.is_dir() or any(output_path.iterdir())
-        ):
-            raise DatasetError(f"Output directory must be empty: {output_path}")
-        output_path.mkdir(parents=True, exist_ok=True)
-        for name, array in output_arrays.items():
-            # np.save streams mapped arrays to disk without building another
-            # full in-memory copy of the complete dataset.
-            np.save(output_path / f"{name}.npy", array, allow_pickle=False)
-
-    for array in staging_arrays:
-        array.flush()
-        array._mmap.close()
-    staging_arrays.clear()
-    staging_directory.cleanup()
+    np.savez_compressed(output_path, **output_arrays)
 
     return {
         "input": str(input_path),
+        "input_bytes": input_bytes,
         "output": str(output_path),
         "schema_version": schema["schemaVersion"],
         "schema_fingerprint": schema["fingerprint"],
@@ -578,27 +566,26 @@ def default_schema_path(input_path: Path) -> Path:
     return input_path.with_name(f"combat_feature_schema_v{version}.json")
 
 
-def default_output_path(input_path: Path, output_format: str = "npz") -> Path:
+def default_output_path(input_path: Path) -> Path:
     version = _extract_input_schema_version(input_path)
-    suffix = ".npz" if output_format == "npz" else ".npydata"
     if version is None:
-        return input_path.with_name(f"combat_sequence_dataset{suffix}")
-    return input_path.with_name(f"combat_sequence_dataset_v{version}{suffix}")
+        return input_path.with_name("combat_sequence_dataset.npz")
+    return input_path.with_name(f"combat_sequence_dataset_v{version}.npz")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
     parser.add_argument("--schema", type=Path, help="feature schema (defaults beside input)")
-    parser.add_argument("--output", type=Path, help="output file or directory (defaults beside input)")
-    parser.add_argument("--output-format", choices=("npz", "npy-dir"), default="npz", help="compressed NPZ or memory-mappable directory of .npy arrays")
+    parser.add_argument("--output", type=Path, help="output NPZ file (defaults beside input)")
+    parser.add_argument("--input-bytes", type=int, help="read only this fixed byte prefix of an append-only input")
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
     args = parser.parse_args()
 
     schema_path = args.schema or default_schema_path(args.input)
-    output_path = args.output or default_output_path(args.input, args.output_format)
+    output_path = args.output or default_output_path(args.input)
     try:
-        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.output_format)
+        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.input_bytes)
     except DatasetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

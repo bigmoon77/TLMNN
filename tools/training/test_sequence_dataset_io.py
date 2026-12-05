@@ -1,4 +1,4 @@
-"""Tests for legacy and memory-mappable sequence dataset loading."""
+"""Tests for resident-RAM sequence dataset loading."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,18 +9,17 @@ from sequence_dataset_io import open_sequence_dataset
 
 
 class SequenceDatasetIOTests(unittest.TestCase):
-    def test_npy_directory_keeps_arrays_memory_mapped(self):
+    def test_legacy_npy_directory_loads_arrays_into_ram(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             np.save(root / "states.npy", np.arange(12, dtype=np.float32).reshape(3, 4))
             np.save(root / "rewards.npy", np.asarray([1.0, 2.0, 3.0], dtype=np.float32))
 
             with open_sequence_dataset(root) as dataset:
-                self.assertIsInstance(dataset["states"], np.memmap)
+                self.assertIsInstance(dataset["states"], np.ndarray)
+                self.assertNotIsInstance(dataset["states"], np.memmap)
                 self.assertEqual(dataset["states"].shape, (3, 4))
                 np.testing.assert_array_equal(dataset["rewards"], [1.0, 2.0, 3.0])
-
-            self.assertTrue(dataset["states"]._mmap.closed)
 
     def test_legacy_npz_remains_supported(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
