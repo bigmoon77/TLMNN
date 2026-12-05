@@ -125,6 +125,35 @@ def _load_dataset(path: Path, checkpoint: dict[str, Any]) -> dict[str, Tensor]:
     return {key: torch.from_numpy(value) for key, value in arrays.items()}
 
 
+def _compute_advantages(
+    rewards: Tensor,
+    advantage_clip: float,
+) -> tuple[Tensor | None, Tensor]:
+    """Return normalized advantages, or None when rewards cannot rank actions."""
+    reward_std = rewards.std(unbiased=False)
+    if float(reward_std.item()) < 1.0e-6:
+        return None, reward_std
+    advantages = (rewards - rewards.mean()) / reward_std.clamp_min(1.0e-6)
+    return advantages.clamp(-advantage_clip, advantage_clip), reward_std
+
+
+def _save_unchanged_candidate(
+    checkpoint: dict[str, Any],
+    output: Path,
+    rewards: Tensor,
+    reward_std: Tensor,
+) -> None:
+    """Produce a valid no-op candidate without changing a policy on tied rewards."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(checkpoint, output)
+    print(
+        f"reinforce_skipped reason=no_reward_variance samples={rewards.numel()} "
+        f"mean_reward={rewards.mean().item():.6f} reward_std={reward_std.item():.6f} "
+        f"checkpoint_preserved=true saved_candidate={output}",
+        flush=True,
+    )
+
+
 def _sequence_log_probability(
     model: UnifiedCombatPolicy,
     batch: dict[str, Tensor],
@@ -189,6 +218,12 @@ def train(args: argparse.Namespace) -> None:
             flush=True,
         )
     data = _load_dataset(args.dataset, checkpoint)
+    rewards = data["rewards"]
+    advantages, reward_std = _compute_advantages(rewards, args.advantage_clip)
+    if advantages is None:
+        _save_unchanged_candidate(checkpoint, args.output, rewards, reward_std)
+        return
+
     device_name = args.device
     if device_name == "auto":
         device_name = "cuda" if torch.cuda.is_available() else "cpu"
@@ -226,13 +261,6 @@ def train(args: argparse.Namespace) -> None:
         lr=args.learning_rate,
         weight_decay=args.weight_decay,
     )
-
-    rewards = data["rewards"]
-    reward_std = rewards.std(unbiased=False)
-    if float(reward_std.item()) < 1.0e-6:
-        raise ValueError("sequence rewards have no variance; collect more varied outcomes")
-    advantages = (rewards - rewards.mean()) / reward_std.clamp_min(1.0e-6)
-    advantages = advantages.clamp(-args.advantage_clip, args.advantage_clip)
 
     sample_count = rewards.shape[0]
     generator = torch.Generator(device=device).manual_seed(args.seed)
