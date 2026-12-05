@@ -3,7 +3,10 @@
 import base64
 import json
 import struct
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -457,6 +460,72 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             self.assertEqual(summary["npz_bytes"], output_path.stat().st_size)
             with np.load(output_path, allow_pickle=False) as dataset:
                 self.assertFalse(any(name.startswith("next_") for name in dataset.files))
+
+
+    def test_profile_benchmark_on_fixed_synthetic_fixture(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "benchmark.jsonl"
+            schema_path = root / "schema.json"
+            schema = dict(self.schema)
+            schema["inputSize"] = 512
+            schema["featureNames"] = [f"feature.{index}" for index in range(512)]
+            vector = dict(self.vector)
+            vector["featureNames"] = schema["featureNames"]
+            vector["values"] = [0.25] * 512
+            next_vector = dict(vector)
+            next_vector["entityTypeIds"] = ["minecraft:blaze"]
+            with input_path.open("w", encoding="utf-8") as writer:
+                for index in range(512):
+                    record = self.make_record()
+                    record["experience"]["gameTime"] = index
+                    record["observation"] = vector
+                    record["nextObservation"] = next_vector
+                    writer.write(json.dumps(record, separators=(",", ":")) + "\n")
+            schema_path.write_text(json.dumps(schema), encoding="utf-8")
+
+            measurements = {}
+            for profile in ("all", "normal"):
+                output_path = root / f"{profile}.npz"
+                command = [
+                    sys.executable,
+                    str(Path(__file__).with_name("prepare_sequence_dataset.py")),
+                    "--input", str(input_path),
+                    "--schema", str(schema_path),
+                    "--output", str(output_path),
+                    "--profile", profile,
+                    "--strict",
+                ]
+                started = time.perf_counter()
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, check=False
+                )
+                wall_seconds = time.perf_counter() - started
+                self.assertEqual(
+                    completed.returncode, 0,
+                    msg=f"{profile} benchmark failed: {completed.stderr}",
+                )
+                summary = json.loads(completed.stdout)
+                measurements[profile] = {
+                    "wall_seconds": wall_seconds,
+                    "stage_timings": summary["stage_timings"],
+                    "peak_rss_bytes": summary["peak_rss_bytes"],
+                    "npz_bytes": summary["npz_bytes"],
+                }
+
+            reduction = 1.0 - (
+                measurements["normal"]["wall_seconds"]
+                / measurements["all"]["wall_seconds"]
+            )
+            print(
+                "PROFILE_BENCHMARK "
+                + json.dumps({
+                    "fixture_records": 512,
+                    "fixture_input_bytes": input_path.stat().st_size,
+                    "wall_time_reduction_ratio": reduction,
+                    "measurements": measurements,
+                }, sort_keys=True)
+            )
 
 
 if __name__ == "__main__":
