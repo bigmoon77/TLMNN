@@ -27,9 +27,6 @@ from training_telemetry import (
     format_host_memory_metrics,
     reset_peak_device_memory,
 )
-REPLAY_VALIDATION_BATCH_SIZE = 4096
-
-
 from unified_combat_policy import (
     RECENT_SEQUENCE_HISTORY_SIZE,
     ATTACK_TARGET,
@@ -38,6 +35,8 @@ from unified_combat_policy import (
     WAIT,
     UnifiedCombatPolicy,
 )
+
+REPLAY_VALIDATION_BATCH_SIZE = 4096
 
 
 def _remap_vocabulary_indices(
