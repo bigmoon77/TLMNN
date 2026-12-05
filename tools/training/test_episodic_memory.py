@@ -33,7 +33,7 @@ class EpisodicMemoryTests(unittest.TestCase):
             "target_indices": np.full((count, 32), -1, dtype=np.int16),
             "wait_ticks": np.zeros((count, 32), dtype=np.int16),
             "action_mask": np.zeros((count, 32), dtype=np.bool_),
-            "rewards": np.asarray([0.0, 1.0, -1.0][:count], dtype=np.float32),
+            "rewards": np.linspace(-1.0, 1.0, count, dtype=np.float32),
             "terminals": np.zeros(count, dtype=np.bool_),
         }
 
