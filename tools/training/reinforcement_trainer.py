@@ -23,6 +23,7 @@ from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
 from unified_combat_policy import (
+    RECENT_SEQUENCE_HISTORY_SIZE,
     ATTACK_TARGET,
     END_SEQUENCE,
     MOVE_TO_CELL,
@@ -291,7 +292,7 @@ def train(args: argparse.Namespace) -> None:
             }
             updated["recent_sequence_working_memory"] = {
                 "enabled": True,
-                "history_size": 10,
+                "history_size": RECENT_SEQUENCE_HISTORY_SIZE,
                 "feature_size": 16,
                 "initialized_from_legacy": checkpoint_upgraded,
                 "gate_value": float(model.recent_history_gate.detach().cpu().item()),

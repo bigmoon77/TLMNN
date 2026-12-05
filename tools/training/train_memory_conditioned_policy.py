@@ -14,6 +14,7 @@ from checkpoint_metadata import resolve_checkpoint_version
 from checkpoint_upgrade import upgrade_checkpoint_for_recent_history
 from memory_conditioning import EpisodicMemoryRuntime, compute_memory_features
 from unified_combat_policy import (
+    RECENT_SEQUENCE_HISTORY_SIZE,
     SequenceDataset,
     UnifiedCombatPolicy,
     evaluate,
@@ -177,7 +178,7 @@ def train(args: argparse.Namespace) -> None:
             }
             candidate["recent_sequence_working_memory"] = {
                 "enabled": True,
-                "history_size": 10,
+                "history_size": RECENT_SEQUENCE_HISTORY_SIZE,
                 "feature_size": 16,
                 "initialized_from_legacy": history_checkpoint_upgraded,
                 "gate_value": float(model.recent_history_gate.detach().cpu().item()),
