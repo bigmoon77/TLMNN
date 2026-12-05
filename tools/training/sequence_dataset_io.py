@@ -1,4 +1,4 @@
-"""Load sequence datasets from compressed NPZ or memory-mappable NPY directories."""
+"""Load sequence datasets into resident RAM from NPZ or legacy NPY directories."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -10,10 +10,10 @@ import numpy as np
 
 @contextmanager
 def open_sequence_dataset(path: Path) -> Iterator[object]:
-    """Open legacy NPZ data or a directory of standalone .npy arrays.
+    """Open NPZ data or legacy NPY directories, loading arrays into RAM.
 
-    NPY directory arrays are mapped copy-on-write so callers can slice batches
-    without decompressing the entire dataset into resident NumPy buffers.
+    NPY directories remain readable for backward compatibility, but memory
+    mapping is disabled to avoid ongoing disk-backed training I/O.
     """
     path = Path(path)
     if not path.is_dir():
@@ -26,7 +26,6 @@ def open_sequence_dataset(path: Path) -> Iterator[object]:
         for array_path in sorted(path.glob("*.npy")):
             arrays[array_path.stem] = np.load(
                 array_path,
-                mmap_mode="c",
                 allow_pickle=False,
             )
         if not arrays:
