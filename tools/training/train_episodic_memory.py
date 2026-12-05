@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
+from training_telemetry import format_host_memory_metrics
 from episodic_memory import (
     EpisodicMemoryAutoencoder,
     build_episode_descriptors,
@@ -77,16 +78,20 @@ def main() -> int:
         parser.error(str(error))
 
     training_descriptors = descriptors[training_indices]
+    del descriptors
     training_rewards = rewards[training_indices]
     training_maid_uuids = maid_uuids[training_indices]
     training_game_times = game_times[training_indices]
     normalization_mean, normalization_std = fit_descriptor_normalizer(
         training_descriptors, minimum_std=args.minimum_feature_std
     )
-    normalized_training_descriptors = normalize_descriptors(
-        training_descriptors, normalization_mean, normalization_std
-    )
-    tensor = torch.from_numpy(normalized_training_descriptors)
+    # Normalize the selected training matrix in place. Keeping both the raw
+    # subset and a second normalized copy doubles the largest host allocation.
+    training_descriptors -= normalization_mean[None, :]
+    training_descriptors /= normalization_std[None, :]
+    training_descriptor_bytes = training_descriptors.nbytes
+    tensor = torch.from_numpy(training_descriptors)
+    del training_descriptors
     reward_tensor = torch.from_numpy(np.tanh(training_rewards).astype(np.float32).reshape(-1, 1))
     observation_size = (descriptors.shape[1] - 290) // 2
     loader = DataLoader(
@@ -105,7 +110,10 @@ def main() -> int:
         f"descriptor_size={descriptors.shape[1]} latent_size={args.latent_size} "
         f"epochs={args.epochs} device={device} "
         f"variance_weight={args.variance_weight} covariance_weight={args.covariance_weight} "
-        f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight}",
+        f"contrastive_weight={args.contrastive_weight} reward_weight={args.reward_weight} "
+        f"descriptor_bytes={training_descriptor_bytes} "
+        f"tensor_bytes={tensor.numel() * tensor.element_size()} "
+        f"{format_host_memory_metrics()}",
         flush=True,
     )
 
@@ -170,16 +178,32 @@ def main() -> int:
             f"covariance={covariance_total / max(1, sample_total):.6f} "
             f"contrastive={contrastive_total / max(1, sample_total):.6f} "
             f"reward={reward_total / max(1, sample_total):.6f} "
-            f"seconds={time.perf_counter() - epoch_started:.2f}",
+            f"seconds={time.perf_counter() - epoch_started:.2f} "
+            f"{format_host_memory_metrics()}",
             flush=True,
         )
 
     model.eval()
-    with torch.no_grad():
-        latent_vectors = []
-        for (batch, _) in DataLoader(TensorDataset(tensor, reward_tensor), batch_size=args.batch_size):
-            latent_vectors.append(model.encode(batch.to(device)).cpu().numpy())
-    vectors = np.concatenate(latent_vectors, axis=0).astype(np.float16)
+    # Preallocate the compact float16 bank and write each encoded batch directly.
+    # A list of float32 batch arrays followed by concatenate temporarily held
+    # both the complete float32 bank and the final float16 bank.
+    vectors = np.empty((len(tensor), args.latent_size), dtype=np.float16)
+    offset = 0
+    with torch.inference_mode():
+        export_loader = DataLoader(
+            TensorDataset(tensor, reward_tensor),
+            batch_size=args.batch_size,
+            shuffle=False,
+        )
+        for batch, _ in export_loader:
+            encoded = model.encode(batch.to(device)).cpu().numpy()
+            batch_end = offset + encoded.shape[0]
+            vectors[offset:batch_end] = encoded
+            offset = batch_end
+    if offset != len(tensor):
+        raise RuntimeError(
+            f"episodic memory export wrote {offset} of {len(tensor)} vectors"
+        )
 
     args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
     args.memory.parent.mkdir(parents=True, exist_ok=True)

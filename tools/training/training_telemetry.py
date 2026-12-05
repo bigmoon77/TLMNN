@@ -43,3 +43,20 @@ def format_device_memory_metrics(device: torch.device) -> str:
         f"gpu_peak_allocated_mb={torch.cuda.max_memory_allocated(device) / megabyte:.1f} "
         f"gpu_peak_reserved_mb={torch.cuda.max_memory_reserved(device) / megabyte:.1f}"
     )
+
+
+
+def format_host_memory_metrics() -> str:
+    """Return best-effort process RSS metrics without requiring psutil."""
+    try:
+        import os
+        import psutil
+
+        process = psutil.Process(os.getpid())
+        memory = process.memory_info()
+        return (
+            f"host_rss_mb={memory.rss / (1024.0 * 1024.0):.1f} "
+            f"host_vms_mb={memory.vms / (1024.0 * 1024.0):.1f}"
+        )
+    except (ImportError, OSError, AttributeError):
+        return "host_rss_mb=-1 host_vms_mb=-1"

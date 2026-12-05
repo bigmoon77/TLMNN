@@ -9,6 +9,7 @@ import numpy as np
 from reinforcement_trainer import (
     _compute_advantages,
     _filter_hostile_noop_samples,
+    _move_batch_to_device,
     _move_training_tensors_to_device,
     _remap_vocabulary_indices,
     _save_unchanged_candidate,
@@ -98,6 +99,38 @@ class ReinforcementTrainerTests(unittest.TestCase):
         self.assertTrue(all(value.device == device for value in moved_data.values()))
         indices = torch.randperm(4, device=device)
         self.assertEqual(moved_advantages[indices].device, device)
+
+
+    def test_reinforce_moves_only_selected_minibatch_to_device(self) -> None:
+        device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+        data = {
+            "states": torch.arange(30, dtype=torch.float32).reshape(10, 3),
+            "action_mask": torch.ones(10, 2, dtype=torch.bool),
+            "rewards": torch.arange(10, dtype=torch.float32),
+        }
+        advantages = torch.arange(10, dtype=torch.float32)
+        indices = torch.tensor([2, 7, 9], dtype=torch.int64)
+
+        batch, batch_advantages = _move_batch_to_device(
+            data,
+            advantages,
+            indices,
+            device,
+        )
+
+        self.assertEqual(batch["states"].shape, (3, 3))
+        self.assertEqual(batch["action_mask"].shape, (3, 2))
+        self.assertEqual(batch_advantages.shape, (3,))
+        self.assertEqual(batch["states"].device, device)
+        self.assertEqual(batch_advantages.device, device)
+        torch.testing.assert_close(
+            batch["states"].cpu(),
+            torch.tensor([[6.0, 7.0, 8.0], [21.0, 22.0, 23.0], [27.0, 28.0, 29.0]]),
+        )
+        torch.testing.assert_close(
+            batch_advantages.cpu(),
+            torch.tensor([2.0, 7.0, 9.0]),
+        )
 
     def test_vocabulary_indices_are_remapped_to_checkpoint_and_unknowns_use_padding(self) -> None:
         indices = np.asarray([0, 1, 2, 3], dtype=np.int64)
