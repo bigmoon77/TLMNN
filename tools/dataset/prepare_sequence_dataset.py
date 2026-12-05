@@ -517,8 +517,10 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     if output_format == "npz":
         np.savez_compressed(output_path, **output_arrays)
     else:
-        if output_path.exists() and any(output_path.iterdir()):
-            raise DatasetError(f"Output directory is not empty: {output_path}")
+        if output_path.exists() and (
+            not output_path.is_dir() or any(output_path.iterdir())
+        ):
+            raise DatasetError(f"Output directory must be empty: {output_path}")
         output_path.mkdir(parents=True, exist_ok=True)
         for name, array in output_arrays.items():
             # np.save streams mapped arrays to disk without building another
