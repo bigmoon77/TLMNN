@@ -248,6 +248,40 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 self.assertAlmostEqual(float(history[later_row, -1, 8]), 4.0 / 32.0)
                 self.assertAlmostEqual(float(history[later_row, -1, 6]), np.tanh(1.25 / 5.0))
 
+
+    def test_two_pass_conversion_preserves_action_sequence_counts_and_same_time_history(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "combat_sequence_dataset.npz"
+            first = self.make_record()
+            second = self.make_record(terminal=True)
+            first["experience"]["gameTime"] = 100
+            second["experience"]["gameTime"] = 100
+            second["experience"]["actions"] = [
+                {"actionType": "RAISE_SHIELD", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+                {"actionType": "END_SEQUENCE", "gridX": 0, "gridZ": 0, "targetIndex": -1, "durationTicks": 0},
+            ]
+            later = self.make_record(terminal=True)
+            later["experience"]["gameTime"] = 120
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                "\\n".join(json.dumps(item) for item in (first, second, later)) + "\\n",
+                encoding="utf-8",
+            )
+
+            summary = convert_dataset(input_path, schema_path, output_path, strict=True)
+
+            self.assertEqual(summary["counts"]["accepted"], 3)
+            self.assertEqual(summary["action_distribution"]["RAISE_SHIELD"]["sequence_count"], 1)
+            with np.load(output_path, allow_pickle=False) as dataset:
+                history = dataset["recent_history"]
+                self.assertTrue(np.all(history[0] == 0.0))
+                self.assertTrue(np.all(history[1] == 0.0))
+                self.assertAlmostEqual(float(history[2, -2, 8]), 4.0 / 32.0)
+                self.assertAlmostEqual(float(history[2, -1, 8]), 2.0 / 32.0)
+
     def test_end_token_must_be_last(self):
         record = self.make_record()
         end_token = record["experience"]["actions"].pop()
