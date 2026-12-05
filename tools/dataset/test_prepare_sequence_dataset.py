@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from prepare_sequence_dataset import (
+    DatasetError,
     convert_dataset,
     default_output_path,
     default_schema_path,
@@ -178,6 +179,51 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing categorical fields"):
             parse_record(record, self.schema)
 
+
+    def test_conversion_reads_only_captured_append_only_prefix(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "combat_sequence_dataset.npz"
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            first_line = json.dumps(self.make_record(), ensure_ascii=False) + "\\n"
+            second_record = self.make_record(terminal=True)
+            second_record["experience"]["gameTime"] = 121
+            second_line = json.dumps(second_record, ensure_ascii=False) + "\\n"
+            input_path.write_text(first_line + second_line, encoding="utf-8")
+
+            summary = convert_dataset(
+                input_path,
+                schema_path,
+                output_path,
+                strict=True,
+                input_bytes=len(first_line.encode("utf-8")),
+            )
+
+            self.assertEqual(summary["counts"]["accepted"], 1)
+            self.assertEqual(summary["input_bytes"], len(first_line.encode("utf-8")))
+            with np.load(output_path, allow_pickle=False) as dataset:
+                self.assertEqual(dataset["states"].shape[0], 1)
+
+    def test_conversion_rejects_input_boundary_inside_record(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            output_path = root / "combat_sequence_dataset.npz"
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            line = json.dumps(self.make_record(), ensure_ascii=False) + "\\n"
+            input_path.write_text(line, encoding="utf-8")
+
+            with self.assertRaisesRegex(DatasetError, "splits a JSONL record"):
+                convert_dataset(
+                    input_path,
+                    schema_path,
+                    output_path,
+                    strict=True,
+                    input_bytes=len(line.encode("utf-8")) - 2,
+                )
 
     def test_conversion_exports_sequence_and_categorical_terrain_arrays(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
