@@ -272,13 +272,27 @@ public final class UnifiedCombatSequenceExecutor {
             Execution execution,
             CombatActionSequence.ActionStep step
     ) {
-        if (!isLiveWaypointSafe(maid, execution.observation, step)) {
+        int waypointGridX = execution.detourActive ? execution.detourGridX : step.gridX();
+        int waypointGridZ = execution.detourActive ? execution.detourGridZ : step.gridZ();
+        CombatActionSequence.ActionStep activeWaypoint =
+                execution.detourActive
+                        ? CombatActionSequence.ActionStep.moveToCell(waypointGridX, waypointGridZ)
+                        : step;
+        if (!isLiveWaypointSafe(maid, execution.observation, activeWaypoint)) {
+            if (execution.detourActive) {
+                MaidMind.LOGGER.warn(
+                        "[UnifiedPolicy] Recovery detour became unsafe; retrying original waypoint: maid={} detour=({}, {})",
+                        maid.getUUID(), waypointGridX, waypointGridZ
+                );
+                execution.attemptedRecoveryCells.add(gridKey(waypointGridX, waypointGridZ));
+                execution.detourActive = false;
+                execution.moveProgressSampleTicks = 0;
+                execution.moveProgressSampleStartDistance = Double.NaN;
+                return;
+            }
             cancel(maid, "waypoint became unsafe");
             return;
         }
-
-        int waypointGridX = execution.detourActive ? execution.detourGridX : step.gridX();
-        int waypointGridZ = execution.detourActive ? execution.detourGridZ : step.gridZ();
         TerrainObservation.Cell cell = execution.observation.terrain().cellAt(
                 waypointGridX, waypointGridZ
         );
