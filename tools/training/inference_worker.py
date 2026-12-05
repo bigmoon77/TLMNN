@@ -243,7 +243,7 @@ class UnifiedPolicyInference:
         noise_scale = float(noise_scale_value)
         raw_history = observation.get("recentSequenceHistory", [])
         if not isinstance(raw_history, list) or len(raw_history) > RECENT_SEQUENCE_HISTORY_SIZE:
-            raise InferenceError("recentSequenceHistory must contain at most 10 sequence summaries")
+            raise InferenceError("recentSequenceHistory must contain at most 30 sequence summaries")
         history_array = np.zeros(
             (RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
             dtype=np.float32,
