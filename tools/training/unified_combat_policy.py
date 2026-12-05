@@ -55,11 +55,34 @@ class SequenceDataset(Dataset):
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
             self.game_times = data["game_times"].astype(np.int64)
-            self.recent_history = (
-                data["recent_history"].astype(np.float32)
-                if "recent_history" in data.files
-                else np.zeros((self.states.shape[0], RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE), dtype=np.float32)
-            )
+            if "recent_history" in data.files:
+                stored_history = data["recent_history"].astype(np.float32)
+                if (
+                    stored_history.ndim == 3
+                    and stored_history.shape[0] == self.states.shape[0]
+                    and stored_history.shape[2] == RECENT_SEQUENCE_HISTORY_FEATURE_SIZE
+                    and stored_history.shape[1] <= RECENT_SEQUENCE_HISTORY_SIZE
+                ):
+                    self.recent_history = np.zeros(
+                        (
+                            self.states.shape[0],
+                            RECENT_SEQUENCE_HISTORY_SIZE,
+                            RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                        ),
+                        dtype=np.float32,
+                    )
+                    self.recent_history[:, -stored_history.shape[1]:] = stored_history
+                else:
+                    self.recent_history = stored_history
+            else:
+                self.recent_history = np.zeros(
+                    (
+                        self.states.shape[0],
+                        RECENT_SEQUENCE_HISTORY_SIZE,
+                        RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                    ),
+                    dtype=np.float32,
+                )
             self.entity_type_vocabulary = data["entity_type_vocabulary"].astype(str).tolist()
             self.equipment_vocabulary = data["equipment_vocabulary"].astype(str).tolist()
             self.schema_version = int(data["schema_version"])
