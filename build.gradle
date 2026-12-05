@@ -97,6 +97,10 @@ dependencies {
     // Touhou Little Maid API and runtime dependency (1.20.1 Forge).
     implementation fg.deobf('curse.maven:touhou-little-maid-355044:6613821')
 
+    // TLM's first-join loot table references Patchouli's guide book.
+    // Include it in the development runtime so the item registry can resolve the loot table.
+    runtimeOnly fg.deobf('curse.maven:patchouli-306770:7731017')
+
     // Forge supplies the Mixin runtime; MixinGradle generates the remapped refmap.
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
