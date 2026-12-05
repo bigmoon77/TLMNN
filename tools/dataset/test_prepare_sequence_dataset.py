@@ -428,6 +428,37 @@ class SequenceDatasetRecordTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "must have equal lengths"):
                     parse_record(record, self.schema, profile=profile)
 
+
+    def test_conversion_profiles_skip_the_same_invalid_next_categorical_records(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_path = root / "combat_action_sequences.jsonl"
+            schema_path = root / "combat_feature_schema.json"
+            all_output = root / "all.npz"
+            normal_output = root / "normal.npz"
+            valid = self.make_record()
+            invalid = self.make_record()
+            invalid["experience"]["gameTime"] = 121
+            invalid["nextObservation"]["inventoryCounts"] = []
+            schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
+            input_path.write_text(
+                json.dumps(valid) + "\n" + json.dumps(invalid) + "\n",
+                encoding="utf-8",
+            )
+
+            all_summary = convert_dataset(input_path, schema_path, all_output, False, profile="all")
+            normal_summary = convert_dataset(input_path, schema_path, normal_output, False, profile="normal")
+
+            self.assertEqual(all_summary["counts"], normal_summary["counts"])
+            self.assertEqual(all_summary["counts"]["accepted"], 1)
+            self.assertEqual(all_summary["counts"]["invalid"], 1)
+            with np.load(all_output, allow_pickle=False) as full, np.load(
+                normal_output, allow_pickle=False
+            ) as normal:
+                for name in normal.files:
+                    np.testing.assert_array_equal(full[name], normal[name])
+
+
     def test_normal_profile_keeps_terminal_validation_and_rejects_next_observation(self):
         terminal = self.make_record(terminal=True)
         parsed = parse_record(terminal, self.schema, profile="normal")
