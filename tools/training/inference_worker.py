@@ -364,6 +364,15 @@ class UnifiedPolicyInference:
                 "stochastic": stochastic,
                 "noiseScale": noises,
                 "actionTypeCounts": action_counts,
+                "hostileTargetSteps": sum(
+                    1 for step in diagnostic_steps if step["validTargetCount"] > 0
+                ),
+                "endSequenceMaskedSteps": sum(
+                    int(step["endSequenceMasked"]) for step in diagnostic_steps
+                ),
+                "waitMaskedSteps": sum(
+                    int(step.get("waitMasked", 0)) for step in diagnostic_steps
+                ),
                 "meanActionTypeEntropy": (
                     sum(step["actionTypeEntropy"] for step in diagnostic_steps)
                     / len(diagnostic_steps)
