@@ -87,3 +87,18 @@ The sequence converter now creates its large fixed-width output arrays as tempor
 ### Chunked episodic descriptor construction
 
 Episodic descriptor generation now constructs action one-hot features and concatenated descriptors in bounded batches (defaulting to the training batch size) and writes the resulting matrix to a temporary NumPy memory-mapped file. The training split is copied into its existing contiguous training matrix, after which the temporary descriptor mapping is closed and removed. This avoids keeping the full descriptor matrix plus full-size action one-hot and concatenation intermediates resident at the same time. The compressed NPZ source members are still decompressed into host arrays once by NumPy; fully streaming compressed NPZ members would require a different dataset container format and is not claimed by this change.
+
+
+### Memory-mappable sequence dataset format
+
+The sequence converter now supports an optional directory format:
+
+```powershell
+py tools/dataset/prepare_sequence_dataset.py --input combat_action_sequences.jsonl --output-format npy-dir
+```
+
+The output is a directory containing one standalone `.npy` file per array. This format is intentionally uncompressed so NumPy can open large arrays with `mmap_mode="r"`; training code can read only the pages needed for each batch. The existing compressed `.npz` output remains the default and retains its existing paths and compatibility.
+
+`tools/training/sequence_dataset_io.py` provides one reader for both formats. The episodic-memory trainer now accepts either an NPZ file or an NPY dataset directory. Directory mappings are closed when the dataset context exits. Small metadata arrays are copied as needed by the current chronological split; large state/action arrays remain mapped while descriptors are built in chunks.
+
+This change does not yet migrate the REINFORCE replay loader. Its current NPZ loading and dtype conversion path remains a separate host-memory target. The NPY directory format also trades compression for lower peak RAM and faster random access, so it requires additional disk space. Existing NPZ datasets are not rewritten or deleted.
