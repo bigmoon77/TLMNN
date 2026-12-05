@@ -256,7 +256,29 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool) -> dict[str, Any]:
+def iter_input_lines(input_path: Path, byte_limit: int):
+    """Read exactly one stable JSONL prefix without copying it to another file."""
+    if byte_limit <= 0:
+        raise DatasetError("Input byte limit must be positive")
+    try:
+        with input_path.open("rb") as reader:
+            remaining = byte_limit
+            while remaining > 0:
+                line = reader.readline(remaining)
+                if not line:
+                    raise DatasetError(
+                        f"Input ended before captured byte boundary: missing={remaining} bytes"
+                    )
+                remaining -= len(line)
+                if remaining == 0 and not line.endswith(b"\n"):
+                    if reader.read(1):
+                        raise DatasetError("Input byte limit splits a JSONL record")
+                yield line.decode("utf-8")
+    except OSError as exc:
+        raise DatasetError(f"Cannot read sequence file '{input_path}': {exc}") from exc
+
+
+def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, strict: bool, input_bytes: int | None = None) -> dict[str, Any]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -272,16 +294,17 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     terrain_block_vocabulary: set[str] = set()
     max_inventory_slot = -1
 
-    try:
-        reader = input_path.open("r", encoding="utf-8")
-    except OSError as exc:
-        raise DatasetError(f"Cannot open sequence file '{input_path}': {exc}") from exc
+    if input_bytes is None:
+        try:
+            input_bytes = input_path.stat().st_size
+        except OSError as exc:
+            raise DatasetError(f"Cannot stat sequence file '{input_path}': {exc}") from exc
+    if input_bytes <= 0:
+        raise DatasetError("Input byte limit must be positive")
 
-    # Pass 1 validates records and collects only compact categorical vocabularies.
-    # Parsed observations/actions are discarded immediately instead of retaining
-    # the entire decoded JSONL dataset as nested Python objects.
-    with reader:
-        for line_number, line in enumerate(reader, start=1):
+    # Pass 1 validates one immutable byte prefix and collects only compact vocabularies.
+    # The append-only source can continue growing while both passes read this prefix.
+    for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
             if not line.strip():
                 continue
             counts["lines"] += 1
@@ -362,14 +385,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
 
     # Pass 2 decodes one record at a time and writes directly into RAM arrays.
-    try:
-        reader = input_path.open("r", encoding="utf-8")
-    except OSError as exc:
-        raise DatasetError(f"Cannot reopen sequence file '{input_path}': {exc}") from exc
-
     row = 0
-    with reader:
-        for line_number, line in enumerate(reader, start=1):
+    for line_number, line in enumerate(iter_input_lines(input_path, input_bytes), start=1):
             if not line.strip():
                 continue
             try:
@@ -505,6 +522,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
 
     return {
         "input": str(input_path),
+        "input_bytes": input_bytes,
         "output": str(output_path),
         "schema_version": schema["schemaVersion"],
         "schema_fingerprint": schema["fingerprint"],
@@ -559,14 +577,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
     parser.add_argument("--schema", type=Path, help="feature schema (defaults beside input)")
-    parser.add_argument("--output", type=Path, help="output file or directory (defaults beside input)")
+    parser.add_argument("--output", type=Path, help="output NPZ file (defaults beside input)")
+    parser.add_argument("--input-bytes", type=int, help="read only this fixed byte prefix of an append-only input")
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
     args = parser.parse_args()
 
     schema_path = args.schema or default_schema_path(args.input)
     output_path = args.output or default_output_path(args.input)
     try:
-        summary = convert_dataset(args.input, schema_path, output_path, args.strict)
+        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.input_bytes)
     except DatasetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
