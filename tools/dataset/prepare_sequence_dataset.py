@@ -261,19 +261,25 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         import numpy as np
     except ImportError as exc:
         raise DatasetError(
-            "NumPy is required. Install dependencies with: python -m pip install -r tools/requirements.txt"
+            "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
     schema = load_schema(schema_path)
-    records: list[dict[str, Any]] = []
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
+    vocabulary: set[str] = set()
+    entity_vocabulary: set[str] = set()
+    terrain_block_vocabulary: set[str] = set()
+    max_inventory_slot = -1
 
     try:
         reader = input_path.open("r", encoding="utf-8")
     except OSError as exc:
         raise DatasetError(f"Cannot open sequence file '{input_path}': {exc}") from exc
 
+    # Pass 1 validates records and collects only compact categorical vocabularies.
+    # Parsed observations/actions are discarded immediately instead of retaining
+    # the entire decoded JSONL dataset as nested Python objects.
     with reader:
         for line_number, line in enumerate(reader, start=1):
             if not line.strip():
@@ -281,9 +287,17 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             counts["lines"] += 1
             try:
                 parsed = parse_record(json.loads(line), schema)
-                records.append(parsed)
                 counts["accepted"] += 1
                 counts["terminal"] += int(parsed["terminal"])
+                for observation in (parsed["state"], parsed["next_state"]):
+                    if observation is None:
+                        continue
+                    entity_vocabulary.update(observation["entity_types"])
+                    for block_triplet in observation["terrain_blocks"]:
+                        terrain_block_vocabulary.update(block_triplet)
+                    for slot, item_id, _ in observation["inventory"]:
+                        vocabulary.add(item_id)
+                        max_inventory_slot = max(max_inventory_slot, slot)
             except (json.JSONDecodeError, ValueError, TypeError) as exc:
                 counts["invalid"] += 1
                 if len(errors) < 20:
@@ -293,90 +307,27 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         raise DatasetError(
             f"Strict mode rejected dataset: {counts['invalid']} invalid records. " + "; ".join(errors[:5])
         )
-    if not records:
+    if counts["accepted"] == 0:
         raise DatasetError("No valid unified action-sequence records were found")
 
-    vocabulary = sorted({
-        item_id
-        for record in records
-        for observation in (record["state"], record["next_state"])
-        if observation is not None
-        for _, item_id, _ in observation["inventory"]
-    })
-    entity_vocabulary = sorted({
-        entity_type
-        for record in records
-        for observation in (record["state"], record["next_state"])
-        if observation is not None
-        for entity_type in observation["entity_types"]
-    })
-    terrain_block_vocabulary = sorted({
-        block_id
-        for record in records
-        for observation in (record["state"], record["next_state"])
-        if observation is not None
-        for block_triplet in observation["terrain_blocks"]
-        for block_id in block_triplet
-    })
+    vocabulary = sorted(vocabulary)
+    entity_vocabulary = sorted(entity_vocabulary)
+    terrain_block_vocabulary = sorted(terrain_block_vocabulary)
     vocabulary_index = {item_id: index + 1 for index, item_id in enumerate(vocabulary)}
     entity_vocabulary_index = {
         entity_type: index + 1 for index, entity_type in enumerate(entity_vocabulary)
     }
     terrain_block_vocabulary_index = {
-        block_id: index + 1
-        for index, block_id in enumerate(terrain_block_vocabulary)
+        block_id: index + 1 for index, block_id in enumerate(terrain_block_vocabulary)
     }
-    max_inventory_slots = max(
-        (
-            slot
-            for record in records
-            for observation in (record["state"], record["next_state"])
-            if observation is not None
-            for slot, _, _ in observation["inventory"]
-        ),
-        default=-1,
-    ) + 1
-    max_inventory_slots = max(1, max_inventory_slots)
+    max_inventory_slots = max(1, max_inventory_slot + 1)
 
-    sample_count = len(records)
+    sample_count = counts["accepted"]
     input_size = schema["inputSize"]
     recent_history = np.zeros(
         (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
         dtype=np.float32,
     )
-    history_by_maid: dict[str, list[np.ndarray]] = {}
-    grouped_indices: dict[tuple[str, int], list[int]] = {}
-    for record_index, record in enumerate(records):
-        grouped_indices.setdefault(
-            (record["maid_uuid"], record["game_time"]), []
-        ).append(record_index)
-    chronological_groups = sorted(grouped_indices.items(), key=lambda item: item[0])
-    for (maid_uuid, _), group_indices in chronological_groups:
-        history = history_by_maid.setdefault(maid_uuid, [])
-        for record_index in group_indices:
-            if history:
-                recent_history[record_index, -len(history):] = np.asarray(
-                    history[-RECENT_SEQUENCE_HISTORY_SIZE:],
-                    dtype=np.float32,
-                )
-        current_summaries: list[np.ndarray] = []
-        for record_index in group_indices:
-            record = records[record_index]
-            summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
-            action_counts = np.bincount(
-                np.asarray([action[0] for action in record["actions"]], dtype=np.int64),
-                minlength=len(ACTION_TYPES),
-            )[:len(ACTION_TYPES)].astype(np.float32)
-            summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
-            summary[6] = np.tanh(record["reward"] / 5.0)
-            summary[7] = float(record["terminal"])
-            summary[8] = len(record["actions"]) / float(MAX_STEPS)
-            maid_feature_count = min(7, len(record["state"]["values"]))
-            summary[9:9 + maid_feature_count] = record["state"]["values"][:maid_feature_count]
-            current_summaries.append(summary)
-        history.extend(current_summaries)
-        if len(history) > RECENT_SEQUENCE_HISTORY_SIZE:
-            del history[:-RECENT_SEQUENCE_HISTORY_SIZE]
     states = np.zeros((sample_count, input_size), dtype=np.float32)
     next_states = np.zeros((sample_count, input_size), dtype=np.float32)
     action_types = np.zeros((sample_count, MAX_STEPS), dtype=np.int8)
@@ -397,49 +348,107 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     terminals = np.zeros(sample_count, dtype=np.bool_)
     maid_uuids: list[str] = []
     game_times = np.zeros(sample_count, dtype=np.int64)
+    history_rows: list[tuple[str, int, int, np.ndarray]] = []
+    action_token_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
+    action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
 
-    for row, record in enumerate(records):
-        states[row] = record["state"]["values"]
-        if record["next_state"] is not None:
-            next_states[row] = record["next_state"]["values"]
-        for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
-            action_types[row, step_index] = action_id
-            move_grid_x[row, step_index] = grid_x
-            move_grid_z[row, step_index] = grid_z
-            target_indices[row, step_index] = target_index
-            wait_ticks[row, step_index] = duration
-            action_mask[row, step_index] = True
-        for entity_index, entity_type in enumerate(record["state"]["entity_types"]):
-            entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-        for cell_index, block_triplet in enumerate(record["state"]["terrain_blocks"]):
-            for block_index, block_id in enumerate(block_triplet):
-                terrain_block_indices[row, cell_index, block_index] = (
-                    terrain_block_vocabulary_index[block_id]
-                )
-        for slot, item_id, count in record["state"]["inventory"]:
-            equipment_item_indices[row, slot] = vocabulary_index[item_id]
-            equipment_counts[row, slot] = min(count, 32767)
-        if record["next_state"] is not None:
-            for entity_index, entity_type in enumerate(record["next_state"]["entity_types"]):
-                next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
-            for cell_index, block_triplet in enumerate(record["next_state"]["terrain_blocks"]):
+    # Pass 2 decodes one record at a time and writes directly into final arrays.
+    try:
+        reader = input_path.open("r", encoding="utf-8")
+    except OSError as exc:
+        raise DatasetError(f"Cannot reopen sequence file '{input_path}': {exc}") from exc
+
+    row = 0
+    with reader:
+        for line_number, line in enumerate(reader, start=1):
+            if not line.strip():
+                continue
+            try:
+                record = parse_record(json.loads(line), schema)
+            except (json.JSONDecodeError, ValueError, TypeError):
+                continue
+            state = record["state"]
+            next_state = record["next_state"]
+            states[row] = state["values"]
+            if next_state is not None:
+                next_states[row] = next_state["values"]
+
+            seen_action_types: set[int] = set()
+            summary = np.zeros(RECENT_SEQUENCE_HISTORY_FEATURE_SIZE, dtype=np.float32)
+            action_counts = np.zeros(len(ACTION_TYPES), dtype=np.float32)
+            for step_index, (action_id, grid_x, grid_z, target_index, duration) in enumerate(record["actions"]):
+                action_types[row, step_index] = action_id
+                move_grid_x[row, step_index] = grid_x
+                move_grid_z[row, step_index] = grid_z
+                target_indices[row, step_index] = target_index
+                wait_ticks[row, step_index] = duration
+                action_mask[row, step_index] = True
+                action_counts[action_id] += 1.0
+                action_token_counts[action_id] += 1
+                seen_action_types.add(action_id)
+            action_sequence_counts[list(seen_action_types)] += 1
+            summary[:len(ACTION_TYPES)] = action_counts / max(1.0, float(action_counts.sum()))
+            summary[6] = np.tanh(record["reward"] / 5.0)
+            summary[7] = float(record["terminal"])
+            summary[8] = len(record["actions"]) / float(MAX_STEPS)
+            maid_feature_count = min(7, len(state["values"]))
+            summary[9:9 + maid_feature_count] = state["values"][:maid_feature_count]
+            history_rows.append((record["maid_uuid"], record["game_time"], row, summary))
+
+            for entity_index, entity_type in enumerate(state["entity_types"]):
+                entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+            for cell_index, block_triplet in enumerate(state["terrain_blocks"]):
                 for block_index, block_id in enumerate(block_triplet):
-                    next_terrain_block_indices[row, cell_index, block_index] = (
-                        terrain_block_vocabulary_index[block_id]
-                    )
-            for slot, item_id, count in record["next_state"]["inventory"]:
-                next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
-                next_equipment_counts[row, slot] = min(count, 32767)
-        rewards[row] = record["reward"]
-        terminals[row] = record["terminal"]
-        maid_uuids.append(record["maid_uuid"])
-        game_times[row] = record["game_time"]
+                    terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+            for slot, item_id, count in state["inventory"]:
+                equipment_item_indices[row, slot] = vocabulary_index[item_id]
+                equipment_counts[row, slot] = min(count, 32767)
+            if next_state is not None:
+                for entity_index, entity_type in enumerate(next_state["entity_types"]):
+                    next_entity_type_indices[row, entity_index] = entity_vocabulary_index[entity_type]
+                for cell_index, block_triplet in enumerate(next_state["terrain_blocks"]):
+                    for block_index, block_id in enumerate(block_triplet):
+                        next_terrain_block_indices[row, cell_index, block_index] = terrain_block_vocabulary_index[block_id]
+                for slot, item_id, count in next_state["inventory"]:
+                    next_equipment_item_indices[row, slot] = vocabulary_index[item_id]
+                    next_equipment_counts[row, slot] = min(count, 32767)
+
+            rewards[row] = record["reward"]
+            terminals[row] = record["terminal"]
+            maid_uuids.append(record["maid_uuid"])
+            game_times[row] = record["game_time"]
+            row += 1
+
+    if row != sample_count:
+        raise DatasetError(
+            f"Input changed between validation and conversion passes: expected {sample_count} records, wrote {row}"
+        )
+
+    # Preserve the original strictly-prior history semantics, including records
+    # sharing a maid UUID and game time, while retaining only compact summaries.
+    history_rows.sort(key=lambda item: (item[0], item[1]))
+    history_by_maid: dict[str, list[np.ndarray]] = {}
+    group_start = 0
+    while group_start < len(history_rows):
+        maid_uuid, game_time, _, _ = history_rows[group_start]
+        group_end = group_start + 1
+        while group_end < len(history_rows):
+            candidate = history_rows[group_end]
+            if candidate[0] != maid_uuid or candidate[1] != game_time:
+                break
+            group_end += 1
+        history = history_by_maid.setdefault(maid_uuid, [])
+        if history:
+            history_array = np.asarray(history[-RECENT_SEQUENCE_HISTORY_SIZE:], dtype=np.float32)
+            for _, _, record_index, _ in history_rows[group_start:group_end]:
+                recent_history[record_index, -len(history_array):] = history_array
+        for _, _, _, summary in history_rows[group_start:group_end]:
+            history.append(summary)
+        if len(history) > RECENT_SEQUENCE_HISTORY_SIZE:
+            del history[:-RECENT_SEQUENCE_HISTORY_SIZE]
+        group_start = group_end
 
     action_names = ("MOVE_TO_CELL", "ATTACK_TARGET", "WAIT", "END_SEQUENCE", "RAISE_SHIELD", "LOWER_SHIELD")
-    action_token_counts = np.bincount(
-        action_types[action_mask].astype(np.int64),
-        minlength=len(action_names),
-    )
     total_action_tokens = int(action_token_counts.sum())
     action_distribution = {
         name: {
@@ -448,10 +457,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
                 float(action_token_counts[index] / total_action_tokens)
                 if total_action_tokens else 0.0
             ),
-            "sequence_count": sum(
-                any(action[0] == index for action in record["actions"])
-                for record in records
-            ),
+            "sequence_count": int(action_sequence_counts[index]),
         }
         for index, name in enumerate(action_names)
     }
@@ -471,9 +477,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         next_entity_type_indices=next_entity_type_indices,
         terrain_block_indices=terrain_block_indices,
         next_terrain_block_indices=next_terrain_block_indices,
-        terrain_block_vocabulary=np.asarray(
-            ["<padding>"] + terrain_block_vocabulary, dtype=np.str_
-        ),
+        terrain_block_vocabulary=np.asarray(["<padding>"] + terrain_block_vocabulary, dtype=np.str_),
         entity_type_vocabulary=np.asarray(["<padding>"] + entity_vocabulary, dtype=np.str_),
         equipment_item_indices=equipment_item_indices,
         equipment_counts=equipment_counts,
@@ -519,7 +523,6 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "recent_history": list(recent_history.shape),
         },
     }
-
 
 def _extract_input_schema_version(input_path: Path) -> int | None:
     """Read the version suffix from combat_action_sequences_vN[.training].jsonl."""
