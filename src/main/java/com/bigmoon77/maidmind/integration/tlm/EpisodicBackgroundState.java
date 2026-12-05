@@ -32,6 +32,15 @@ final class EpisodicBackgroundState {
         lastStatus = properties.getProperty("last_status", "未実行");
     }
 
+    void initializeBaseline(long sampleCount) throws IOException {
+        if (lastAttemptSampleCount >= 0L) {
+            return;
+        }
+        lastAttemptSampleCount = sampleCount;
+        lastStatus = "初期化";
+        save();
+    }
+
     boolean isDue(long sampleCount, int intervalSamples) {
         return lastAttemptSampleCount < 0L
                 || sampleCount - lastAttemptSampleCount >= intervalSamples;
