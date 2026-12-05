@@ -187,7 +187,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             schema_path = root / "combat_feature_schema.json"
             output_path = root / "combat_sequence_dataset.npz"
             schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
-            first_line = json.dumps(self.make_record(), ensure_ascii=False) + "\\n"
+            first_line = json.dumps(self.make_record(), ensure_ascii=False) + "\n"
             second_record = self.make_record(terminal=True)
             second_record["experience"]["gameTime"] = 121
             second_line = json.dumps(second_record, ensure_ascii=False) + "\\n"
