@@ -27,8 +27,18 @@ def build_episode_descriptors(
     """Build episode descriptors in bounded chunks, optionally into a .npy memmap."""
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
-    states = dataset["states"]
-    next_states = dataset["next_states"]
+    # NpzFile decompresses a member on every __getitem__ call. Retain one
+    # array reference per source member, then slice those arrays per chunk.
+    source = {
+        name: dataset[name]
+        for name in (
+            "states", "next_states", "action_types", "move_grid_x",
+            "move_grid_z", "target_indices", "wait_ticks", "action_mask",
+            "rewards", "terminals",
+        )
+    }
+    states = source["states"]
+    next_states = source["next_states"]
     sample_count = states.shape[0]
     if states.ndim != 2 or next_states.shape != states.shape:
         raise ValueError("states and next_states must be matching [N, input_size] arrays")
@@ -40,7 +50,7 @@ def build_episode_descriptors(
     for name in sequence_names:
         if dataset[name].shape != expected_sequence_shape:
             raise ValueError(f"{name} must have shape {expected_sequence_shape}")
-    if dataset["rewards"].shape[0] != sample_count or dataset["terminals"].shape[0] != sample_count:
+    if source["rewards"].shape[0] != sample_count or source["terminals"].shape[0] != sample_count:
         raise ValueError("reward and terminal arrays must match the sample count")
 
     descriptor_size = states.shape[1] * 2 + MAX_STEPS * ACTION_FEATURES + 2
@@ -56,14 +66,14 @@ def build_episode_descriptors(
         end = min(sample_count, start + batch_size)
         state_batch = np.asarray(states[start:end], dtype=np.float32)
         next_state_batch = np.asarray(next_states[start:end], dtype=np.float32)
-        action_types = np.asarray(dataset["action_types"][start:end], dtype=np.int64)
-        move_x = np.asarray(dataset["move_grid_x"][start:end], dtype=np.float32)
-        move_z = np.asarray(dataset["move_grid_z"][start:end], dtype=np.float32)
-        targets = np.asarray(dataset["target_indices"][start:end], dtype=np.float32)
-        waits = np.asarray(dataset["wait_ticks"][start:end], dtype=np.float32)
-        action_mask = np.asarray(dataset["action_mask"][start:end], dtype=np.float32)
-        rewards = np.asarray(dataset["rewards"][start:end], dtype=np.float32).reshape(-1, 1)
-        terminals = np.asarray(dataset["terminals"][start:end], dtype=np.float32).reshape(-1, 1)
+        action_types = np.asarray(source["action_types"][start:end], dtype=np.int64)
+        move_x = np.asarray(source["move_grid_x"][start:end], dtype=np.float32)
+        move_z = np.asarray(source["move_grid_z"][start:end], dtype=np.float32)
+        targets = np.asarray(source["target_indices"][start:end], dtype=np.float32)
+        waits = np.asarray(source["wait_ticks"][start:end], dtype=np.float32)
+        action_mask = np.asarray(source["action_mask"][start:end], dtype=np.float32)
+        rewards = np.asarray(source["rewards"][start:end], dtype=np.float32).reshape(-1, 1)
+        terminals = np.asarray(source["terminals"][start:end], dtype=np.float32).reshape(-1, 1)
 
         if not np.isfinite(state_batch).all() or not np.isfinite(next_state_batch).all():
             raise ValueError("observations contain non-finite values")
