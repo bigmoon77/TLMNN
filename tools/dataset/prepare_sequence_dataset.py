@@ -9,7 +9,6 @@ import json
 import math
 import sys
 import struct
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -265,8 +264,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             "NumPy is required. Install dependencies with: py -m pip install -r tools/requirements.txt"
         ) from exc
 
-    if output_format not in ("npz", "npy-dir"):
-        raise DatasetError(f"Unsupported output format: {output_format}")
+    if output_format != "npz":
+        raise DatasetError(f"Unsupported output format: {output_format}; use the RAM-backed NPZ pipeline")
     schema = load_schema(schema_path)
     errors: list[str] = []
     counts = {"lines": 0, "accepted": 0, "invalid": 0, "terminal": 0}
@@ -328,53 +327,43 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     sample_count = counts["accepted"]
     input_size = schema["inputSize"]
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    staging_directory = tempfile.TemporaryDirectory(
-        prefix=".sequence_dataset_staging_",
-        dir=output_path.parent,
-    )
-    staging_arrays = []
-
-    def allocate_staging_array(name: str, shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
-        array = np.lib.format.open_memmap(
-            Path(staging_directory.name) / f"{name}.npy",
-            mode="w+",
-            dtype=dtype,
-            shape=shape,
-        )
-        array[...] = fill_value
-        staging_arrays.append(array)
+    def allocate_array(shape: tuple[int, ...], dtype: Any, fill_value: int | float | bool = 0):
+        array = np.zeros(shape, dtype=dtype)
+        if fill_value != 0:
+            array.fill(fill_value)
         return array
 
-    recent_history = allocate_staging_array(
-        "recent_history",
+    # Keep conversion buffers in RAM. Temporary memory-mapped staging caused
+    # continuous disk traffic and unnecessary SSD writes during training setup.
+    recent_history = allocate_array(
         (sample_count, RECENT_SEQUENCE_HISTORY_SIZE, RECENT_SEQUENCE_HISTORY_FEATURE_SIZE),
         np.float32,
     )
-    states = allocate_staging_array("states", (sample_count, input_size), np.float32)
-    next_states = allocate_staging_array("next_states", (sample_count, input_size), np.float32)
-    action_types = allocate_staging_array("action_types", (sample_count, MAX_STEPS), np.int8)
-    move_grid_x = allocate_staging_array("move_grid_x", (sample_count, MAX_STEPS), np.int8)
-    move_grid_z = allocate_staging_array("move_grid_z", (sample_count, MAX_STEPS), np.int8)
-    target_indices = allocate_staging_array("target_indices", (sample_count, MAX_STEPS), np.int16, -1)
-    wait_ticks = allocate_staging_array("wait_ticks", (sample_count, MAX_STEPS), np.int16)
-    action_mask = allocate_staging_array("action_mask", (sample_count, MAX_STEPS), np.bool_)
-    entity_type_indices = allocate_staging_array("entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
-    next_entity_type_indices = allocate_staging_array("next_entity_type_indices", (sample_count, MAX_ENTITY_TARGETS), np.int32)
-    terrain_block_indices = allocate_staging_array("terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    next_terrain_block_indices = allocate_staging_array("next_terrain_block_indices", (sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
-    equipment_item_indices = allocate_staging_array("equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
-    equipment_counts = allocate_staging_array("equipment_counts", (sample_count, max_inventory_slots), np.int16)
-    next_equipment_item_indices = allocate_staging_array("next_equipment_item_indices", (sample_count, max_inventory_slots), np.int32)
-    next_equipment_counts = allocate_staging_array("next_equipment_counts", (sample_count, max_inventory_slots), np.int16)
-    rewards = allocate_staging_array("rewards", (sample_count,), np.float32)
-    terminals = allocate_staging_array("terminals", (sample_count,), np.bool_)
+    states = allocate_array((sample_count, input_size), np.float32)
+    next_states = allocate_array((sample_count, input_size), np.float32)
+    action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
+    move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
+    move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
+    target_indices = allocate_array((sample_count, MAX_STEPS), np.int16, -1)
+    wait_ticks = allocate_array((sample_count, MAX_STEPS), np.int16)
+    action_mask = allocate_array((sample_count, MAX_STEPS), np.bool_)
+    entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+    next_entity_type_indices = allocate_array((sample_count, MAX_ENTITY_TARGETS), np.int32)
+    terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    next_terrain_block_indices = allocate_array((sample_count, TERRAIN_CELL_COUNT, 3), np.int32)
+    equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+    equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+    next_equipment_item_indices = allocate_array((sample_count, max_inventory_slots), np.int32)
+    next_equipment_counts = allocate_array((sample_count, max_inventory_slots), np.int16)
+    rewards = allocate_array((sample_count,), np.float32)
+    terminals = allocate_array((sample_count,), np.bool_)
     maid_uuids: list[str] = []
     game_times = np.zeros(sample_count, dtype=np.int64)
     history_rows: list[tuple[str, int, int, np.ndarray]] = []
     action_token_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
     action_sequence_counts = np.zeros(len(ACTION_TYPES), dtype=np.int64)
 
-    # Pass 2 decodes one record at a time and writes directly into final arrays.
+    # Pass 2 decodes one record at a time and writes directly into RAM arrays.
     try:
         reader = input_path.open("r", encoding="utf-8")
     except OSError as exc:
@@ -514,24 +503,7 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "schema_fingerprint": np.asarray(schema["fingerprint"]),
         "feature_names": np.asarray(schema["featureNames"], dtype=np.str_),
     }
-    if output_format == "npz":
-        np.savez_compressed(output_path, **output_arrays)
-    else:
-        if output_path.exists() and (
-            not output_path.is_dir() or any(output_path.iterdir())
-        ):
-            raise DatasetError(f"Output directory must be empty: {output_path}")
-        output_path.mkdir(parents=True, exist_ok=True)
-        for name, array in output_arrays.items():
-            # np.save streams mapped arrays to disk without building another
-            # full in-memory copy of the complete dataset.
-            np.save(output_path / f"{name}.npy", array, allow_pickle=False)
-
-    for array in staging_arrays:
-        array.flush()
-        array._mmap.close()
-    staging_arrays.clear()
-    staging_directory.cleanup()
+    np.savez_compressed(output_path, **output_arrays)
 
     return {
         "input": str(input_path),
@@ -578,12 +550,11 @@ def default_schema_path(input_path: Path) -> Path:
     return input_path.with_name(f"combat_feature_schema_v{version}.json")
 
 
-def default_output_path(input_path: Path, output_format: str = "npz") -> Path:
+def default_output_path(input_path: Path) -> Path:
     version = _extract_input_schema_version(input_path)
-    suffix = ".npz" if output_format == "npz" else ".npydata"
     if version is None:
-        return input_path.with_name(f"combat_sequence_dataset{suffix}")
-    return input_path.with_name(f"combat_sequence_dataset_v{version}{suffix}")
+        return input_path.with_name("combat_sequence_dataset.npz")
+    return input_path.with_name(f"combat_sequence_dataset_v{version}.npz")
 
 
 def main() -> int:
@@ -591,14 +562,13 @@ def main() -> int:
     parser.add_argument("--input", type=Path, required=True, help="combat_action_sequences.jsonl")
     parser.add_argument("--schema", type=Path, help="feature schema (defaults beside input)")
     parser.add_argument("--output", type=Path, help="output file or directory (defaults beside input)")
-    parser.add_argument("--output-format", choices=("npz", "npy-dir"), default="npz", help="compressed NPZ or memory-mappable directory of .npy arrays")
     parser.add_argument("--strict", action="store_true", help="fail if any invalid record is found")
     args = parser.parse_args()
 
     schema_path = args.schema or default_schema_path(args.input)
-    output_path = args.output or default_output_path(args.input, args.output_format)
+    output_path = args.output or default_output_path(args.input)
     try:
-        summary = convert_dataset(args.input, schema_path, output_path, args.strict, args.output_format)
+        summary = convert_dataset(args.input, schema_path, output_path, args.strict)
     except DatasetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
