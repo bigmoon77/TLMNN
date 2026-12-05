@@ -1,6 +1,7 @@
 """Unit tests for unified combat action-sequence record validation."""
 
 import base64
+import copy
 import json
 import struct
 import subprocess
@@ -412,7 +413,7 @@ class SequenceDatasetRecordTests(unittest.TestCase):
     def test_normal_profile_skips_only_next_numeric_validation(self):
         record = self.make_record()
         record["nextObservation"]["values"] = [float("nan")]
-        with self.assertRaisesRegex(ValueError, "nextObservation values must contain"):
+        with self.assertRaisesRegex(ValueError, "values must contain exactly 2 numbers"):
             parse_record(record, self.schema, profile="all")
         parsed = parse_record(record, self.schema, profile="normal")
         self.assertIsNone(parsed["next_state"])
@@ -436,8 +437,8 @@ class SequenceDatasetRecordTests(unittest.TestCase):
             schema_path = root / "combat_feature_schema.json"
             all_output = root / "all.npz"
             normal_output = root / "normal.npz"
-            valid = self.make_record()
-            invalid = self.make_record()
+            valid = copy.deepcopy(self.make_record())
+            invalid = copy.deepcopy(self.make_record())
             invalid["experience"]["gameTime"] = 121
             invalid["nextObservation"]["inventoryCounts"] = []
             schema_path.write_text(json.dumps(self.schema), encoding="utf-8")
