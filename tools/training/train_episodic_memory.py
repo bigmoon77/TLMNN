@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import time
 from pathlib import Path
 
@@ -61,8 +62,17 @@ def main() -> int:
         "cuda" if args.device == "cuda" or (args.device == "auto" and torch.cuda.is_available()) else "cpu"
     )
 
+    descriptor_staging = tempfile.TemporaryDirectory(
+        prefix="episodic_descriptors_",
+        dir=args.checkpoint.parent if args.checkpoint.parent.exists() else None,
+    )
+    descriptor_path = Path(descriptor_staging.name) / "descriptors.npy"
     with np.load(args.dataset, allow_pickle=False) as dataset:
-        descriptors = build_episode_descriptors(dataset)
+        descriptors = build_episode_descriptors(
+            dataset,
+            batch_size=args.batch_size,
+            output_path=str(descriptor_path),
+        )
         maid_uuids = dataset["maid_uuids"].astype(str)
         game_times = dataset["game_times"].astype(np.int64)
         rewards = dataset["rewards"].astype(np.float32)
@@ -81,6 +91,7 @@ def main() -> int:
 
     training_descriptors = descriptors[training_indices]
     del descriptors
+    descriptor_staging.cleanup()
     training_rewards = rewards[training_indices]
     training_maid_uuids = maid_uuids[training_indices]
     training_game_times = game_times[training_indices]
