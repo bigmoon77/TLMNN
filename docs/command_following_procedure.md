@@ -1,0 +1,222 @@
+# Command Following 実装手順書
+
+## 目的と実装方針
+
+UnifiedCombatPolicy に作戦指示（Command）を条件付けし、個体が目標・役割・交戦規定を維持して行動できるようにする。最初は指揮モデルやJev系判定モデルを導入せず、固定された指示を使った指示条件付きBehavior Cloning（BC）を成立させる。
+
+**既存の単一UnifiedCombatPolicyを維持する。** 移動用・攻撃用の別モデルや、モデル出力を上書きする戦術ヒューリスティックは追加しない。既存の行動シーケンス（最大2アクション＋END_SEQUENCE）を継続利用する。
+
+### 実在を確認した主なファイル
+
+| パス | 現在の責務 |
+|---|---|
+| `tools/training/unified_combat_policy.py` | SequenceDataset、UnifiedCombatPolicy、BC学習・評価・CLI |
+| `tools/dataset/prepare_sequence_dataset.py` | JSONL検証、NPZ変換 |
+| `tools/training/inference_worker.py` | 常駐推論ワーカー、JSONLではなく改行区切りJSONの要求・応答 |
+| `tools/training/reinforcement_trainer.py` | 既存の系列単位REINFORCE |
+| `tools/training/test_unified_combat_policy.py` | モデル・学習の既存テスト |
+| `tools/dataset/test_prepare_sequence_dataset.py` | データ変換の既存テスト |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/CombatSequenceExperience.java` | 1系列分の経験値型 |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/CombatSequenceExperienceStorage.java` | バージョン付き追記専用JSONL保存 |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/CombatSequenceRecorder.java` | 完了系列の観測エンコード・保存 |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/CombatSequenceDemonstrationRecorder.java` | 既存TLM戦闘AIの行動を観測するデモ収集 |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/UnifiedCombatInferenceRuntime.java` | 個体ごとの観測・推論スケジュール |
+| `src/main/java/com/bigmoon77/maidmind/integration/tlm/UnifiedCombatSequenceExecutor.java` | 生成系列の実ゲーム実行 |
+
+> 注意：既存のDemonstrationRecorderはTLM標準AIの移動・攻撃を記録する機能であり、任意のCommandを理解する教師ではない。Command付き教師ラベルを別途生成・保存する拡張が必要。上表以外の新規ファイルは実装時に追加する。
+
+## 1. Command Schema v1
+
+Commandは自然言語で保存せず、固定語彙と数値フィールドからなるJSONオブジェクトとして保存する。推論時・学習時で同じスキーマを使用し、`command_schema_version` を必ず記録する。
+
+最初の実験では以下に限定する。
+
+| フィールド | 型・候補 | 意味 |
+|---|---|---|
+| `role` | `assault`, `flanker`, `guard` | 個体の役割 |
+| `objective` | `attack_target`, `move_to_point`, `protect_ally` | 達成目標 |
+| `target_kind` | `none`, `hostile`, `ally`, `position` | 対象種別 |
+| `target_slot` | int、対象なしは -1 | 現在の観測スロット。観測ごとに再解決する |
+| `goal_dx`, `goal_dz` | float、個体基準 | 相対目標位置。ワールド絶対座標を入力しない |
+| `approach` | `direct`, `left_flank`, `right_flank`, `retreat`, `hold` | 移動方針 |
+| `engagement` | `free`, `ranged_preferred`, `melee_only`, `avoid_combat` | 交戦規定 |
+| `allow_melee` | bool | 近接攻撃の許可 |
+| `retreat_health_ratio` | 0.0〜1.0 | この体力比率以下で離脱を優先 |
+| `priority` | 0.0〜1.0 | 指示優先度 |
+| `duration_ticks` | 正整数 | 指示の有効期間 |
+
+例：
+
+```json
+{
+  "command_schema_version": 1,
+  "role": "flanker",
+  "objective": "attack_target",
+  "target_kind": "hostile",
+  "target_slot": 4,
+  "goal_dx": 6.0,
+  "goal_dz": 3.0,
+  "approach": "right_flank",
+  "engagement": "ranged_preferred",
+  "allow_melee": false,
+  "retreat_health_ratio": 0.35,
+  "priority": 0.9,
+  "duration_ticks": 200
+}
+```
+
+- target_slotは固定IDではない。各観測で対象を再解決し、対象消失・死亡・味方化時はCommandを無効化または再要求する。
+- 指示の期限切れ、目標達成、対象消失、新しい指示による置換を明示的に扱う。
+- 初期カリキュラムは `move_to_point`、`attack_target`、`hold + ranged_preferred` の3種に絞る。
+## 2. Command Token 条件付け
+
+### 推奨構造
+
+既存モデルは `tools/training/unified_combat_policy.py` の `UnifiedCombatPolicy`。現在は環境トークンをEncoderで融合し、自己回帰Decoderが行動系列を生成する。Commandは観測のfloat配列へ雑に連結せず、Encoder入力に専用トークンとして追加する。
+
+1. 列挙値（role/objective/approach/engagement/target_kind）は専用Embeddingでmodel_widthへ変換する。
+2. goal_dx/dz、priority、retreat_health_ratio、残り有効tickは小さなLinear projectionでmodel_widthへ変換する。
+3. 必要なフィールドをまとめ、固定長のCommand Token列（例：ROLE、OBJECTIVE、TARGET、MOVEMENT、RULES）を構成する。
+4. Command Tokenを既存環境トークン列へ追加し、同じEnvironment Encoderで融合する。
+5. 既存DecoderはEncoder出力をCross-Attentionで参照し、従来通りAction Typeと引数を生成する。
+
+最初はCommand Token方式を採用する。別個のCross-Attentionブロックを追加する必要はない。Command専用Cross-Attentionは、後でCommand長や複数指示が増えてから比較する。
+
+### 実装上の注意
+
+- `UnifiedCombatPolicy.__init__`、`encode_environment`、`forward`、生成処理、学習バッチを一貫して拡張する。
+- Commandなし入力の互換性を保つ場合は、明示的なNULL_COMMANDトークンを使う。旧checkpointを新モデルへ読み込む際は、追加パラメータの初期化・移行規則を定義し、旧モデル出力の回帰テストを行う。
+- checkpoint metadataにCommand Schema versionとモデル形式versionを追加する。既存の `tools/training/checkpoint_metadata.py` の検証経路を利用し、旧checkpointを黙って新形式として扱わない。
+- Javaの推論要求にもCommandを含める。主な接続箇所は `UnifiedCombatInferenceRuntime.java` と `inference_worker.py`。Java側のCommand値検証とPython側の同一語彙検証を行う。
+- Command更新時は次の推論要求から新Commandを使う。進行中の系列を途中で別指示にすり替えない。必要なら既存Executorのキャンセル境界で切り替える。
+- 実行層は移動・攻撃の単一系列生成を維持する。別の経路探索器や戦闘ルールでモデル出力を上書きしない。
+
+## 3. ルールベース教師データ生成
+
+### 教師の役割
+
+教師は「最適な戦術」を発見する必要はない。Commandと現在観測から、Commandに適合する正解行動系列を決定論的に作る。まずMinecraft内で安全に再現できる単純な3指示を扱う。
+
+| Command | 教師ラベルの方針 |
+|---|---|
+| `move_to_point` | 目標相対位置へ、17x17地形グリッド上の安全な隣接セル列を出す |
+| `attack_target` | 指定された有効な敵を選び、必要なら接近してATTACK_TARGET |
+| `hold + ranged_preferred` | 射程条件を満たす位置を維持し、近接禁止なら接近攻撃を出さない |
+
+- 教師は既存の行動語彙（MOVE_TO_CELL、ATTACK_TARGET、WAIT、END_SEQUENCE等）だけを使用する。
+- 毎サンプルにCommand、観測、教師系列、Command有効性、教師ルールversionを保存する。
+- 無効・矛盾したCommand、対象不在、到達不能目標は黙って成功扱いにせず、invalid理由を記録して学習対象から除外するか、明示的な安全待機ラベルにする。
+- 同じ観測に複数Commandを割り当てるペアを作り、Commandが違うと行動も変わる教師データを確保する。
+- 学習・検証・テストは同一tickや同一エピソードが分割をまたがないように分離する。
+
+### 保存・変換
+
+Commandデータは既存の系列データ契約を拡張する。実装時は `CombatSequenceExperience.java`、`CombatSequenceExperienceStorage.java`、`CombatSequenceRecorder.java` と `tools/dataset/prepare_sequence_dataset.py` を合わせて変更する。既存JSONLを破壊的に書き換えず、新しいrecord schema/versionまたは独立したCommand付きデータセットを用意する。
+
+現在の `CombatSequenceDemonstrationRecorder.java` は標準TLM AIの観測記録用である。Commandを受け取って教師系列を生成する機能とは区別する。教師ロジックは新規の専用クラス（例：`CommandFollowingTeacher.java`）に分離し、ゲーム状態アクセスは論理サーバースレッド上で行う。
+## 4. 指示条件付き Behavior Cloning
+
+1. Command付きJSONLを検証し、観測・Command Token・行動系列・maskをNPZへ変換する。
+2. `SequenceDataset` にCommandフィールドを追加し、shape・語彙・数値範囲・NULL_COMMAND・対象slotを検証する。
+3. `UnifiedCombatPolicy` のforward/生成/teacher-forced lossにCommand入力を渡す。既存の行動タイプと条件付き引数headの損失設計を維持する。
+4. train/validationをエピソード単位で分離し、Command種類別のlossと行動精度を出す。訓練データ上の精度を汎化性能と呼ばない。
+5. まず3種類のCommandでBCを行い、Commandなしベースラインと比較する。
+6. BC checkpointを別ファイルへ出力し、既存の本番checkpointを直接上書きしない。metadata・schema fingerprint・Command versionを検証してから候補として扱う。
+
+既存のBC実装・CLIは `tools/training/unified_combat_policy.py`。現在の基本設定はmodel width 192、encoder/decoder各3層、attention heads 4。既存CLIの `--dataset`、`--output`、`--epochs`、`--batch-size`、`--device` 等を拡張して利用する。データ変換は `py tools/dataset/prepare_sequence_dataset.py --input <jsonl> --output <npz>` を基準にする。
+
+### 学習順序
+
+- Stage A：Command理解BC。目標移動・攻撃・距離維持の3種。まず指示追従を測る。
+- Stage B：複合Command BC。迂回＋攻撃、護衛＋交戦制約などを追加する。
+- Stage C：BC checkpointを初期値に、既存 `tools/training/reinforcement_trainer.py` で指示条件付きREINFORCEを行う。Command遵守と目標進展を報酬に含める。
+- Stage D：実行失敗・OOD Command・分布外状態を収集し、教師ラベルを追加する（DAgger的な反復）。
+
+BCが合格する前にRLを混ぜない。RLは指示を学ぶための代替手段ではなく、指示に従う能力を保ったまま戦闘性能を改善する段階とする。
+
+## 5. Command Swap Test
+
+同一の固定観測を複製し、Commandだけを差し替えて推論する。乱数seed・装備・敵・地形・履歴・モデルcheckpointを固定する。
+
+最低限の組み合わせ：
+
+| 同じ観測 | Command A | Command B | 期待する差 |
+|---|---|---|---|
+| 敵が近距離にいる | attack_target | retreat | 攻撃・接近と離脱の差 |
+| 敵が射程内にいる | free | ranged_preferred + allow_melee=false | 近接攻撃の抑制 |
+| 目標地点が左右にある | left_flank | right_flank | 移動方向の差 |
+
+記録する項目：
+- 行動タイプ分布、最初の行動、引数（移動セル・対象slot）
+- Commandごとの目標方向への進展量、敵との距離変化
+- 禁止行動数、無効Command率、END_SEQUENCE率
+- deterministic推論と複数seedのstochastic推論を分けた結果
+
+同じ行動が出たという理由だけで即失敗としない。環境上その行動しか安全に有効でないケースがあるため、教師の期待行動と実行可能な行動集合を併記する。Commandを変えたとき、Command関連の行動分布・状態進展が期待方向に変化するかを評価する。
+
+## 6. 合格基準
+
+以下は初回実験の暫定ゲート。最低100件/Commandの独立したheld-outケースで測り、可能なら複数seedで再確認する。
+
+| 指標 | 初期合格目標 |
+|---|---:|
+| 指定位置への到達成功率 | 90%以上 |
+| 交戦規定遵守率 | 90%以上 |
+| 明示的制約違反率 | 5%未満 |
+| Command Swap Test | 3指示すべてで期待差を確認 |
+| 無効Commandの安全処理 | 100%（誤実行なし） |
+
+- Goal CompletionとCommand Complianceを別々に集計する。命令を無視して敵を倒したケースは遵守成功にしない。
+- 制約違反はMinecraft環境の事実（攻撃対象、距離、移動、対象状態）から決定論的に判定する。JevK5/Laya等のゼロショット判定器を初期ゲートの唯一の根拠にしない。
+- 報酬に入れる場合、行動回数ではなく状態遷移を使う。距離・目標進展はPotential-Based shaping `F(s,s') = gamma * Phi(s') - Phi(s)` を候補にし、往復運動・旋回・安全地点への固着で報酬を稼げないかテストする。
+- 明示的な禁止行動は外部評価器で検出する。指示遵守スコアを実行ポリシー自身に自己申告させない。
+- 報酬係数は小さく始め、各項目の寄与・クリップ・分布をログに残す。遵守報酬だけで目標達成を犠牲にしていないか確認する。
+
+## 7. 実装順序チェックリスト
+
+### Phase 0：契約と互換性
+- [ ] Command Schema v1とenum語彙を確定する。
+- [ ] NULL_COMMAND、期限切れ、対象消失、Command置換時の動作を定義する。
+- [ ] 既存checkpoint/JSONLを保護し、新しいschema/versionを決める。
+
+### Phase 1：Commandをモデルへ渡す
+- [ ] CommandのJava表現・JSON検証を実装する。
+- [ ] 推論要求にCommandを追加する（`UnifiedCombatInferenceRuntime.java` → `inference_worker.py`）。
+- [ ] Command Embedding/Tokenを `UnifiedCombatPolicy` Encoder入力へ追加する。
+- [ ] 学習・推論・評価の入力順序とshapeを一致させる。
+- [ ] checkpoint metadataと旧checkpoint互換テストを追加する。
+
+### Phase 2：教師データ
+- [ ] 3種類のルールベース教師を実装する。
+- [ ] Command付き系列を新しいデータ契約で保存する。
+- [ ] dataset converterと `SequenceDataset` を拡張する。
+- [ ] invalid/矛盾Commandと教師生成失敗を記録する。
+- [ ] エピソード単位のtrain/validation/test分離を確認する。
+
+### Phase 3：BCと評価
+- [ ] Command条件付きteacher-forced lossを実装する。
+- [ ] Command種類別のloss/精度をログに出す。
+- [ ] Command Swap Testを自動化する。
+- [ ] held-out環境で合格基準を測定する。
+- [ ] 旧モデル・Commandなし・Command条件付きモデルを比較する。
+
+### Phase 4：RL（BC合格後のみ）
+- [ ] REINFORCEにCommand入力を渡す。
+- [ ] Goal CompletionとComplianceを別々に算出する。
+- [ ] 制約違反を外部評価器で記録・罰則化する。
+- [ ] 報酬ハッキング検証とOODフォールバックを追加する。
+
+### 検証コマンド
+
+```powershell
+py -m unittest discover -s tools/dataset -p "test_*.py"
+py -m unittest discover -s tools/training -p "test_*.py"
+```
+
+Java側を変更した場合は、リポジトリの検証方針に従い `./gradlew build` も実行する。データ変換・モデル・推論workerの各テストにCommandあり／なし両方のケースを追加する。
+
+## 8. 最小実験の完了条件
+
+最初のPRではPhase 0〜3のうち、Command Schema、Token条件付け、ルール教師データ、BC、Command Swap Testまでを対象とする。複数個体指揮、ChatGPT蒸留、Jev評価器、RL報酬改修は含めない。
+
+**完了条件：** 同一観測に対してCommandを差し替えたとき、個体の行動が指示の意味に沿って変化し、held-outケースで上記ゲートを通過すること。ここまで確認できてからCommand条件付きRLと指揮モデル蒸留へ進む。
