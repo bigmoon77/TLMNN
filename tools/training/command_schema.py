@@ -147,6 +147,37 @@ def is_neutral_command(command: Any) -> bool:
     return normalized == neutral_command()
 
 
+# Keep flank targets inside the 17x17 observation grid without collapsing
+# left/right goals when the hostile itself is beyond the grid boundary.
+FLANK_LATERAL_DISTANCE = 3.0
+FLANK_MAX_RADIAL_DISTANCE = 5.0
+FLANK_GRID_RADIUS = 8
+
+
+def flank_goal(target_x: float, target_z: float, side: str) -> tuple[int, int]:
+    if side not in ("left", "right"):
+        raise ValueError("flank side must be left or right")
+    if not math.isfinite(target_x) or not math.isfinite(target_z):
+        raise ValueError("flank target position must be finite")
+    target_length = math.hypot(target_x, target_z)
+    if target_length < 0.5:
+        raise ValueError("target_too_close_for_flank_goal")
+    radial_distance = min(target_length, FLANK_MAX_RADIAL_DISTANCE)
+    direction_x = target_x / target_length
+    direction_z = target_z / target_length
+    side_sign = 1.0 if side == "left" else -1.0
+    perpendicular_x = -direction_z * side_sign
+    perpendicular_z = direction_x * side_sign
+    goal_x = round(direction_x * radial_distance + perpendicular_x * FLANK_LATERAL_DISTANCE)
+    goal_z = round(direction_z * radial_distance + perpendicular_z * FLANK_LATERAL_DISTANCE)
+    if not (
+        -FLANK_GRID_RADIUS <= goal_x <= FLANK_GRID_RADIUS
+        and -FLANK_GRID_RADIUS <= goal_z <= FLANK_GRID_RADIUS
+    ):
+        raise ValueError("flank_goal_outside_observation_grid")
+    return int(goal_x), int(goal_z)
+
+
 def encode_command(command: Any) -> tuple[list[int], list[float]]:
     """Encode a command as seven categorical IDs and five normalized scalars.
 

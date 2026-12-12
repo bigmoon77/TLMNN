@@ -183,6 +183,11 @@ class SequenceDataset(Dataset):
             self.schema_version = int(data["schema_version"])
             self.categorical_schema_version = int(data["categorical_schema_version"])
             self.schema_fingerprint = str(data["schema_fingerprint"])
+            self.feature_names = (
+                data["feature_names"].astype(str).tolist()
+                if "feature_names" in data.files
+                else []
+            )
 
         self._validate()
 
@@ -1138,6 +1143,13 @@ class UnifiedCombatPolicy(nn.Module):
                 for local_index, (row, cell) in enumerate(zip(rows.tolist(), choices.tolist())):
                     generation_diagnostics[row][-1].update({
                         "conditionalHead": 1,
+                        # Preserve the movement-cell distribution so Command Swap
+                        # can distinguish true directional conditioning from an
+                        # action-type-only probability shift.
+                        "conditionalProbabilities": [
+                            float(value) for value in move_probabilities[local_index].tolist()
+                        ],
+                        "conditionalSelectedIndex": int(cell),
                         "conditionalEntropy": float(move_entropy[local_index].item()),
                         "conditionalTopProbability": float(
                             move_top_probability[local_index].item()
@@ -1180,6 +1192,10 @@ class UnifiedCombatPolicy(nn.Module):
                 for local_index, (row, target) in enumerate(zip(rows.tolist(), choices.tolist())):
                     generation_diagnostics[row][-1].update({
                         "conditionalHead": 2,
+                        "conditionalProbabilities": [
+                            float(value) for value in target_probabilities[local_index].tolist()
+                        ],
+                        "conditionalSelectedIndex": int(target),
                         "conditionalEntropy": float(target_entropy[local_index].item()),
                         "conditionalTopProbability": float(
                             target_top_probability[local_index].item()
@@ -1226,6 +1242,10 @@ class UnifiedCombatPolicy(nn.Module):
                 for local_index, (row, duration) in enumerate(zip(rows.tolist(), choices.tolist())):
                     generation_diagnostics[row][-1].update({
                         "conditionalHead": 3,
+                        "conditionalProbabilities": [
+                            float(value) for value in wait_probabilities[local_index].tolist()
+                        ],
+                        "conditionalSelectedIndex": int(duration),
                         "conditionalEntropy": float(wait_entropy[local_index].item()),
                         "conditionalTopProbability": float(
                             wait_top_probability[local_index].item()

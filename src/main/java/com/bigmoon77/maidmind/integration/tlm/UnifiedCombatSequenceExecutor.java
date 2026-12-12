@@ -866,6 +866,11 @@ public final class UnifiedCombatSequenceExecutor {
         cancel(maid, "command target disappeared or changed kind");
     }
 
+    /** Stop a ranged-preferred command when the model capability or equipment requirement is unavailable. */
+    public void cancelForCommandCapabilityMismatch(EntityMaid maid) {
+        cancel(maid, "ranged-preferred command capability or equipment requirement unavailable");
+    }
+
     public void onMaidUnloaded(UUID maidUuid) {
         cancel(maidUuid, "maid unloaded");
         rangedCooldowns.remove(maidUuid);

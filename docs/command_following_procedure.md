@@ -122,7 +122,7 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 - 毎サンプルにCommand、観測、教師系列、Command有効性、教師ルールversionを保存する。
 - 無効・矛盾したCommand、対象不在、到達不能目標は黙って成功扱いにせず、invalid理由を.invalid.jsonlとreportへ記録し、学習対象から除外する。
 - hostile判定は現在のserialized observationに敵対属性が含まれないため、教師は既知のvanilla hostile entity IDだけを採用する。未知のmodded entity IDは推測せずinvalidにする。modded hostileを教師化するには観測schemaへhostile属性を追加する必要がある。
-- hold + ranged_preferredは遠隔武器装備と弾薬を両方確認した場合だけ教師化する。今回の99観測サンプルでは条件成立が0件であり、ranged教師データは未収集。
+- hold + ranged_preferredは遠隔武器装備と弾薬を両方確認した場合だけ教師化する。今回の989観測サンプルでは条件成立が0件であり、ranged教師データは未収集。
 - 同じ観測に複数Commandを割り当てるペアを作り、Commandが違うと行動も変わる教師データを確保する。
 - 学習・検証・テストは同一tickや同一エピソードが分割をまたがないように分離する。
 
@@ -169,7 +169,7 @@ BCが合格する前にRLを混ぜない。RLは指示を学ぶための代替�
 - 禁止行動数、無効Command率、END_SEQUENCE率
 - deterministic推論と複数seedのstochastic推論を分けた結果
 
-実装：tools/training/command_swap_test.py。同じ観測・seedに対し、最大8手の生成でattack/retreat、free/ranged_preferred、left/right flankの3ペアを比較する。validation splitからunique gameTimeごとに最大32観測を選び、Command variantsによる件数水増しを防ぐ。最初の行動・系列の変化に加え、全生成stepのAction Type確率分布の最大絶対差も記録する。materialな分布差の閾値は0.01。同じ行動が出たという理由だけで即失敗としない。環境上その行動しか安全に有効でないケースがあるため、教師の期待行動と実行可能な行動集合を併記する。Commandを変えたとき、Command関連の行動分布・状態進展が期待方向に変化するかを評価する。
+実装：tools/training/command_swap_test.py。同じ観測・seedに対し、最大31手の生成でattack/retreat、free/ranged_preferred、left/right flankの3ペアを比較する。validation splitからunique gameTimeごとに最大32観測を選び、Command variantsによる件数水増しを防ぐ。最初の行動・系列の変化に加え、全生成stepのAction Typeと条件付きhead（移動セル等）の確率分布の最大絶対差も記録する。materialな分布差の閾値は0.01。同じ行動が出たという理由だけで即失敗としない。環境上その行動しか安全に有効でないケースがあるため、教師の期待行動と実行可能な行動集合を併記する。Commandを変えたとき、Command関連の行動分布・状態進展が期待方向に変化するかを評価する。
 
 ## 6. 合格基準
 
@@ -191,7 +191,7 @@ BCが合格する前にRLを混ぜない。RLは指示を学ぶための代替�
 
 ## 7. 実装順序チェックリスト
 
-> 実装進捗（2026-12-12）：Phase 0〜3の実装、実ゲーム由来477系列のBC学習、99エピソードのtrain/validation分離、validationから32 unique gameTime観測を使ったoffline Swap Testまで完了。validationはattack 100%、move 98.8%、retreat 73.7%、left flank 82.4%、right flank 84.3%。ranged-preferredは抽出した元データに装備条件を満たす観測がなく教師0件。Swap Testは96比較中96で確率分布差0.01以上。行動系列の変化率はattack/retreat 56.3%、free/ranged_preferred 34.4%（ranged側は教師なしのOOD条件）、left/right flank 0%。Command感度は確認できたが左右flankの行動系列が分岐せず、行動追従ゲート未達。独立test split、ゲーム内closed-loop評価、Commandなしベースライン比較は未実施。Phase 4は未着手。
+> 初回評価（修正前、2026-12-12）：Phase 0〜3の実装、実ゲーム由来477系列のBC学習、99エピソードのtrain/validation分離、validationから32 unique gameTime観測を使ったoffline Swap Testまで完了。validationはattack 100%、move 98.8%、retreat 73.7%、left flank 82.4%、right flank 84.3%。ranged-preferredは抽出した元データに装備条件を満たす観測がなく教師0件。Swap Testは96比較中96で確率分布差0.01以上。行動系列の変化率はattack/retreat 56.3%、free/ranged_preferred 34.4%（ranged側は教師なしのOOD条件）、left/right flank 0%。Command感度は確認できたが左右flankの行動系列が分岐せず、行動追従ゲート未達。独立test split、ゲーム内closed-loop評価、Commandなしベースライン比較は未実施。Phase 4は未着手。
 
 ### Phase 0：契約と互換性
 - [x] Command Schema v1とenum語彙を確定する。
@@ -240,3 +240,29 @@ Java側を変更した場合は、リポジトリの検証方針に従い `./gra
 最初のPRではPhase 0〜3のうち、Command Schema、Token条件付け、ルール教師データ、BC、Command Swap Testまでを対象とする。複数個体指揮、ChatGPT蒸留、Jev評価器、RL報酬改修は含めない。
 
 **完了条件：** 同一観測に対してCommandを差し替えたとき、個体の行動が指示の意味に沿って変化し、held-outケースで上記ゲートを通過すること。ここまで確認できてからCommand条件付きRLと指揮モデル蒸留へ進む。
+
+
+## 9. Phase 3 残課題の再検証（2026-12-12）
+
+### 左右フランクの系列分岐
+
+- 左右の教師は同一観測から別々の目標・経路を生成している。初回Swap Testの生成上限8手では、経路の共通prefixが長いケースを途中で切るため、後段の分岐を観測できなかった。Swap Testの生成上限を31手へ拡張し、教師経路全体を比較する。
+- 追加調査で、敵が観測グリッド外にいるとき、敵位置へ左右オフセットを足した座標を各軸で独立clampし、左右目標が同じグリッド角へ潰れる教師ペアが28/975組あることを確認した。
+- 教師ルールを `command_teacher_v2` に更新し、`command_schema.py` に共有 `flank_goal` を追加。敵方向のradial成分を最大5ブロックに制限し、左右3ブロックのlateral成分を加える。17x17グリッド内に左右別々の目標を保持し、教師生成とSwap Testで同じ幾何を使う。
+- 修正後の再生成データは左右教師ペア975組、同一教師系列0組、左右目標の一致0組。遠方敵に対する左右目標の潰れを回帰テストで防止する。
+- 修正後のCommand Swap Testはvalidation splitの32 unique gameTime観測で実施。left/rightは系列変化32/32（100%）、方向追従32/32（100%）、条件付き移動head分布変化32/32（100%）。最初の行動だけが変わったのは19/32であり、残りは共通prefix後に分岐する。平均directional margin 5.048、最小1.854。合格閾値は系列変化率95%以上、方向追従率90%以上。
+- 同じSwap Testでattack/retreatは系列変化32/32、最初の行動変化32/32。ranged-preferredは教師例0件のため32件すべて評価対象外。
+
+### ranged-preferred教師データの扱い
+
+- v8の元観測ログ39,568件を全件走査。`holding_ranged_weapon`あり0件、`ranged_ammo_count`あり24,389件、武器と弾薬の両方あり0件。
+- 989件の時間間隔サンプルでも遠隔武器所持0件、弾薬所持633件、条件成立0件。ranged-preferred教師は0件。
+- 装備不足は不正レコードとして扱わず、`ranged_preferred_eligibility.ineligible_reasons`へ理由別に計上して教師化をスキップする。弾薬所持だけから武器所持・発射行動を推定しない。現在の状態は `not_evaluable_no_observed_ranged_equipment`。
+- Swap Testでも学習側にranged-preferred教師がない場合は比較を実行せず、`not_evaluable_no_ranged_teacher_examples`として明示する。
+
+### Phase 3の判定と制限
+
+- 修正後のoffline validation Swap Test：評価対象64ペア中64ペアで系列変化、64ペアでAction Type分布変化。left/rightの系列・方向追従・条件付き移動head感度はすべて基準達成。
+- `behavioral_acceptance_passed=true`、`material_distribution_sensitivity_passed=true`、`flank_conditional_head_sensitivity_passed=true`。`ranged_preferred_teacher_coverage_passed=false`は装備観測不足による評価不能を示す。
+- これはofflineのvalidation split評価であり、独立test splitやMinecraft実ゲームのclosed-loop成功率を証明しない。実ゲーム評価は未実施。
+- Phase 4（RL・蒸留）は未着手のまま終了する。

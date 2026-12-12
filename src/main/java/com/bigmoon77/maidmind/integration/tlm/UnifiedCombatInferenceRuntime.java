@@ -33,6 +33,9 @@ public final class UnifiedCombatInferenceRuntime {
     public static final UnifiedCombatInferenceRuntime INSTANCE = new UnifiedCombatInferenceRuntime();
 
     private static final int METRICS_INTERVAL_TICKS = 100;
+    // No real ranged-preferred teacher examples exist in the current 39,568-record source.
+    // Keep this command fail-closed until the model is retrained with observed ranged equipment.
+    private static final boolean RANGED_PREFERRED_TEACHER_DATA_AVAILABLE = false;
 
     private final Set<UUID> inFlightMaids = new HashSet<>();
     private final Map<UUID, ActiveCommand> activeCommands = new ConcurrentHashMap<>();
@@ -312,6 +315,18 @@ public final class UnifiedCombatInferenceRuntime {
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(activeMaid.getUUID())) {
                 ActiveCommand activeCommand = activeCommands.get(activeMaid.getUUID());
                 if (activeCommand != null) {
+                    // Ranged-preferred commands remain unsupported until genuine teacher examples exist.
+                    // Recheck while executing so future strict ranged commands cannot silently fall back to melee.
+                    if (activeCommand.command().engagement() == CommandFollowingCommand.Engagement.RANGED_PREFERRED
+                            && !isCommandSupportedByCurrentTrainingAndEquipment(MaidSnapshot.capture(activeMaid), activeCommand.command())) {
+                        activeCommands.remove(activeMaid.getUUID(), activeCommand);
+                        UnifiedCombatSequenceExecutor.INSTANCE.cancelForCommandCapabilityMismatch(activeMaid);
+                        MaidMind.LOGGER.warn(
+                                "[UnifiedPolicy] Ranged-preferred command cancelled because the policy has no ranged teacher data or required equipment is unavailable: maid={}",
+                                activeMaid.getUUID()
+                        );
+                        continue;
+                    }
                     long elapsedTicks = Math.max(
                             0L, activeMaid.level().getGameTime() - activeCommand.issuedGameTime()
                     );
@@ -380,6 +395,17 @@ public final class UnifiedCombatInferenceRuntime {
             try {
                 long captureStartedNanos = System.nanoTime();
                 CombatObservation observation = CombatObservation.capture(maid);
+                ActiveCommand activeCommand = activeCommands.get(maidUuid);
+                if (activeCommand != null
+                        && !isCommandSupportedByCurrentTrainingAndEquipment(observation.maid(), activeCommand.command())) {
+                    activeCommands.remove(maidUuid, activeCommand);
+                    UnifiedCombatSequenceExecutor.INSTANCE.cancelForCommandCapabilityMismatch(maid);
+                    MaidMind.LOGGER.warn(
+                            "[UnifiedPolicy] Ranged-preferred command rejected because the policy has no ranged teacher data or required equipment is unavailable: maid={}",
+                            maidUuid
+                    );
+                    continue;
+                }
                 long captureElapsedNanos = System.nanoTime() - captureStartedNanos;
                 long encodeStartedNanos = System.nanoTime();
                 CombatObservationEncoder.EncodedCombatObservation encoded =
@@ -392,7 +418,6 @@ public final class UnifiedCombatInferenceRuntime {
                 boolean stochastic = (policyTask.isStochasticExploration()
                         && learningMode != LearningMode.INFERENCE_ONLY)
                         || (noiseScale == 0.0 && learningMode == LearningMode.CONTINUOUS);
-                ActiveCommand activeCommand = activeCommands.get(maidUuid);
                 CommandFollowingCommand command = CommandFollowingCommand.none();
                 if (activeCommand != null) {
                     long elapsedTicks = Math.max(0L, observation.gameTime() - activeCommand.issuedGameTime());
@@ -757,6 +782,25 @@ public final class UnifiedCombatInferenceRuntime {
                 );
             }
         }
+    }
+
+    /**
+     * Ranged-preferred remains disabled until the training split contains genuine
+     * ranged teacher examples. Once enabled, strict ranged commands also require
+     * both a ranged weapon and ammunition; missing evidence fails closed.
+     */
+    private boolean isCommandSupportedByCurrentTrainingAndEquipment(
+            MaidSnapshot maidSnapshot,
+            CommandFollowingCommand command
+    ) {
+        if (command.engagement() != CommandFollowingCommand.Engagement.RANGED_PREFERRED) {
+            return true;
+        }
+        if (!RANGED_PREFERRED_TEACHER_DATA_AVAILABLE) {
+            return false;
+        }
+        return command.allowMelee()
+                || (maidSnapshot.holdingRangedWeapon() && maidSnapshot.rangedAmmoCount() > 0);
     }
 
     private int resolveCommandTargetSlot(

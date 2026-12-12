@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
-from command_schema import CommandSchemaError, validate_command  # noqa: E402
+from command_schema import CommandSchemaError, flank_goal as compute_flank_goal, validate_command  # noqa: E402
 from prepare_sequence_dataset import load_schema, parse_record, validate_observation  # noqa: E402
 
-RULE_VERSION = "command_teacher_v1"
+RULE_VERSION = "command_teacher_v2"
 MAX_TEACHER_ACTIONS = 31
 HOSTILE_ENTITY_IDS = {
     "zombie", "skeleton", "creeper", "spider", "cave_spider", "enderman",
@@ -70,20 +70,10 @@ def _flank_goal(
     target_z: float,
     side: str,
 ) -> tuple[int, int]:
-    length = (target_x * target_x + target_z * target_z) ** 0.5
-    if length < 0.5:
-        raise TeacherError("target_too_close_for_flank_goal")
-    if side == "left":
-        goal_x = round(target_x - (target_z / length) * 3.0)
-        goal_z = round(target_z + (target_x / length) * 3.0)
-    else:
-        goal_x = round(target_x + (target_z / length) * 3.0)
-        goal_z = round(target_z - (target_x / length) * 3.0)
-    goal_x = max(-8, min(8, goal_x))
-    goal_z = max(-8, min(8, goal_z))
-    if goal_x == 0 and goal_z == 0:
-        raise TeacherError("flank_goal_collapsed_to_origin")
-    return goal_x, goal_z
+    try:
+        return compute_flank_goal(target_x, target_z, side)
+    except ValueError as exc:
+        raise TeacherError(str(exc)) from exc
 
 
 def _retreat_goal(
@@ -214,11 +204,30 @@ def generate(
     move_goal_dz: int,
 ) -> dict[str, Any]:
     schema = load_schema(schema_path)
+    # Missing equipment fields must be distinguishable from an observed empty hand.
+    required_ranged_features = (
+        "maid.holding_ranged_weapon",
+        "maid.ranged_ammo_count",
+    )
+    missing_ranged_features = [
+        name for name in required_ranged_features if name not in schema["featureNames"]
+    ]
+    if missing_ranged_features:
+        raise ValueError(
+            "schema is missing ranged-equipment evidence: "
+            + ", ".join(missing_ranged_features)
+        )
     if input_path.resolve() in {output_path.resolve(), invalid_output_path.resolve()}:
         raise ValueError("teacher outputs must not overwrite the input JSONL")
     counts: Counter[str] = Counter()
     invalid_reasons: Counter[str] = Counter()
     invalid_records = 0
+    ranged_observations = 0
+    ranged_weapon_observations = 0
+    ranged_ammo_observations = 0
+    ranged_eligible_observations = 0
+    ranged_ineligible_observations = 0
+    ranged_ineligible_reasons: Counter[str] = Counter()
     with input_path.open("r", encoding="utf-8") as reader, \
             output_path.open("w", encoding="utf-8", newline="\n") as writer, \
             invalid_output_path.open("w", encoding="utf-8", newline="\n") as invalid_writer:
@@ -230,6 +239,12 @@ def generate(
                 # Each command family is isolated so one invalid teacher does not erase valid labels.
                 observation = validate_observation(source.get("observation"), schema, "observation")
                 features = _feature_map(observation, schema)
+                ranged_observations += 1
+                has_ranged_weapon = features["maid.holding_ranged_weapon"] >= 0.5
+                has_ranged_ammo = features["maid.ranged_ammo_count"] > 0.0
+                ranged_weapon_observations += int(has_ranged_weapon)
+                ranged_ammo_observations += int(has_ranged_ammo)
+                ranged_eligible_observations += int(has_ranged_weapon and has_ranged_ammo)
                 families: list[tuple[str, dict[str, Any]]] = []
                 try:
                     route = _find_route(features, move_goal_dx, move_goal_dz)
@@ -325,30 +340,36 @@ def generate(
                         invalid_reasons[f"{flank_side}_flank:{exc}"] += 1
                         invalid_records += 1
 
-                try:
-                    if features.get("maid.holding_ranged_weapon", 0.0) < 0.5:
-                        raise TeacherError("ranged_weapon_missing")
-                    if features.get("maid.ranged_ammo_count", 0.0) <= 0.0:
-                        raise TeacherError("ranged_ammo_missing")
-                    hostile_slots = _hostile_slots(observation, features)
-                    if not hostile_slots:
-                        raise TeacherError("no_known_hostile_target")
-                    slot = hostile_slots[0]
-                    hold = {
-                        "command_schema_version": 1, "role": "guard",
-                        "objective": "attack_target", "target_kind": "hostile",
-                        "target_slot": slot, "goal_dx": 0.0, "goal_dz": 0.0,
-                        "approach": "hold", "engagement": "ranged_preferred",
-                        "allow_melee": False, "retreat_health_ratio": 0.0,
-                        "priority": 1.0, "duration_ticks": 200,
-                    }
-                    families.append(("hold_ranged_preferred", _make_record(
-                        source, hold, [_attack_action(slot), _end_action()], schema
-                    )))
-                except (TeacherError, CommandSchemaError, ValueError) as exc:
-                    _write_invalid(invalid_writer, line_number, source, "hold_ranged_preferred", str(exc))
-                    invalid_reasons[f"hold_ranged_preferred:{exc}"] += 1
-                    invalid_records += 1
+                # Missing gear makes this command family ineligible for this
+                # observation; it is not a malformed record and must not be
+                # converted into a fabricated ranged-action demonstration.
+                if not has_ranged_weapon or not has_ranged_ammo:
+                    ranged_ineligible_observations += 1
+                    if not has_ranged_weapon:
+                        ranged_ineligible_reasons["ranged_weapon_missing"] += 1
+                    if not has_ranged_ammo:
+                        ranged_ineligible_reasons["ranged_ammo_missing"] += 1
+                else:
+                    try:
+                        hostile_slots = _hostile_slots(observation, features)
+                        if not hostile_slots:
+                            raise TeacherError("no_known_hostile_target")
+                        slot = hostile_slots[0]
+                        hold = {
+                            "command_schema_version": 1, "role": "guard",
+                            "objective": "attack_target", "target_kind": "hostile",
+                            "target_slot": slot, "goal_dx": 0.0, "goal_dz": 0.0,
+                            "approach": "hold", "engagement": "ranged_preferred",
+                            "allow_melee": False, "retreat_health_ratio": 0.0,
+                            "priority": 1.0, "duration_ticks": 200,
+                        }
+                        families.append(("hold_ranged_preferred", _make_record(
+                            source, hold, [_attack_action(slot), _end_action()], schema
+                        )))
+                    except (TeacherError, CommandSchemaError, ValueError) as exc:
+                        _write_invalid(invalid_writer, line_number, source, "hold_ranged_preferred", str(exc))
+                        invalid_reasons[f"hold_ranged_preferred:{exc}"] += 1
+                        invalid_records += 1
 
                 for family, generated_record in families:
                     writer.write(json.dumps(generated_record, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -366,6 +387,24 @@ def generate(
         "invalid_records": invalid_records,
         "invalid_reasons": dict(invalid_reasons),
         "total_accepted": int(sum(counts.values())),
+        "ranged_preferred_eligibility": {
+            "observations_seen": ranged_observations,
+            "ranged_weapon_observations": ranged_weapon_observations,
+            "ranged_ammo_observations": ranged_ammo_observations,
+            "weapon_and_ammo_observations": ranged_eligible_observations,
+            "ineligible_observations": ranged_ineligible_observations,
+            "ineligible_reasons": dict(ranged_ineligible_reasons),
+            "teacher_samples": int(counts["hold_ranged_preferred"]),
+            "status": (
+                "not_evaluable_no_observed_ranged_equipment"
+                if ranged_eligible_observations == 0
+                else (
+                    "eligible"
+                    if counts["hold_ranged_preferred"] > 0
+                    else "eligible_equipment_without_valid_target"
+                )
+            ),
+        },
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
