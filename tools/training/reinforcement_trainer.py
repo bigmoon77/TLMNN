@@ -379,6 +379,12 @@ def _sequence_log_probability(
 def train(args: argparse.Namespace) -> None:
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     resolve_checkpoint_version(checkpoint)
+    model_config = checkpoint.get("model_config", {})
+    if bool(model_config.get("command_conditioning_enabled", False)):
+        raise ValueError(
+            "reinforcement_trainer.py does not support Command-conditioned checkpoints yet; "
+            "use the BC trainer until command-aware REINFORCE is implemented."
+        )
     checkpoint, checkpoint_upgraded = upgrade_checkpoint_for_recent_history(checkpoint)
     if checkpoint_upgraded:
         print(

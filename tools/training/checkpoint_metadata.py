@@ -34,6 +34,7 @@ def build_checkpoint_metadata(
     schema_version: int,
     categorical_schema_version: int,
     schema_fingerprint: str,
+    command_schema_version: int | None = None,
 ) -> dict[str, Any] | None:
     """Build explicit metadata for schema v7+; preserve the legacy v1-v6 layout."""
     if schema_version < FIRST_METADATA_SCHEMA_VERSION:
@@ -43,7 +44,7 @@ def build_checkpoint_metadata(
     if not schema_fingerprint:
         raise CheckpointMetadataError("schema fingerprint must not be empty")
 
-    return {
+    metadata = {
         "metadata_version": CHECKPOINT_METADATA_VERSION,
         "model_format_version": CURRENT_MODEL_FORMAT_VERSION,
         "model_architecture": MODEL_ARCHITECTURE,
@@ -51,6 +52,11 @@ def build_checkpoint_metadata(
         "categorical_schema_version": categorical_schema_version,
         "schema_fingerprint": schema_fingerprint,
     }
+    if command_schema_version is not None:
+        if command_schema_version != 1:
+            raise CheckpointMetadataError("unsupported command schema version")
+        metadata["command_schema_version"] = command_schema_version
+    return metadata
 
 
 def resolve_checkpoint_version(checkpoint: dict[str, Any]) -> CheckpointVersion:
@@ -86,6 +92,21 @@ def resolve_checkpoint_version(checkpoint: dict[str, Any]) -> CheckpointVersion:
     if schema_version < 1 or categorical_schema_version < 1:
         raise CheckpointMetadataError("checkpoint schema versions must be positive")
 
+    command_schema_version = checkpoint.get("command_schema_version")
+    model_config = checkpoint.get("model_config", {})
+    if not isinstance(model_config, dict):
+        raise CheckpointMetadataError("checkpoint model_config must be a dictionary")
+    command_enabled = bool(model_config.get("command_conditioning_enabled", False))
+    if command_schema_version is not None and (
+        isinstance(command_schema_version, bool)
+        or not isinstance(command_schema_version, int)
+    ):
+        raise CheckpointMetadataError("command_schema_version must be an integer")
+    if command_enabled and command_schema_version != 1:
+        raise CheckpointMetadataError("command-conditioned checkpoint requires command_schema_version 1")
+    if not command_enabled and command_schema_version is not None:
+        raise CheckpointMetadataError("command_schema_version is present on a checkpoint without command conditioning")
+
     metadata = checkpoint.get("metadata")
     if metadata is None:
         if schema_version >= FIRST_METADATA_SCHEMA_VERSION:
@@ -109,6 +130,8 @@ def resolve_checkpoint_version(checkpoint: dict[str, Any]) -> CheckpointVersion:
     if not isinstance(metadata, dict):
         raise CheckpointMetadataError("checkpoint metadata must be a dictionary")
 
+    if command_enabled and metadata.get("command_schema_version") != command_schema_version:
+        raise CheckpointMetadataError("metadata command schema version does not match checkpoint field")
     metadata_fields = (
         "metadata_version",
         "model_format_version",

@@ -85,6 +85,54 @@ class SequenceDatasetRecordTests(unittest.TestCase):
         self.assertEqual(parsed["actions"][2][4], 10)
         self.assertEqual(parsed["state"]["inventory"][0], (0, "minecraft:iron_sword", 1))
 
+    def test_command_is_encoded_and_invalid_command_is_rejected(self):
+        record = self.make_record()
+        record["command"] = {
+            "command_schema_version": 1,
+            "role": "flanker",
+            "objective": "attack_target",
+            "target_kind": "hostile",
+            "target_slot": 0,
+            "goal_dx": 2.0,
+            "goal_dz": -4.0,
+            "approach": "right_flank",
+            "engagement": "ranged_preferred",
+            "allow_melee": False,
+            "retreat_health_ratio": 0.35,
+            "priority": 0.9,
+            "duration_ticks": 200,
+        }
+
+        parsed = parse_record(record, self.schema)
+
+        self.assertEqual(parsed["command_ids"], [2, 1, 1, 1, 3, 2, 0])
+        self.assertAlmostEqual(parsed["command_values"][0], 2.0 / 16.0)
+        self.assertAlmostEqual(parsed["command_values"][3], 0.9)
+
+        record["command"]["priority"] = 2.0
+        with self.assertRaisesRegex(ValueError, "priority"):
+            parse_record(record, self.schema)
+
+    def test_command_entity_target_slot_must_exist_in_observation(self):
+        record = self.make_record()
+        record["command"] = {
+            "command_schema_version": 1,
+            "role": "assault",
+            "objective": "attack_target",
+            "target_kind": "hostile",
+            "target_slot": 1,
+            "goal_dx": 0.0,
+            "goal_dz": 0.0,
+            "approach": "direct",
+            "engagement": "free",
+            "allow_melee": True,
+            "retreat_health_ratio": 0.0,
+            "priority": 1.0,
+            "duration_ticks": 200,
+        }
+        with self.assertRaisesRegex(ValueError, "command target_slot is outside"):
+            parse_record(record, self.schema)
+
     def test_shield_actions_are_parsed_as_distinct_tokens(self):
         record = self.make_record()
         record["experience"]["actions"] = [

@@ -17,6 +17,16 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from checkpoint_metadata import build_checkpoint_metadata
+from command_schema import (
+    ALLOW_MELEE_VALUES,
+    APPROACH_VALUES,
+    COMMAND_SCHEMA_VERSION,
+    ENGAGEMENT_VALUES,
+    MAX_TARGET_SLOT,
+    OBJECTIVE_VALUES,
+    ROLE_VALUES,
+    TARGET_KIND_VALUES,
+)
 from training_telemetry import format_device_memory_metrics, reset_peak_device_memory
 
 MOVE_TO_CELL = 0
@@ -39,6 +49,56 @@ RECENT_SEQUENCE_HISTORY_FEATURE_SIZE = 16
 LEGACY_TERRAIN_FEATURE_COUNT = 9
 CURRENT_TERRAIN_FEATURE_COUNT = 10
 SUPPORTED_ENTITY_FEATURE_COUNTS = (12, 16)
+COMMAND_CATEGORICAL_SIZES = (
+    len(ROLE_VALUES), len(OBJECTIVE_VALUES), len(TARGET_KIND_VALUES),
+    MAX_TARGET_SLOT + 2, len(APPROACH_VALUES), len(ENGAGEMENT_VALUES),
+    len(ALLOW_MELEE_VALUES),
+)
+COMMAND_NUMERIC_FEATURE_SIZE = 5
+COMMAND_TOKEN_COUNT = 5
+
+
+def count_non_neutral_commands(command_ids: np.ndarray, command_values: np.ndarray) -> tuple[int, int]:
+    """Count rows that differ from the canonical neutral command encoding."""
+    ids = np.asarray(command_ids, dtype=np.int64)
+    values = np.asarray(command_values, dtype=np.float32)
+    if ids.ndim != 2 or ids.shape[1] != len(COMMAND_CATEGORICAL_SIZES):
+        raise ValueError("command_ids must have shape [N, 7]")
+    if values.shape != (ids.shape[0], COMMAND_NUMERIC_FEATURE_SIZE):
+        raise ValueError("command_values must have shape [N, 5]")
+    neutral_ids = np.zeros((len(COMMAND_CATEGORICAL_SIZES),), dtype=np.int64)
+    neutral_values = np.asarray(
+        [0.0, 0.0, 0.0, 0.0, 1.0 / 72000.0], dtype=np.float32
+    )
+    non_neutral = np.any(ids != neutral_ids, axis=1)
+    non_neutral |= np.any(values != neutral_values[None, :], axis=1)
+    count = int(non_neutral.sum())
+    return count, int(ids.shape[0] - count)
+
+
+def command_family_indices(
+    command_ids: np.ndarray,
+    indices: np.ndarray | None = None,
+) -> dict[str, np.ndarray]:
+    """Group rows by the six initial teacher command families."""
+    ids = np.asarray(command_ids, dtype=np.int64)
+    if ids.ndim != 2 or ids.shape[1] != len(COMMAND_CATEGORICAL_SIZES):
+        raise ValueError("command_ids must have shape [N, 7]")
+    selected = (
+        np.arange(ids.shape[0], dtype=np.int64)
+        if indices is None
+        else np.asarray(indices, dtype=np.int64)
+    )
+    objective = ids[selected, 1]
+    approach = ids[selected, 4]
+    return {
+        "move_to_point": selected[(objective == 2) & (approach == 1)],
+        "attack_target": selected[(objective == 1) & (approach == 1)],
+        "retreat": selected[(objective == 1) & (approach == 4)],
+        "left_flank": selected[(objective == 2) & (approach == 2)],
+        "right_flank": selected[(objective == 2) & (approach == 3)],
+        "hold_ranged_preferred": selected[(objective == 1) & (approach == 5)],
+    }
 
 
 class SequenceDataset(Dataset):
@@ -63,6 +123,29 @@ class SequenceDataset(Dataset):
             self.rewards = data["rewards"].astype(np.float32)
             self.terminals = data["terminals"].astype(np.bool_)
             self.game_times = data["game_times"].astype(np.int64)
+            if "command_ids" in data.files and "command_values" in data.files:
+                self.command_ids = data["command_ids"].astype(np.int64)
+                self.command_values = data["command_values"].astype(np.float32)
+                (
+                    self.non_neutral_command_count,
+                    self.neutral_command_count,
+                ) = count_non_neutral_commands(self.command_ids, self.command_values)
+                self.has_command_data = self.non_neutral_command_count > 0
+            elif "command_ids" in data.files or "command_values" in data.files:
+                raise ValueError("dataset must contain both command_ids and command_values")
+            else:
+                self.command_ids = np.zeros(
+                    (self.states.shape[0], len(COMMAND_CATEGORICAL_SIZES)), dtype=np.int64
+                )
+                self.command_values = np.zeros(
+                    (self.states.shape[0], COMMAND_NUMERIC_FEATURE_SIZE), dtype=np.float32
+                )
+                self.command_values[:, 4] = 1.0 / 72000.0
+                (
+                    self.non_neutral_command_count,
+                    self.neutral_command_count,
+                ) = count_non_neutral_commands(self.command_ids, self.command_values)
+                self.has_command_data = False
             if "recent_history" in data.files:
                 stored_history = data["recent_history"].astype(np.float32)
                 if (
@@ -126,6 +209,8 @@ class SequenceDataset(Dataset):
                 RECENT_SEQUENCE_HISTORY_SIZE,
                 RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
             ),
+            "command_ids": (sample_count, len(COMMAND_CATEGORICAL_SIZES)),
+            "command_values": (sample_count, COMMAND_NUMERIC_FEATURE_SIZE),
         }
         for name, expected in expected_shapes.items():
             actual = getattr(self, name).shape
@@ -154,6 +239,19 @@ class SequenceDataset(Dataset):
             raise ValueError("equipment item index is outside its vocabulary")
         if np.any(self.equipment_counts < 0):
             raise ValueError("equipment counts must be non-negative")
+        if np.any(self.command_ids < 0) or any(
+            np.any(self.command_ids[:, index] >= size)
+            for index, size in enumerate(COMMAND_CATEGORICAL_SIZES)
+        ):
+            raise ValueError("command ID is outside its vocabulary")
+        if not np.isfinite(self.command_values).all():
+            raise ValueError("command values must be finite")
+        if (
+            np.any(np.abs(self.command_values[:, :2]) > 1.0)
+            or np.any(self.command_values[:, 2:] < 0.0)
+            or np.any(self.command_values[:, 2:] > 1.0)
+        ):
+            raise ValueError("command values are outside normalized ranges")
         if (
             not np.isfinite(self.states).all()
             or not np.isfinite(self.rewards).all()
@@ -197,6 +295,8 @@ class SequenceDataset(Dataset):
             "wait_ticks": torch.from_numpy(self.wait_ticks[index]),
             "action_mask": torch.from_numpy(self.action_mask[index]),
             "recent_history": torch.from_numpy(self.recent_history[index]),
+            "command_ids": torch.from_numpy(self.command_ids[index]),
+            "command_values": torch.from_numpy(self.command_values[index]),
         }
 
 
@@ -219,6 +319,7 @@ class UnifiedCombatPolicy(nn.Module):
         recent_history_feature_size: int = 0,
         entity_feature_count: int | None = None,
         terrain_feature_count: int | None = None,
+        command_conditioning_enabled: bool = False,
     ) -> None:
         super().__init__()
         if model_width % attention_heads != 0:
@@ -290,6 +391,28 @@ class UnifiedCombatPolicy(nn.Module):
         self.model_width = model_width
         self.memory_size = memory_size
         self.recent_history_feature_size = recent_history_feature_size
+        self.command_conditioning_enabled = command_conditioning_enabled
+        self.command_embeddings = (
+            nn.ModuleList(
+                nn.Embedding(size, model_width, padding_idx=0)
+                for size in COMMAND_CATEGORICAL_SIZES
+            )
+            if command_conditioning_enabled else None
+        )
+        self.command_goal_projection = (
+            nn.Linear(2, model_width) if command_conditioning_enabled else None
+        )
+        self.command_rules_projection = (
+            nn.Linear(3, model_width) if command_conditioning_enabled else None
+        )
+        self.command_position_embedding = (
+            nn.Embedding(COMMAND_TOKEN_COUNT, model_width)
+            if command_conditioning_enabled else None
+        )
+        self.command_decoder_projection = (
+            nn.Linear(model_width, model_width)
+            if command_conditioning_enabled else None
+        )
 
         self.maid_projection = nn.Linear(maid_feature_count, model_width)
         self.entity_projection = nn.Linear(self.entity_feature_count, model_width)
@@ -390,6 +513,8 @@ class UnifiedCombatPolicy(nn.Module):
         equipment_counts: Tensor,
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
+        command_ids: Tensor | None = None,
+        command_values: Tensor | None = None,
     ) -> tuple[Tensor, Tensor, Tensor | None, Tensor | None, Tensor | None]:
         batch_size = states.shape[0]
         maid_end = self.maid_feature_count
@@ -472,6 +597,65 @@ class UnifiedCombatPolicy(nn.Module):
             raise ValueError(
                 "episodic_memory was provided to a policy without memory conditioning"
             )
+        if self.command_conditioning_enabled:
+            if command_ids is None or tuple(command_ids.shape) != (
+                batch_size, len(COMMAND_CATEGORICAL_SIZES)
+            ):
+                raise ValueError(
+                    f"command_ids must have shape [{batch_size}, {len(COMMAND_CATEGORICAL_SIZES)}]"
+                )
+            if command_values is None or tuple(command_values.shape) != (
+                batch_size, COMMAND_NUMERIC_FEATURE_SIZE
+            ):
+                raise ValueError(
+                    f"command_values must have shape [{batch_size}, {COMMAND_NUMERIC_FEATURE_SIZE}]"
+                )
+            if torch.any(command_ids < 0) or any(
+                torch.any(command_ids[:, index] >= size)
+                for index, size in enumerate(COMMAND_CATEGORICAL_SIZES)
+            ):
+                raise ValueError("command categorical ID is outside its vocabulary")
+            if not torch.isfinite(command_values).all():
+                raise ValueError("command numeric values must be finite")
+            role_token = self.command_embeddings[0](command_ids[:, 0])
+            objective_token = self.command_embeddings[1](command_ids[:, 1])
+            target_token = (
+                self.command_embeddings[2](command_ids[:, 2])
+                + self.command_embeddings[3](command_ids[:, 3])
+            )
+            movement_token = (
+                self.command_embeddings[4](command_ids[:, 4])
+                + self.command_goal_projection(command_values[:, :2])
+            )
+            rules_token = (
+                self.command_embeddings[5](command_ids[:, 5])
+                + self.command_embeddings[6](command_ids[:, 6])
+                + self.command_rules_projection(command_values[:, 2:])
+            )
+            command_tokens = torch.stack(
+                (role_token, objective_token, target_token, movement_token, rules_token),
+                dim=1,
+            )
+            command_positions = torch.arange(
+                COMMAND_TOKEN_COUNT, device=states.device
+            ).unsqueeze(0)
+            command_tokens = command_tokens + self.command_position_embedding(command_positions)
+            memory = torch.cat((memory, command_tokens), dim=1)
+            memory_padding = torch.cat(
+                (
+                    memory_padding,
+                    torch.zeros(
+                        batch_size, COMMAND_TOKEN_COUNT,
+                        dtype=torch.bool, device=states.device
+                    ),
+                ),
+                dim=1,
+            )
+        elif command_ids is not None or command_values is not None:
+            raise ValueError(
+                "command tensors were provided to a policy without command conditioning"
+            )
+
         history_tokens = None
         history_padding = None
         history_available = None
@@ -522,6 +706,13 @@ class UnifiedCombatPolicy(nn.Module):
             history_available,
         )
 
+    def _apply_command_decoder_context(self, decoder_inputs: Tensor, memory: Tensor) -> Tensor:
+        if self.command_decoder_projection is None:
+            return decoder_inputs
+        command_memory = memory[:, -COMMAND_TOKEN_COUNT:, :]
+        command_context = self.command_decoder_projection(command_memory.mean(dim=1))
+        return decoder_inputs + command_context.unsqueeze(1)
+
     def _embed_previous_tokens(
         self,
         action_types: Tensor,
@@ -559,6 +750,8 @@ class UnifiedCombatPolicy(nn.Module):
         wait_ticks: Tensor,
         episodic_memory: Tensor | None = None,
         recent_history: Tensor | None = None,
+        command_ids: Tensor | None = None,
+        command_values: Tensor | None = None,
     ) -> dict[str, Tensor]:
         (
             memory,
@@ -574,6 +767,8 @@ class UnifiedCombatPolicy(nn.Module):
             equipment_counts,
             episodic_memory,
             recent_history,
+            command_ids,
+            command_values,
         )
 
         batch_size, sequence_length = action_types.shape
@@ -601,6 +796,7 @@ class UnifiedCombatPolicy(nn.Module):
             decoder_targets,
             decoder_waits,
         )
+        decoder_inputs = self._apply_command_decoder_context(decoder_inputs, memory)
         causal_mask = torch.triu(
             torch.ones(
                 sequence_length,
@@ -685,6 +881,8 @@ class UnifiedCombatPolicy(nn.Module):
         episodic_memory: Tensor | None = None,
         noise_scale: float | Tensor = 0.0,
         recent_history: Tensor | None = None,
+        command_ids: Tensor | None = None,
+        command_values: Tensor | None = None,
     ) -> list[dict[str, int | str]] | list[list[dict[str, int | str]]]:
         """Generate one sequence or a batch of sequences using shared decoder passes."""
         self.eval()
@@ -744,6 +942,8 @@ class UnifiedCombatPolicy(nn.Module):
                 equipment_counts,
                 episodic_memory,
                 recent_history,
+                command_ids,
+                command_values,
             )
         )
 
@@ -805,6 +1005,7 @@ class UnifiedCombatPolicy(nn.Module):
                 torch.tensor(target_prefixes, dtype=torch.long, device=device),
                 torch.tensor(wait_prefixes, dtype=torch.long, device=device),
             )
+            decoder_inputs = self._apply_command_decoder_context(decoder_inputs, memory)
             length = decoder_inputs.shape[1]
             causal_mask = torch.triu(
                 torch.ones(length, length, dtype=torch.bool, device=device), diagonal=1
@@ -1163,6 +1364,8 @@ def train_epoch(
             batch["wait_ticks"],
             batch.get("episodic_memory"),
             batch.get("recent_history"),
+            batch.get("command_ids") if model.command_conditioning_enabled else None,
+            batch.get("command_values") if model.command_conditioning_enabled else None,
         )
         loss = model.sequence_loss(outputs, batch, action_class_weights)
         loss.backward()
@@ -1214,11 +1417,64 @@ def evaluate(
             batch["wait_ticks"],
             batch.get("episodic_memory"),
             batch.get("recent_history"),
+            batch.get("command_ids") if model.command_conditioning_enabled else None,
+            batch.get("command_values") if model.command_conditioning_enabled else None,
         )
         loss = model.sequence_loss(outputs, batch, action_class_weights)
         total_loss += float(loss.item()) * batch["states"].shape[0]
         sample_count += batch["states"].shape[0]
     return total_loss / max(1, sample_count)
+
+
+@torch.no_grad()
+def evaluate_command_metrics(
+    model: UnifiedCombatPolicy,
+    loader: DataLoader,
+    device: torch.device,
+    action_class_weights: Tensor | None = None,
+) -> dict[str, float | int]:
+    """Return per-command teacher-forced loss and action-token accuracy."""
+    model.eval()
+    total_loss = 0.0
+    sample_count = 0
+    correct_actions = 0
+    action_count = 0
+    for raw_batch in loader:
+        batch = _move_batch(raw_batch, device)
+        outputs = model(
+            batch["states"],
+            batch["entity_type_indices"],
+            batch["terrain_block_indices"],
+            batch["equipment_item_indices"],
+            batch["equipment_counts"],
+            batch["action_types"],
+            batch["move_grid_x"],
+            batch["move_grid_z"],
+            batch["target_indices"],
+            batch["wait_ticks"],
+            batch.get("episodic_memory"),
+            batch.get("recent_history"),
+            batch.get("command_ids") if model.command_conditioning_enabled else None,
+            batch.get("command_values") if model.command_conditioning_enabled else None,
+        )
+        loss = model.sequence_loss(outputs, batch, action_class_weights)
+        batch_size = batch["states"].shape[0]
+        total_loss += float(loss.item()) * batch_size
+        sample_count += batch_size
+        mask = batch["action_mask"]
+        correct_actions += int(
+            (
+                outputs["action_types"].argmax(dim=-1)[mask]
+                == batch["action_types"][mask]
+            ).sum().item()
+        )
+        action_count += int(mask.sum().item())
+    return {
+        "samples": sample_count,
+        "loss": total_loss / max(1, sample_count),
+        "action_accuracy": correct_actions / max(1, action_count),
+        "action_tokens": action_count,
+    }
 
 
 def split_by_combat_episode(
@@ -1318,6 +1574,13 @@ def _build_action_class_weights(
 
 def train(args: argparse.Namespace) -> None:
     dataset = SequenceDataset(args.dataset)
+    if args.command_conditioning and not dataset.has_command_data:
+        raise ValueError(
+            "--command-conditioning requires at least one non-neutral command; "
+            f"records={len(dataset)} non_neutral={dataset.non_neutral_command_count} "
+            f"neutral={dataset.neutral_command_count}. Legacy JSONL conversion "
+            "creates neutral commands and cannot be used as command supervision."
+        )
     if dataset.states.shape[1] <= 0:
         raise ValueError("Dataset has no numeric input features")
 
@@ -1348,6 +1611,7 @@ def train(args: argparse.Namespace) -> None:
         encoder_layers=args.encoder_layers,
         decoder_layers=args.decoder_layers,
         recent_history_feature_size=RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+        command_conditioning_enabled=args.command_conditioning,
     ).to(device)
 
     training_indices, validation_indices, split_mode, episode_count = (
@@ -1394,6 +1658,18 @@ def train(args: argparse.Namespace) -> None:
         ),
         flush=True,
     )
+    if args.command_conditioning:
+        command_counts = {
+            name: int(len(indices))
+            for name, indices in command_family_indices(
+                dataset.command_ids, np.asarray(training_indices, dtype=np.int64)
+            ).items()
+        }
+        print(
+            "training_command_distribution "
+            + json.dumps(command_counts, sort_keys=True),
+            flush=True,
+        )
     print(
         f"validation_split={split_mode} episodes={episode_count} "
         f"training_samples={len(training_indices)} "
@@ -1459,6 +1735,22 @@ def train(args: argparse.Namespace) -> None:
             if validation_loader is not None
             else training_loss
         )
+        validation_command_metrics: dict[str, dict[str, float | int] | None] = {}
+        if args.command_conditioning and validation_loader is not None:
+            for command_name, command_indices in command_family_indices(
+                dataset.command_ids, np.asarray(validation_indices, dtype=np.int64)
+            ).items():
+                if len(command_indices) == 0:
+                    validation_command_metrics[command_name] = None
+                    continue
+                command_loader = DataLoader(
+                    Subset(dataset, command_indices.tolist()),
+                    batch_size=args.batch_size,
+                    shuffle=False,
+                )
+                validation_command_metrics[command_name] = evaluate_command_metrics(
+                    model, command_loader, device, action_class_weights
+                )
         epochs_completed = epoch
         epoch_elapsed = time.perf_counter() - epoch_started
         total_elapsed = time.perf_counter() - training_started
@@ -1467,7 +1759,9 @@ def train(args: argparse.Namespace) -> None:
         eta_seconds = average_epoch_seconds * remaining_epochs
         print(
             f"epoch={epoch}/{args.epochs} train_loss={training_loss:.6f} "
-            f"validation_loss={validation_loss:.6f} device={device} "
+            f"validation_loss={validation_loss:.6f} "
+            f"validation_command_metrics={json.dumps(validation_command_metrics, sort_keys=True)} "
+            f"device={device} "
             f"epoch_seconds={epoch_elapsed:.1f} "
             f"elapsed_seconds={total_elapsed:.1f} "
             f"eta_seconds={eta_seconds:.1f} "
@@ -1497,6 +1791,7 @@ def train(args: argparse.Namespace) -> None:
                     "encoder_layers": args.encoder_layers,
                     "decoder_layers": args.decoder_layers,
                     "recent_history_feature_size": RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
+                    "command_conditioning_enabled": args.command_conditioning,
                 },
                 "schema_version": dataset.schema_version,
                 "categorical_schema_version": dataset.categorical_schema_version,
@@ -1511,6 +1806,7 @@ def train(args: argparse.Namespace) -> None:
                     "END_SEQUENCE",
                 ],
                 "best_validation_loss": best_validation_loss,
+                "validation_command_metrics": validation_command_metrics,
                 "best_epoch": best_epoch,
                 "action_class_counts": training_action_counts.tolist(),
                 "action_class_weights": action_class_weights.detach().cpu().tolist(),
@@ -1522,9 +1818,12 @@ def train(args: argparse.Namespace) -> None:
                 dataset.schema_version,
                 dataset.categorical_schema_version,
                 dataset.schema_fingerprint,
+                COMMAND_SCHEMA_VERSION if args.command_conditioning else None,
             )
             if metadata is not None:
                 checkpoint["metadata"] = metadata
+            if args.command_conditioning:
+                checkpoint["command_schema_version"] = COMMAND_SCHEMA_VERSION
             torch.save(checkpoint, args.output)
         else:
             epochs_without_improvement += 1
@@ -1595,6 +1894,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--encoder-layers", type=int, default=3)
     parser.add_argument("--decoder-layers", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--command-conditioning", action="store_true", help="Train with Command Schema v1 conditioning; requires non-neutral command labels")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     return parser
 

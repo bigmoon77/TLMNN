@@ -42,6 +42,24 @@ class CheckpointMetadataTests(unittest.TestCase):
         self.assertEqual(resolved.model_format_version, CURRENT_MODEL_FORMAT_VERSION)
         self.assertEqual(resolved.metadata_source, "explicit_metadata")
 
+    def test_command_conditioned_metadata_requires_and_resolves_schema_v1(self):
+        checkpoint = self.make_legacy_checkpoint(7)
+        checkpoint["model_config"] = {"command_conditioning_enabled": True}
+        checkpoint["command_schema_version"] = 1
+        checkpoint["metadata"] = build_checkpoint_metadata(7, 2, "schema-7", 1)
+
+        resolved = resolve_checkpoint_version(checkpoint)
+
+        self.assertEqual(checkpoint["metadata"]["command_schema_version"], 1)
+        self.assertEqual(resolved.feature_schema_version, 7)
+
+    def test_command_conditioned_checkpoint_rejects_missing_or_mismatched_version(self):
+        checkpoint = self.make_legacy_checkpoint(7)
+        checkpoint["model_config"] = {"command_conditioning_enabled": True}
+        checkpoint["command_schema_version"] = 2
+        with self.assertRaisesRegex(CheckpointMetadataError, "requires command_schema_version"):
+            resolve_checkpoint_version(checkpoint)
+
     def test_v6_checkpoint_does_not_gain_new_metadata(self):
         self.assertIsNone(build_checkpoint_metadata(6, 2, "schema-6"))
 

@@ -11,6 +11,8 @@ from unified_combat_policy import (
     MOVE_TO_CELL,
     WAIT,
     UnifiedCombatPolicy,
+    count_non_neutral_commands,
+    command_family_indices,
     _build_action_class_weights,
     split_by_combat_episode,
     _select_action_index,
@@ -18,6 +20,112 @@ from unified_combat_policy import (
 
 
 class UnifiedCombatPolicyTests(unittest.TestCase):
+    def test_command_family_split_distinguishes_move_attack_and_hold(self):
+        command_ids = np.asarray([
+            [0, 2, 3, 0, 2, 4, 0],
+            [1, 1, 1, 0, 1, 1, 1],
+            [3, 1, 1, 0, 5, 2, 0],
+            [1, 2, 3, 0, 3, 1, 1],
+        ], dtype=np.int64)
+        groups = command_family_indices(command_ids)
+        self.assertEqual(groups["move_to_point"].tolist(), [])
+        self.assertEqual(groups["attack_target"].tolist(), [1])
+        self.assertEqual(groups["retreat"].tolist(), [])
+        self.assertEqual(groups["left_flank"].tolist(), [0])
+        self.assertEqual(groups["right_flank"].tolist(), [3])
+        self.assertEqual(groups["hold_ranged_preferred"].tolist(), [2])
+
+    def test_legacy_conversion_neutral_rows_do_not_count_as_command_supervision(self):
+        command_ids = np.zeros((3, 7), dtype=np.int64)
+        command_values = np.zeros((3, 5), dtype=np.float32)
+        command_values[:, 4] = 1.0 / 72000.0
+        self.assertEqual(count_non_neutral_commands(command_ids, command_values), (0, 3))
+        command_ids[1, 1] = 1
+        self.assertEqual(count_non_neutral_commands(command_ids, command_values), (1, 2))
+
+    def test_command_conditioning_adds_five_encoder_tokens(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+            command_conditioning_enabled=True,
+        )
+        states = torch.zeros(1, input_size)
+        entity_types = torch.zeros(1, 32, dtype=torch.long)
+        terrain_blocks = torch.zeros(1, 289, 3, dtype=torch.long)
+        equipment_items = torch.zeros(1, 4, dtype=torch.long)
+        equipment_counts = torch.zeros(1, 4)
+        command_ids = torch.tensor([[2, 1, 1, 5, 3, 2, 0]])
+        command_values = torch.tensor([[0.25, -0.25, 0.35, 0.9, 200.0 / 72000.0]])
+
+        memory, padding, _, _, _ = model.encode_environment(
+            states,
+            entity_types,
+            terrain_blocks,
+            equipment_items,
+            equipment_counts,
+            command_ids=command_ids,
+            command_values=command_values,
+        )
+
+        self.assertEqual(memory.shape[1], 1 + 32 + 289 + 4 + 5)
+        self.assertEqual(padding.shape, memory.shape[:2])
+        self.assertFalse(padding[0, -5:].any())
+
+    def test_command_context_is_injected_into_every_decoder_position(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+            command_conditioning_enabled=True,
+        )
+        decoder_inputs = torch.zeros(2, 3, 24)
+        memory = torch.randn(2, 1 + 32 + 289 + 4 + 5, 24)
+        conditioned = model._apply_command_decoder_context(decoder_inputs, memory)
+        self.assertEqual(conditioned.shape, decoder_inputs.shape)
+        self.assertTrue(torch.all(conditioned[:, 0, :] == conditioned[:, 1, :]))
+        self.assertFalse(torch.equal(conditioned, decoder_inputs))
+
+    def test_command_conditioning_requires_command_tensors(self):
+        input_size = 17 + 32 * 16 + 17 * 17 * 9
+        model = UnifiedCombatPolicy(
+            input_size=input_size,
+            maid_feature_count=17,
+            entity_vocabulary_size=3,
+            terrain_block_vocabulary_size=3,
+            equipment_vocabulary_size=3,
+            inventory_slot_count=4,
+            model_width=24,
+            attention_heads=4,
+            encoder_layers=1,
+            decoder_layers=1,
+            command_conditioning_enabled=True,
+        )
+        with self.assertRaisesRegex(ValueError, "command_ids"):
+            model.encode_environment(
+                torch.zeros(1, input_size),
+                torch.zeros(1, 32, dtype=torch.long),
+                torch.zeros(1, 289, 3, dtype=torch.long),
+                torch.zeros(1, 4, dtype=torch.long),
+                torch.zeros(1, 4),
+            )
+
     def test_legacy_entity_layout_remains_supported(self):
         input_size = 9 + 32 * 12 + 17 * 17 * 9
         model = UnifiedCombatPolicy(

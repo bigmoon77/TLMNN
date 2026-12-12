@@ -12,6 +12,10 @@ import struct
 from pathlib import Path
 from typing import Any
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from command_schema import CommandSchemaError, encode_command, neutral_command
+
 SUPPORTED_RECORD_VERSIONS = {1, 2}
 ACTION_TYPES = {"MOVE_TO_CELL": 0, "ATTACK_TARGET": 1, "WAIT": 2, "END_SEQUENCE": 3, "RAISE_SHIELD": 4, "LOWER_SHIELD": 5}
 MAX_STEPS = 32
@@ -233,7 +237,17 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
     if actions[-1][0] != ACTION_TYPES["END_SEQUENCE"]:
         raise ValueError("action sequence must end with END_SEQUENCE")
 
+    raw_command = record.get("command", neutral_command())
+    try:
+        command_ids, command_values = encode_command(raw_command)
+    except CommandSchemaError as exception:
+        raise ValueError(f"invalid command: {exception}") from exception
+
     state = validate_observation(record.get("observation"), schema, "observation")
+    if raw_command.get("target_kind") in ("hostile", "ally"):
+        command_target_slot = raw_command.get("target_slot")
+        if command_target_slot >= len(state["entity_types"]):
+            raise ValueError("command target_slot is outside the observed entity slots")
     for index, (action_id, _, _, target_index, _) in enumerate(actions):
         if action_id == ACTION_TYPES["ATTACK_TARGET"] and target_index >= len(state["entity_types"]):
             raise ValueError(f"actions[{index}] targetIndex is outside the observed entity slots")
@@ -251,6 +265,8 @@ def parse_record(record: Any, schema: dict[str, Any]) -> dict[str, Any]:
         "reward": float(reward),
         "terminal": terminal,
         "actions": actions,
+        "command_ids": command_ids,
+        "command_values": command_values,
         "state": state,
         "next_state": next_state,
     }
@@ -363,6 +379,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
     states = allocate_array((sample_count, input_size), np.float32)
     next_states = allocate_array((sample_count, input_size), np.float32)
     action_types = allocate_array((sample_count, MAX_STEPS), np.int8)
+    command_ids = allocate_array((sample_count, 7), np.int64)
+    command_values = allocate_array((sample_count, 5), np.float32)
     move_grid_x = allocate_array((sample_count, MAX_STEPS), np.int8)
     move_grid_z = allocate_array((sample_count, MAX_STEPS), np.int8)
     target_indices = allocate_array((sample_count, MAX_STEPS), np.int16, -1)
@@ -395,6 +413,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
             continue
         state = record["state"]
         next_state = record["next_state"]
+        command_ids[row] = record["command_ids"]
+        command_values[row] = record["command_values"]
         states[row] = state["values"]
         if next_state is not None:
             next_states[row] = next_state["values"]
@@ -492,6 +512,8 @@ def convert_dataset(input_path: Path, schema_path: Path, output_path: Path, stri
         "states": states,
         "next_states": next_states,
         "action_types": action_types,
+        "command_ids": command_ids,
+        "command_values": command_values,
         "move_grid_x": move_grid_x,
         "move_grid_z": move_grid_z,
         "target_indices": target_indices,

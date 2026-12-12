@@ -30,6 +30,12 @@ from unified_combat_policy import (
     RECENT_SEQUENCE_HISTORY_FEATURE_SIZE,
 )
 from memory_conditioning import EpisodicMemoryRuntime
+from command_schema import (
+    COMMAND_SCHEMA_VERSION,
+    CommandSchemaError,
+    encode_command,
+    neutral_command,
+)
 
 
 class InferenceError(ValueError):
@@ -64,6 +70,11 @@ class UnifiedPolicyInference:
             ) from exception
 
         self.model_config = checkpoint["model_config"]
+        self.command_conditioning_enabled = bool(
+            self.model_config.get("command_conditioning_enabled", False)
+        )
+        if self.command_conditioning_enabled and checkpoint.get("command_schema_version") != COMMAND_SCHEMA_VERSION:
+            raise InferenceError("command-conditioned checkpoint has an unsupported command schema version")
         self.schema_version = checkpoint_version.feature_schema_version
         self.categorical_schema_version = checkpoint_version.categorical_schema_version
         self.schema_fingerprint = checkpoint_version.schema_fingerprint
@@ -157,6 +168,8 @@ class UnifiedPolicyInference:
         items = []
         counts = []
         histories = []
+        command_ids = []
+        command_values = []
         stochastic = []
         noises = []
         game_times = []
@@ -186,6 +199,15 @@ class UnifiedPolicyInference:
             ):
                 raise InferenceError("numeric values must all be finite numbers")
             states.append(np.asarray(values, dtype=np.float32))
+            raw_command = obs.get("command", neutral_command())
+            try:
+                encoded_command, encoded_values = encode_command(raw_command)
+            except CommandSchemaError as exception:
+                raise InferenceError(f"invalid command: {exception}") from exception
+            if not self.command_conditioning_enabled and raw_command != neutral_command():
+                raise InferenceError("non-neutral command requires a command-conditioned checkpoint")
+            command_ids.append(encoded_command)
+            command_values.append(encoded_values)
             entity_ids = self._string_list(obs, "entityTypeIds", MAX_ENTITY_TARGETS)
             if len(entity_ids) > MAX_ENTITY_TARGETS:
                 raise InferenceError(
@@ -301,6 +323,8 @@ class UnifiedPolicyInference:
         item_t = torch.from_numpy(np.stack(items)).to(self.device)
         count_t = torch.from_numpy(np.stack(counts)).to(self.device)
         history_t = torch.from_numpy(np.stack(histories)).to(self.device)
+        command_ids_t = torch.from_numpy(np.asarray(command_ids, dtype=np.int64)).to(self.device)
+        command_values_t = torch.from_numpy(np.asarray(command_values, dtype=np.float32)).to(self.device)
         prep_ms = (time.perf_counter() - started) * 1000.0
 
         memory_started = time.perf_counter()
@@ -343,6 +367,8 @@ class UnifiedPolicyInference:
                     if int(self.model_config.get("recent_history_feature_size", 0)) > 0
                     else None
                 ),
+                command_ids=command_ids_t if self.command_conditioning_enabled else None,
+                command_values=command_values_t if self.command_conditioning_enabled else None,
             )
         if len(observations) == 1 and actions and isinstance(actions[0], dict):
             actions = [actions]

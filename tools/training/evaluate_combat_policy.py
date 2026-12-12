@@ -42,6 +42,12 @@ def _safe_load_checkpoint(path: Path) -> dict[str, Any]:
     if missing:
         raise ValueError("checkpoint is missing fields: " + ", ".join(missing))
     resolve_checkpoint_version(checkpoint)
+    model_config = checkpoint.get("model_config", {})
+    if bool(model_config.get("command_conditioning_enabled", False)):
+        raise ValueError(
+            "evaluate_combat_policy.py does not support Command-conditioned checkpoints; "
+            "use command-conditioned BC validation and Command Swap Test tooling."
+        )
     return checkpoint
 
 

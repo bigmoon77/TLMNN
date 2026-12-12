@@ -856,6 +856,16 @@ public final class UnifiedCombatSequenceExecutor {
         }
     }
 
+    /** Stop the current sequence when its command expires before the sequence ends. */
+    public void cancelForCommandExpiry(EntityMaid maid) {
+        cancel(maid, "command duration expired");
+    }
+
+    /** Stop the current sequence when its command's stable target identity is lost. */
+    public void cancelForCommandTargetLoss(EntityMaid maid) {
+        cancel(maid, "command target disappeared or changed kind");
+    }
+
     public void onMaidUnloaded(UUID maidUuid) {
         cancel(maidUuid, "maid unloaded");
         rangedCooldowns.remove(maidUuid);

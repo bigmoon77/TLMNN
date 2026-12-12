@@ -33,8 +33,8 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 
 | フィールド | 型・候補 | 意味 |
 |---|---|---|
-| `role` | `assault`, `flanker`, `guard` | 個体の役割 |
-| `objective` | `attack_target`, `move_to_point`, `protect_ally` | 達成目標 |
+| `role` | `none`, `assault`, `flanker`, `guard` | 個体の役割 |
+| `objective` | `none`, `attack_target`, `move_to_point`, `protect_ally` | 達成目標 |
 | `target_kind` | `none`, `hostile`, `ally`, `position` | 対象種別 |
 | `target_slot` | int、対象なしは -1 | 現在の観測スロット。観測ごとに再解決する |
 | `goal_dx`, `goal_dz` | float、個体基準 | 相対目標位置。ワールド絶対座標を入力しない |
@@ -65,9 +65,9 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 }
 ```
 
-- target_slotは固定IDではない。各観測で対象を再解決し、対象消失・死亡・味方化時はCommandを無効化または再要求する。
-- 指示の期限切れ、目標達成、対象消失、新しい指示による置換を明示的に扱う。
-- 初期カリキュラムは `move_to_point`、`attack_target`、`hold + ranged_preferred` の3種に絞る。
+- target_slotは固定IDではない。Javaランタイムでは発行時のEntity UUIDを保持し、各観測のnearbyEntitiesで現在slotへ再解決する。対象消失・死亡・対象種別不一致時はCommandを無効化し、実行中系列も停止する。
+- 指示の期限切れは残りtickへ変換し、期限到達時は実行中系列も停止する。目標地点は発行時の絶対座標を保持し、各観測時にメイド位置との差分へ変換する。新しい指示による置換は次の系列境界で反映する。
+- 初期教師は `move_to_point`、`attack_target`、`retreat`、`left_flank`、`right_flank`、`hold + ranged_preferred` の6ファミリーを生成する。
 ## 2. Command Token 条件付け
 
 ### 推奨構造
@@ -79,8 +79,19 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 3. 必要なフィールドをまとめ、固定長のCommand Token列（例：ROLE、OBJECTIVE、TARGET、MOVEMENT、RULES）を構成する。
 4. Command Tokenを既存環境トークン列へ追加し、同じEnvironment Encoderで融合する。
 5. 既存DecoderはEncoder出力をCross-Attentionで参照し、従来通りAction Typeと引数を生成する。
+6. Command条件付きモデルでは、5個のCommand Tokenのpooled contextをDecoder入力にも加算し、長い環境memoryの中でCommand Tokenが無視される問題を抑える。
 
 最初はCommand Token方式を採用する。別個のCross-Attentionブロックを追加する必要はない。Command専用Cross-Attentionは、後でCommand長や複数指示が増えてから比較する。
+
+### 実装済みCommand Tokenのテンソル契約
+
+- categorical IDs: `[batch, 7]`（role、objective、target_kind、target_slot、approach、engagement、allow_melee）
+- normalized numeric values: `[batch, 5]`（goal_dx、goal_dz、retreat_health_ratio、priority、duration_ticks）
+- Encoderに追加する固定5トークン：ROLE、OBJECTIVE、TARGET、MOVEMENT、RULES
+- 目標相対オフセットは±16ブロックで正規化し、duration_ticksは最大72,000 tickで正規化する。
+- Commandなしは明示的なneutral commandで表現する。Command非対応の旧checkpointに非neutral commandを送ると推論workerが拒否する。
+- Pythonは未知フィールドを拒否し、Javaは型付きCommand recordにより未知フィールドを生成できない。neutral判定はSchema検証・正規化後にcanonical neutralと完全一致する場合だけ成立する。
+- Command Schema v1は未知フィールドを拒否する。Javaは型付きrecordから既知フィールドのみを送信し、Pythonは入力辞書の余剰キーを拒否する。neutral判定は検証・正規化後に全フィールドがcanonical neutral値と一致する場合のみ成立する。
 
 ### 実装上の注意
 
@@ -95,6 +106,8 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 
 ### 教師の役割
 
+実装：tools/dataset/generate_command_teacher.py。入力の観測JSONLを読み、既存recordを破壊せず、Commandをtop-level commandに付けた新しい教師JSONLを生成する。無効ラベルは.invalid.jsonl、集計は.report.jsonに分離する。変換は py tools/dataset/generate_command_teacher.py --input <recorded.jsonl> --schema <combat_feature_schema.json> --output <command_teacher.jsonl> で行う。
+
 教師は「最適な戦術」を発見する必要はない。Commandと現在観測から、Commandに適合する正解行動系列を決定論的に作る。まずMinecraft内で安全に再現できる単純な3指示を扱う。
 
 | Command | 教師ラベルの方針 |
@@ -102,16 +115,20 @@ Commandは自然言語で保存せず、固定語彙と数値フィールドか�
 | `move_to_point` | 目標相対位置へ、17x17地形グリッド上の安全な隣接セル列を出す |
 | `attack_target` | 指定された有効な敵を選び、必要なら接近してATTACK_TARGET |
 | `hold + ranged_preferred` | 射程条件を満たす位置を維持し、近接禁止なら接近攻撃を出さない |
+| `retreat` | 対象との相対位置から安全な離脱セルを選び、移動系列を出す |
+| `left_flank` / `right_flank` | 対象の相対位置から左右の側面目標を計算し、地形グリッドで経路を作る |
 
 - 教師は既存の行動語彙（MOVE_TO_CELL、ATTACK_TARGET、WAIT、END_SEQUENCE等）だけを使用する。
 - 毎サンプルにCommand、観測、教師系列、Command有効性、教師ルールversionを保存する。
-- 無効・矛盾したCommand、対象不在、到達不能目標は黙って成功扱いにせず、invalid理由を記録して学習対象から除外するか、明示的な安全待機ラベルにする。
+- 無効・矛盾したCommand、対象不在、到達不能目標は黙って成功扱いにせず、invalid理由を.invalid.jsonlとreportへ記録し、学習対象から除外する。
+- hostile判定は現在のserialized observationに敵対属性が含まれないため、教師は既知のvanilla hostile entity IDだけを採用する。未知のmodded entity IDは推測せずinvalidにする。modded hostileを教師化するには観測schemaへhostile属性を追加する必要がある。
+- hold + ranged_preferredは遠隔武器装備と弾薬を両方確認した場合だけ教師化する。今回の99観測サンプルでは条件成立が0件であり、ranged教師データは未収集。
 - 同じ観測に複数Commandを割り当てるペアを作り、Commandが違うと行動も変わる教師データを確保する。
 - 学習・検証・テストは同一tickや同一エピソードが分割をまたがないように分離する。
 
 ### 保存・変換
 
-Commandデータは既存の系列データ契約を拡張する。実装時は `CombatSequenceExperience.java`、`CombatSequenceExperienceStorage.java`、`CombatSequenceRecorder.java` と `tools/dataset/prepare_sequence_dataset.py` を合わせて変更する。既存JSONLを破壊的に書き換えず、新しいrecord schema/versionまたは独立したCommand付きデータセットを用意する。
+Commandデータは既存の系列データ契約を拡張する。現在は独立したCommand付きJSONLを出力し、既存JSONLを上書きしない。prepare_sequence_dataset.pyはtop-level commandを検証してNPZへ格納する。実装時は `CombatSequenceExperience.java`、`CombatSequenceExperienceStorage.java`、`CombatSequenceRecorder.java` と `tools/dataset/prepare_sequence_dataset.py` を合わせて変更する。既存JSONLを破壊的に書き換えず、新しいrecord schema/versionまたは独立したCommand付きデータセットを用意する。
 
 現在の `CombatSequenceDemonstrationRecorder.java` は標準TLM AIの観測記録用である。Commandを受け取って教師系列を生成する機能とは区別する。教師ロジックは新規の専用クラス（例：`CommandFollowingTeacher.java`）に分離し、ゲーム状態アクセスは論理サーバースレッド上で行う。
 ## 4. 指示条件付き Behavior Cloning
@@ -119,7 +136,7 @@ Commandデータは既存の系列データ契約を拡張する。実装時は 
 1. Command付きJSONLを検証し、観測・Command Token・行動系列・maskをNPZへ変換する。
 2. `SequenceDataset` にCommandフィールドを追加し、shape・語彙・数値範囲・NULL_COMMAND・対象slotを検証する。
 3. `UnifiedCombatPolicy` のforward/生成/teacher-forced lossにCommand入力を渡す。既存の行動タイプと条件付き引数headの損失設計を維持する。
-4. train/validationをエピソード単位で分離し、Command種類別のlossと行動精度を出す。訓練データ上の精度を汎化性能と呼ばない。
+4. train/validationをエピソード単位で分離し、6 Commandファミリー別のteacher-forced lossとAction Type token accuracyを出す。訓練データ上の精度を汎化性能と呼ばない。
 5. まず3種類のCommandでBCを行い、Commandなしベースラインと比較する。
 6. BC checkpointを別ファイルへ出力し、既存の本番checkpointを直接上書きしない。metadata・schema fingerprint・Command versionを検証してから候補として扱う。
 
@@ -152,7 +169,7 @@ BCが合格する前にRLを混ぜない。RLは指示を学ぶための代替�
 - 禁止行動数、無効Command率、END_SEQUENCE率
 - deterministic推論と複数seedのstochastic推論を分けた結果
 
-同じ行動が出たという理由だけで即失敗としない。環境上その行動しか安全に有効でないケースがあるため、教師の期待行動と実行可能な行動集合を併記する。Commandを変えたとき、Command関連の行動分布・状態進展が期待方向に変化するかを評価する。
+実装：tools/training/command_swap_test.py。同じ観測・seedに対し、最大8手の生成でattack/retreat、free/ranged_preferred、left/right flankの3ペアを比較する。validation splitからunique gameTimeごとに最大32観測を選び、Command variantsによる件数水増しを防ぐ。最初の行動・系列の変化に加え、全生成stepのAction Type確率分布の最大絶対差も記録する。materialな分布差の閾値は0.01。同じ行動が出たという理由だけで即失敗としない。環境上その行動しか安全に有効でないケースがあるため、教師の期待行動と実行可能な行動集合を併記する。Commandを変えたとき、Command関連の行動分布・状態進展が期待方向に変化するかを評価する。
 
 ## 6. 合格基準
 
@@ -174,30 +191,33 @@ BCが合格する前にRLを混ぜない。RLは指示を学ぶための代替�
 
 ## 7. 実装順序チェックリスト
 
+> 実装進捗（2026-12-12）：Phase 0〜3の実装、実ゲーム由来477系列のBC学習、99エピソードのtrain/validation分離、validationから32 unique gameTime観測を使ったoffline Swap Testまで完了。validationはattack 100%、move 98.8%、retreat 73.7%、left flank 82.4%、right flank 84.3%。ranged-preferredは抽出した元データに装備条件を満たす観測がなく教師0件。Swap Testは96比較中96で確率分布差0.01以上。行動系列の変化率はattack/retreat 56.3%、free/ranged_preferred 34.4%（ranged側は教師なしのOOD条件）、left/right flank 0%。Command感度は確認できたが左右flankの行動系列が分岐せず、行動追従ゲート未達。独立test split、ゲーム内closed-loop評価、Commandなしベースライン比較は未実施。Phase 4は未着手。
+
 ### Phase 0：契約と互換性
-- [ ] Command Schema v1とenum語彙を確定する。
-- [ ] NULL_COMMAND、期限切れ、対象消失、Command置換時の動作を定義する。
-- [ ] 既存checkpoint/JSONLを保護し、新しいschema/versionを決める。
+- [x] Command Schema v1とenum語彙を確定する。
+- [x] NULL_COMMAND、期限切れ、対象UUID再解決、対象消失、Command置換時の動作を定義・実装する。
+- [x] 既存checkpoint/JSONLを保護し、新しいschema/versionを決める。
 
 ### Phase 1：Commandをモデルへ渡す
-- [ ] CommandのJava表現・JSON検証を実装する。
-- [ ] 推論要求にCommandを追加する（`UnifiedCombatInferenceRuntime.java` → `inference_worker.py`）。
-- [ ] Command Embedding/Tokenを `UnifiedCombatPolicy` Encoder入力へ追加する。
-- [ ] 学習・推論・評価の入力順序とshapeを一致させる。
-- [ ] checkpoint metadataと旧checkpoint互換テストを追加する。
+- [x] CommandのJava表現・JSON検証を実装する。
+- [x] 推論要求にCommandを追加する（`UnifiedCombatInferenceRuntime.java` → `inference_worker.py`）。
+- [x] Command Embedding/Tokenを `UnifiedCombatPolicy` Encoder入力へ追加する。
+- [x] BC学習・推論の入力順序とshapeを一致させる（既存の汎用評価CLIはCommand対応前に入口で拒否する）。
+- [x] checkpoint metadataと旧checkpoint互換テストを追加する。
 
 ### Phase 2：教師データ
-- [ ] 3種類のルールベース教師を実装する。
-- [ ] Command付き系列を新しいデータ契約で保存する。
-- [ ] dataset converterと `SequenceDataset` を拡張する。
-- [ ] invalid/矛盾Commandと教師生成失敗を記録する。
-- [ ] エピソード単位のtrain/validation/test分離を確認する。
+- [x] 6ファミリー（move/attack/retreat/left/right/hold-ranged）のルールベース教師を実装する。
+- [x] Command付き系列を独立JSONLのtop-level commandとして保存し、既存JSONLを保護する。
+- [x] dataset converterと `SequenceDataset` を拡張する。
+- [x] invalid/矛盾Commandと教師生成失敗を.invalid.jsonl/reportへ記録する。
+- [x] train/validationをgameTime gap単位で分離し、同一tickのCommand variantsを同じsplitへ置く（99 episodes）。
+- [ ] 独立test splitを用意する。
 
 ### Phase 3：BCと評価
-- [ ] Command条件付きteacher-forced lossを実装する。
-- [ ] Command種類別のloss/精度をログに出す。
-- [ ] Command Swap Testを自動化する。
-- [ ] held-out環境で合格基準を測定する。
+- [x] Command条件付きteacher-forced lossをBC train/evaluateへ接続する。
+- [x] 6 Commandファミリー別のvalidation loss/Action Type token accuracyをログ・checkpointへ保存する。
+- [x] deterministic Command Swap Testを自動化し、action sequenceと確率分布差をJSON reportへ保存する。
+- [ ] held-out実データを使ったoffline測定は実施済み。ゲーム内closed-loopで合格基準を測定する。
 - [ ] 旧モデル・Commandなし・Command条件付きモデルを比較する。
 
 ### Phase 4：RL（BC合格後のみ）

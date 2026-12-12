@@ -4,6 +4,8 @@ import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
 
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -12,8 +14,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -31,6 +35,7 @@ public final class UnifiedCombatInferenceRuntime {
     private static final int METRICS_INTERVAL_TICKS = 100;
 
     private final Set<UUID> inFlightMaids = new HashSet<>();
+    private final Map<UUID, ActiveCommand> activeCommands = new ConcurrentHashMap<>();
     private final AtomicBoolean firstInferenceAnnounced = new AtomicBoolean(false);
     private volatile UnifiedPolicyProcess policyProcess;
     private volatile UnifiedPolicyProcess candidateProcess;
@@ -44,6 +49,17 @@ public final class UnifiedCombatInferenceRuntime {
     private volatile Path resolvedWorkerScriptPath;
     private volatile Path episodicQueryCheckpointPath;
     private volatile Path episodicMemoryPath;
+
+    // Runtime-only identity and absolute goal are kept outside the model schema.
+    // The model receives a freshly resolved observation slot and maid-relative goal each capture.
+    private record ActiveCommand(
+            CommandFollowingCommand command,
+            long issuedGameTime,
+            UUID targetUuid,
+            double goalX,
+            double goalZ
+    ) {
+    }
     private int tickCounter;
     private int metricsTickCounter;
     private long metricsWindowStartedNanos;
@@ -65,6 +81,44 @@ public final class UnifiedCombatInferenceRuntime {
     private double responseParseMillis;
 
     private UnifiedCombatInferenceRuntime() {
+    }
+
+    /**
+     * Assign a command using stable runtime references. Entity targets require their UUID;
+     * POSITION commands require an absolute world-space goal captured at issue time.
+     */
+    public void setCommand(
+            EntityMaid maid,
+            CommandFollowingCommand command,
+            UUID targetUuid,
+            double goalX,
+            double goalZ
+    ) {
+        if (maid == null || command == null) {
+            throw new IllegalArgumentException("maid and command are required");
+        }
+        boolean entityTarget = command.targetKind() == CommandFollowingCommand.TargetKind.HOSTILE
+                || command.targetKind() == CommandFollowingCommand.TargetKind.ALLY;
+        if (entityTarget && targetUuid == null) {
+            throw new IllegalArgumentException("entity-target commands require targetUuid");
+        }
+        if (!entityTarget && targetUuid != null) {
+            throw new IllegalArgumentException("targetUuid is only valid for entity-target commands");
+        }
+        if (command.targetKind() == CommandFollowingCommand.TargetKind.POSITION
+                && (!Double.isFinite(goalX) || !Double.isFinite(goalZ))) {
+            throw new IllegalArgumentException("position commands require finite absolute goal coordinates");
+        }
+        activeCommands.put(
+                maid.getUUID(),
+                new ActiveCommand(command, maid.level().getGameTime(), targetUuid, goalX, goalZ)
+        );
+    }
+
+    public void clearCommand(UUID maidUuid) {
+        if (maidUuid != null) {
+            activeCommands.remove(maidUuid);
+        }
     }
 
     public void start(MinecraftServer minecraftServer) {
@@ -256,6 +310,22 @@ public final class UnifiedCombatInferenceRuntime {
         // is unavailable or new inference is temporarily disabled.
         for (EntityMaid activeMaid : MaidObservationManager.INSTANCE.getTrackedMaids()) {
             if (UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(activeMaid.getUUID())) {
+                ActiveCommand activeCommand = activeCommands.get(activeMaid.getUUID());
+                if (activeCommand != null) {
+                    long elapsedTicks = Math.max(
+                            0L, activeMaid.level().getGameTime() - activeCommand.issuedGameTime()
+                    );
+                    if (elapsedTicks >= activeCommand.command().durationTicks()) {
+                        activeCommands.remove(activeMaid.getUUID(), activeCommand);
+                        UnifiedCombatSequenceExecutor.INSTANCE.cancelForCommandExpiry(activeMaid);
+                        continue;
+                    }
+                    if (!isCommandTargetPresent(activeMaid, activeCommand)) {
+                        activeCommands.remove(activeMaid.getUUID(), activeCommand);
+                        UnifiedCombatSequenceExecutor.INSTANCE.cancelForCommandTargetLoss(activeMaid);
+                        continue;
+                    }
+                }
                 UnifiedCombatSequenceExecutor.INSTANCE.tick(activeMaid);
             }
         }
@@ -291,7 +361,8 @@ public final class UnifiedCombatInferenceRuntime {
                 long encodeElapsedNanos,
                 boolean stochastic,
                 double noiseScale,
-                List<List<Double>> recentHistory
+                List<List<Double>> recentHistory,
+                CommandFollowingCommand command
         ) {
         }
 
@@ -321,6 +392,44 @@ public final class UnifiedCombatInferenceRuntime {
                 boolean stochastic = (policyTask.isStochasticExploration()
                         && learningMode != LearningMode.INFERENCE_ONLY)
                         || (noiseScale == 0.0 && learningMode == LearningMode.CONTINUOUS);
+                ActiveCommand activeCommand = activeCommands.get(maidUuid);
+                CommandFollowingCommand command = CommandFollowingCommand.none();
+                if (activeCommand != null) {
+                    long elapsedTicks = Math.max(0L, observation.gameTime() - activeCommand.issuedGameTime());
+                    if (elapsedTicks >= activeCommand.command().durationTicks()) {
+                        activeCommands.remove(maidUuid, activeCommand);
+                    } else {
+                        int resolvedTargetSlot = resolveCommandTargetSlot(
+                                maid, observation, activeCommand
+                        );
+                        boolean needsEntityTarget = activeCommand.targetUuid() != null;
+                        if (needsEntityTarget && resolvedTargetSlot < 0) {
+                            activeCommands.remove(maidUuid, activeCommand);
+                            MaidMind.LOGGER.warn(
+                                    "[UnifiedPolicy] Command invalidated because target disappeared or changed kind: maid={} target={}",
+                                    maidUuid, activeCommand.targetUuid()
+                            );
+                        } else {
+                            double goalDx = 0.0;
+                            double goalDz = 0.0;
+                            if (activeCommand.command().targetKind()
+                                    == CommandFollowingCommand.TargetKind.POSITION) {
+                                goalDx = clampGoalOffset(activeCommand.goalX() - maid.getX());
+                                goalDz = clampGoalOffset(activeCommand.goalZ() - maid.getZ());
+                            }
+                            int remainingTicks = (int) Math.max(
+                                    1L, activeCommand.command().durationTicks() - elapsedTicks
+                            );
+                            CommandFollowingCommand original = activeCommand.command();
+                            command = new CommandFollowingCommand(
+                                    original.commandSchemaVersion(), original.role(), original.objective(),
+                                    original.targetKind(), resolvedTargetSlot, goalDx, goalDz,
+                                    original.approach(), original.engagement(), original.allowMelee(),
+                                    original.retreatHealthRatio(), original.priority(), remainingTicks
+                            );
+                        }
+                    }
+                }
                 inFlightMaids.add(maidUuid);
                 pendingRequests.add(new PendingRequest(
                         maid,
@@ -331,7 +440,8 @@ public final class UnifiedCombatInferenceRuntime {
                         encodeElapsedNanos,
                         stochastic,
                         noiseScale,
-                        RecentSequenceHistory.get(maidUuid)
+                        RecentSequenceHistory.get(maidUuid),
+                        command
                 ));
             } catch (RuntimeException exception) {
                 MaidMind.LOGGER.warn(
@@ -351,7 +461,8 @@ public final class UnifiedCombatInferenceRuntime {
                         pendingRequest.encoded(),
                         pendingRequest.stochastic(),
                         pendingRequest.noiseScale(),
-                        pendingRequest.recentHistory()
+                        pendingRequest.recentHistory(),
+                        pendingRequest.command()
                 ).whenComplete((inferenceResult, exception) -> {
                     try {
                         long callbackReceivedNanos = System.nanoTime();
@@ -648,8 +759,60 @@ public final class UnifiedCombatInferenceRuntime {
         }
     }
 
+    private int resolveCommandTargetSlot(
+            EntityMaid maid,
+            CombatObservation observation,
+            ActiveCommand activeCommand
+    ) {
+        if (activeCommand.targetUuid() == null) {
+            return -1;
+        }
+        for (int index = 0; index < observation.nearbyEntities().size(); index++) {
+            CombatObservation.EntityObservation entity = observation.nearbyEntities().get(index);
+            if (!activeCommand.targetUuid().equals(entity.uuid())) {
+                continue;
+            }
+            if (activeCommand.command().targetKind() == CommandFollowingCommand.TargetKind.HOSTILE
+                    && entity.hostile() && !entity.allied()) {
+                return index;
+            }
+            if (activeCommand.command().targetKind() == CommandFollowingCommand.TargetKind.ALLY
+                    && entity.allied()) {
+                return index;
+            }
+            return -1;
+        }
+        return -1;
+    }
+
+    private boolean isCommandTargetPresent(EntityMaid maid, ActiveCommand activeCommand) {
+        if (activeCommand.targetUuid() == null) {
+            return true;
+        }
+        List<LivingEntity> candidates = maid.level().getEntitiesOfClass(
+                LivingEntity.class,
+                maid.getBoundingBox().inflate(CombatObservation.DEFAULT_ENTITY_RADIUS),
+                entity -> activeCommand.targetUuid().equals(entity.getUUID())
+                        && entity.isAlive() && !entity.isRemoved()
+        );
+        if (candidates.isEmpty()) {
+            return false;
+        }
+        LivingEntity target = candidates.get(0);
+        if (activeCommand.command().targetKind() == CommandFollowingCommand.TargetKind.HOSTILE) {
+            return target instanceof Enemy && !maid.isAlliedTo(target);
+        }
+        return target instanceof EntityMaid || maid.isAlliedTo(target) || target == maid.getOwner();
+    }
+
+    private double clampGoalOffset(double value) {
+        return Math.max(-CommandFollowingCommand.MAX_GOAL_OFFSET,
+                Math.min(CommandFollowingCommand.MAX_GOAL_OFFSET, value));
+    }
+
     public void onMaidUnloaded(UUID maidUuid) {
         inFlightMaids.remove(maidUuid);
+        activeCommands.remove(maidUuid);
         UnifiedCombatSequenceExecutor.INSTANCE.onMaidUnloaded(maidUuid);
     }
 
@@ -674,6 +837,7 @@ public final class UnifiedCombatInferenceRuntime {
         tickCounter = 0;
         resetMetrics();
         inFlightMaids.clear();
+        activeCommands.clear();
         UnifiedCombatSequenceExecutor.INSTANCE.clear();
         if (currentProcess != null) {
             currentProcess.close();

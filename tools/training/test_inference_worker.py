@@ -63,6 +63,77 @@ class UnifiedPolicyInferenceTests(unittest.TestCase):
             "inventoryCounts": [1],
         }
 
+    def test_command_conditioned_checkpoint_accepts_command_payload(self):
+        input_size = 9 + 32 * 12 + 17 * 17 * 9
+        model_config = {
+            "input_size": input_size,
+            "maid_feature_count": 9,
+            "entity_vocabulary_size": 2,
+            "terrain_block_vocabulary_size": 2,
+            "equipment_vocabulary_size": 2,
+            "inventory_slot_count": 4,
+            "model_width": 32,
+            "attention_heads": 4,
+            "encoder_layers": 1,
+            "decoder_layers": 1,
+            "command_conditioning_enabled": True,
+        }
+        model = UnifiedCombatPolicy(**model_config)
+        checkpoint_path = Path(self.temporary_directory.name) / "command-policy.pt"
+        torch.save({
+            "model_state_dict": model.state_dict(),
+            "model_config": model_config,
+            "schema_version": 2,
+            "categorical_schema_version": 2,
+            "schema_fingerprint": "test-schema",
+            "command_schema_version": 1,
+            "entity_type_vocabulary": ["<padding>", "minecraft:zombie"],
+            "terrain_block_vocabulary": ["<padding>", "minecraft:stone"],
+            "equipment_vocabulary": ["<padding>", "minecraft:iron_sword"],
+        }, checkpoint_path)
+        inference = UnifiedPolicyInference(checkpoint_path, "cpu")
+        observation = self.make_observation()
+        observation["command"] = {
+            "command_schema_version": 1,
+            "role": "flanker",
+            "objective": "attack_target",
+            "target_kind": "hostile",
+            "target_slot": 0,
+            "goal_dx": 2.0,
+            "goal_dz": -1.0,
+            "approach": "right_flank",
+            "engagement": "ranged_preferred",
+            "allow_melee": False,
+            "retreat_health_ratio": 0.35,
+            "priority": 0.9,
+            "duration_ticks": 200,
+        }
+
+        response = inference.predict(observation)
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["actions"][-1]["actionType"], "END_SEQUENCE")
+
+    def test_legacy_checkpoint_rejects_non_neutral_command(self):
+        observation = self.make_observation()
+        observation["command"] = {
+            "command_schema_version": 1,
+            "role": "assault",
+            "objective": "move_to_point",
+            "target_kind": "position",
+            "target_slot": -1,
+            "goal_dx": 1.0,
+            "goal_dz": 0.0,
+            "approach": "direct",
+            "engagement": "free",
+            "allow_melee": True,
+            "retreat_health_ratio": 0.0,
+            "priority": 0.5,
+            "duration_ticks": 100,
+        }
+        with self.assertRaisesRegex(InferenceError, "requires a command-conditioned checkpoint"):
+            self.inference.predict(observation)
+
     def test_legacy_checkpoint_version_is_resolved(self):
         self.assertEqual(self.inference.model_format_version, 0)
         self.assertEqual(
