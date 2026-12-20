@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -44,6 +45,8 @@ public final class ArenaController {
     public static final int HALF = 20;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
+    /** Full ammo stacks given per required ammo item for an arena arm weapon. */
+    private static final int ARM_AMMO_STACKS = 4;
 
     private final List<Arena> arenas = new ArrayList<>();
     private int nextArenaId = 1;
@@ -59,11 +62,21 @@ public final class ArenaController {
 
     public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
                        int enemyCount, int maidCount) {
+        return start(level, center, enemyTypeId, enemyCount, maidCount, null);
+    }
+
+    /**
+     * Start an arena with an optional fixed ranged arm weapon for its maids.
+     * {@code armWeaponId} is null for the legacy bow arm; otherwise the weapon
+     * item id is stored in the arena definition and restored with it.
+     */
+    public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
+                       int enemyCount, int maidCount, ResourceLocation armWeaponId) {
         // Re-creating an arena at the same center replaces the old one.
         arenas.removeIf(a -> a.dimension.equals(level.dimension())
                 && a.center.equals(center));
         Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
-                enemyTypeId, enemyCount, maidCount);
+                enemyTypeId, enemyCount, maidCount, armWeaponId);
         arenas.add(arena);
         arena.resetEpisode(level, "start");
         save();
@@ -97,6 +110,9 @@ public final class ArenaController {
                     .append(",\"enemyType\":\"").append(a.enemyTypeId).append("\"")
                     .append(",\"enemyCount\":").append(a.enemyCount)
                     .append(",\"maidCount\":").append(a.maidCount)
+                    .append(",\"weapon\":")
+                    .append(a.armWeaponId == null ? "null"
+                            : "\"" + a.armWeaponId + "\"")
                     .append(",\"episode\":").append(a.episode)
                     .append(",\"commanderEnabled\":").append(a.commander.isEnabled())
                     .append('}');
@@ -127,18 +143,27 @@ public final class ArenaController {
                 var c = obj.getAsJsonArray("center");
                 BlockPos center = new BlockPos(c.get(0).getAsInt(),
                         c.get(1).getAsInt(), c.get(2).getAsInt());
+                ResourceLocation armWeaponId = null;
+                if (obj.has("weapon") && !obj.get("weapon").isJsonNull()) {
+                    String weaponText = obj.get("weapon").getAsString();
+                    armWeaponId = ResourceLocation.tryParse(weaponText);
+                    if (armWeaponId == null) {
+                        MaidMind.LOGGER.warn("[Arena] ignoring invalid saved weapon id: {}", weaponText);
+                    }
+                }
                 Arena arena = new Arena(obj.get("id").getAsString(), dimension, center,
                         new ResourceLocation(obj.get("enemyType").getAsString()),
                         obj.get("enemyCount").getAsInt(),
-                        obj.get("maidCount").getAsInt());
+                        obj.get("maidCount").getAsInt(), armWeaponId);
                 arena.episode = obj.has("episode") ? obj.get("episode").getAsInt() : 0;
                 arenas.add(arena);
                 arena.resetEpisode(level, "restore");
                 if (obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
                     arena.commander.setEnabled(true);
                 }
-                MaidMind.LOGGER.info("[Arena {}] restored center={} enemy={}x{} episode={}",
-                        arena.id, center, arena.enemyTypeId, arena.enemyCount, arena.episode);
+                MaidMind.LOGGER.info("[Arena {}] restored center={} enemy={}x{} weapon={} episode={}",
+                        arena.id, center, arena.enemyTypeId, arena.enemyCount,
+                        arena.armWeaponId == null ? "bow" : arena.armWeaponId, arena.episode);
             }
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[Arena] failed to restore arena definitions", e);
@@ -200,6 +225,20 @@ public final class ArenaController {
         return false;
     }
 
+    /** Fixed ranged arm weapon id for this maid's arena, or null when unset/not arena-owned. */
+    public ResourceLocation arenaArmWeaponId(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return null;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) return arena.armWeaponId;
+        }
+        return null;
+    }
+
+    /** True when the maid belongs to an arena configured with an explicit ranged arm weapon. */
+    public boolean hasArenaArmWeapon(EntityMaid maid) {
+        return arenaArmWeaponId(maid) != null;
+    }
+
     /** Arena id owning this maid, or null when she is not an arena combatant. */
     public String arenaIdFor(EntityMaid maid) {
         if (maid == null || maid.level().isClientSide) return null;
@@ -246,6 +285,7 @@ public final class ArenaController {
         private final ResourceLocation enemyTypeId;
         private final int enemyCount;
         private final int maidCount;
+        private final ResourceLocation armWeaponId;
         private final RuleCommander commander;
         private final Set<UUID> maidIds = new HashSet<>();
         private final Set<UUID> enemyIds = new HashSet<>();
@@ -255,13 +295,15 @@ public final class ArenaController {
         private long resetAtTick = -1;
 
         private Arena(String id, ResourceKey<Level> dimension, BlockPos center,
-                      ResourceLocation enemyTypeId, int enemyCount, int maidCount) {
+                      ResourceLocation enemyTypeId, int enemyCount, int maidCount,
+                      ResourceLocation armWeaponId) {
             this.id = id;
             this.dimension = dimension;
             this.center = center;
             this.enemyTypeId = enemyTypeId;
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
+            this.armWeaponId = armWeaponId;
             this.commander = new RuleCommander(new CommanderScope(id, dimension, arenaBox(), memberIds));
         }
 
@@ -350,7 +392,7 @@ public final class ArenaController {
                     .forEach(Entity::discard);
             for (int i = 0; i < maidCount; i++) {
                 EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - 12.5, floorY + 1,
-                        center.getZ() + (i - (maidCount - 1) / 2.0) * 3.5));
+                        center.getZ() + (i - (maidCount - 1) / 2.0) * 3.5), armWeaponId);
                 if (maid != null) {
                     maidIds.add(maid.getUUID());
                     memberIds.add(maid.getUUID());
@@ -371,8 +413,9 @@ public final class ArenaController {
                     spawned++;
                 }
             }
-            MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={}",
-                    id, episode, reason, maidCount, spawned, enemyTypeId);
+            MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} weapon={}",
+                    id, episode, reason, maidCount, spawned, enemyTypeId,
+                    armWeaponId == null ? "bow" : armWeaponId);
         }
     }
 
@@ -382,6 +425,15 @@ public final class ArenaController {
 
     /** Fresh commander maid: fixed owner, home mode, sword/shield/bow/arrows/food. */
     public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos) {
+        return spawnMaid(level, pos, null);
+    }
+
+    /**
+     * Fresh commander maid with an optional arena ranged arm weapon. When an
+     * arm weapon is set it replaces the default bow in inventory slot 0 and
+     * the maid also receives generous ammo stacks for that weapon.
+     */
+    public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos, ResourceLocation armWeaponId) {
         EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
                 new ResourceLocation("touhou_little_maid", "maid"));
         if (type == null) return null;
@@ -393,9 +445,31 @@ public final class ArenaController {
         maid.setPersistenceRequired();
         maid.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
-        maid.getMaidInv().insertItem(0, new ItemStack(Items.BOW), false);
-        maid.getMaidInv().insertItem(1, new ItemStack(Items.ARROW, 64), false);
-        maid.getMaidInv().insertItem(2, new ItemStack(Items.GOLDEN_APPLE, 4), false);
+        Item armWeapon = armWeaponId == null ? null : ForgeRegistries.ITEMS.getValue(armWeaponId);
+        if (armWeapon != null) {
+            ItemStack weaponStack = new ItemStack(armWeapon);
+            var inv = maid.getMaidInv();
+            inv.insertItem(0, weaponStack, false);
+            int slot = 1;
+            int lastReserved = Math.max(1, inv.getSlots() - 1);
+            List<Item> ammoItems = TfGunSupport.ammoItemsFor(weaponStack);
+            for (Item ammo : ammoItems) {
+                for (int stackIndex = 0; stackIndex < ARM_AMMO_STACKS && slot < lastReserved;
+                     stackIndex++) {
+                    int count = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
+                    inv.insertItem(slot++, new ItemStack(ammo, count), false);
+                }
+            }
+            inv.insertItem(lastReserved, new ItemStack(Items.GOLDEN_APPLE, 4), false);
+        } else {
+            if (armWeaponId != null) {
+                MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
+                        armWeaponId);
+            }
+            maid.getMaidInv().insertItem(0, new ItemStack(Items.BOW), false);
+            maid.getMaidInv().insertItem(1, new ItemStack(Items.ARROW, 64), false);
+            maid.getMaidInv().insertItem(2, new ItemStack(Items.GOLDEN_APPLE, 4), false);
+        }
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         return maid;

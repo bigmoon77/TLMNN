@@ -10,6 +10,9 @@ import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 
 import java.util.HashMap;
@@ -119,9 +122,14 @@ public final class CommanderController {
                 } else {
                     maid.getNavigation().stop();
                 }
-                if (!command.holdFire() && now % 25 == 0 && maid.distanceTo(target) <= 20.0
+                if (!command.holdFire() && maid.distanceTo(target) <= 20.0
                         && maid.hasLineOfSight(target)) {
-                    shootArrow(maid, target);
+                    ItemStack held = maid.getMainHandItem();
+                    int interval = TfGunSupport.isTfFirearm(held)
+                            ? TfGunSupport.fireIntervalTicks(held) : 25;
+                    if (now % Math.max(1, interval) == 0) {
+                        fireRanged(maid, target, held);
+                    }
                 }
                 orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, firingPos, now, state.interruptions()));
                 return;
@@ -279,7 +287,7 @@ public final class CommanderController {
     }
 
     private static void equipWeapon(EntityMaid maid, boolean ranged) {
-        var wanted = ranged ? net.minecraft.world.item.Items.BOW
+        Item wanted = ranged ? rangedWeaponItem(maid)
                 : net.minecraft.world.item.Items.IRON_SWORD;
         if (maid.getMainHandItem().is(wanted)) return;
         var inv = maid.getMaidInv();
@@ -292,6 +300,27 @@ public final class CommanderController {
                 return;
             }
         }
+    }
+
+    /** Arena arm weapon when configured for this maid, otherwise the default bow. */
+    private static Item rangedWeaponItem(EntityMaid maid) {
+        ResourceLocation armId = ArenaController.INSTANCE.arenaArmWeaponId(maid);
+        if (armId != null) {
+            Item armItem = ForgeRegistries.ITEMS.getValue(armId);
+            if (armItem != null) return armItem;
+        }
+        return net.minecraft.world.item.Items.BOW;
+    }
+
+    private static void fireRanged(EntityMaid maid, LivingEntity target, ItemStack held) {
+        if (TfGunSupport.isTfFirearm(held)) {
+            if (TfGunSupport.fire(maid, target, held)) {
+                maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                CommanderOutcomeStats.INSTANCE.onShotFired(maid);
+            }
+            return;
+        }
+        shootArrow(maid, target);
     }
 
     /** Persistent-data tag marking arrows spawned by commander ordered fire. */

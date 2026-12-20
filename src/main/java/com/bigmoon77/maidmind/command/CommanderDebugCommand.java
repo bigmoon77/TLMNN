@@ -67,7 +67,12 @@ public final class CommanderDebugCommand {
                                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 16))
                                                 .executes(ctx -> arena(ctx.getSource(),
                                                         ResourceLocationArgument.getId(ctx, "enemy").toString(),
-                                                        IntegerArgumentType.getInteger(ctx, "count"))))))
+                                                        IntegerArgumentType.getInteger(ctx, "count")))
+                                                .then(Commands.argument("weaponItemId", ResourceLocationArgument.id())
+                                                        .executes(ctx -> arena(ctx.getSource(),
+                                                                ResourceLocationArgument.getId(ctx, "enemy").toString(),
+                                                                IntegerArgumentType.getInteger(ctx, "count"),
+                                                                ResourceLocationArgument.getId(ctx, "weaponItemId").toString()))))))
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
                                 .then(Commands.literal("nn").executes(ctx -> autoNn(ctx.getSource())))
@@ -87,6 +92,10 @@ public final class CommanderDebugCommand {
     /** Enclosed flat arena around the command source: floor, glass walls,
      *  3 maids vs 2 zombies, night. For contained combat verification. */
     private static int arena(CommandSourceStack source, String enemy, int enemyCount) {
+        return arena(source, enemy, enemyCount, null);
+    }
+
+    private static int arena(CommandSourceStack source, String enemy, int enemyCount, String weapon) {
         ServerLevel level = source.getLevel();
         BlockPos center = BlockPos.containing(source.getPosition());
         int half = ArenaController.HALF;
@@ -135,10 +144,20 @@ public final class CommanderDebugCommand {
             source.sendFailure(Component.literal("unknown enemy type: " + enemy));
             return 0;
         }
-        ArenaController.INSTANCE.start(level, center, enemyId, enemyCount, 3);
+        ResourceLocation weaponId = null;
+        if (weapon != null) {
+            weaponId = ResourceLocation.tryParse(weapon.contains(":") ? weapon : "minecraft:" + weapon);
+            if (weaponId == null || ForgeRegistries.ITEMS.getValue(weaponId) == null) {
+                source.sendFailure(Component.literal("unknown weapon item: " + weapon));
+                return 0;
+            }
+        }
+        final ResourceLocation armWeaponId = weaponId;
+        ArenaController.INSTANCE.start(level, center, enemyId, enemyCount, 3, armWeaponId);
         source.sendSuccess(() -> Component.literal(
                 "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
                         + " maids=3 enemy=" + enemyId + "x" + enemyCount
+                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
                         + " episode loop on (arena stop to end). Use: maidmind commander auto on"), false);
         return 1;
     }

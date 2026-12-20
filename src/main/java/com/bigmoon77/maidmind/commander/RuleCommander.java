@@ -138,7 +138,12 @@ public final class RuleCommander {
                         Math.cos(angle) * ENGAGE_RING_RADIUS, 0, Math.sin(angle) * ENGAGE_RING_RADIUS);
                 boolean dangerous = target instanceof net.minecraft.world.entity.monster.Creeper
                         || target.getMaxHealth() >= 100.0F;
-                boolean ranged = dangerous || healthFraction < 0.6F;
+                // Arena arm weapon measurement: an explicitly configured ranged arm
+                // weapon is preferred from the start so the arm actually shoots, even
+                // when health is still high. Non-arena maids have no arm and keep the
+                // original dangerous/low-health rule.
+                boolean preferredRanged = ArenaController.INSTANCE.hasArenaArmWeapon(maid);
+                boolean ranged = dangerous || healthFraction < 0.6F || preferredRanged;
                 if (ranged) {
                     // Commander assigns an approximate firing position:
                     // ring of 12 blocks around the target, spread by slot.
