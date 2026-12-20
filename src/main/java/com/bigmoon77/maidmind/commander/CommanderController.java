@@ -113,7 +113,11 @@ public final class CommanderController {
                     .ifPresent(maid::setTask);
             maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
             boolean ranged = "engage-ranged".equals(command.role());
-            equipWeapon(maid, ranged);
+            if (ranged) {
+                equipRangedWeapon(maid);
+            } else {
+                equipWeapon(maid, false);
+            }
             if (ranged) {
                 maid.getLookControl().setLookAt(target);
                 Vec3 firingPos = command.destination();
@@ -300,8 +304,11 @@ public final class CommanderController {
     }
 
     private static void equipWeapon(EntityMaid maid, boolean ranged) {
-        Item wanted = ranged ? rangedWeaponItem(maid) : meleeWeaponItem();
-        if (maid.getMainHandItem().is(wanted)) return;
+        equipWeapon(maid, ranged ? rangedWeaponItem(maid) : meleeWeaponItem());
+    }
+
+    private static void equipWeapon(EntityMaid maid, Item wanted) {
+        if (wanted == null || maid.getMainHandItem().is(wanted)) return;
         var inv = maid.getMaidInv();
         for (int i = 0; i < inv.getSlots(); i++) {
             var stack = inv.getStackInSlot(i);
@@ -312,6 +319,55 @@ public final class CommanderController {
                 return;
             }
         }
+    }
+
+    /**
+     * Equip the primary ranged arm weapon, automatically switching to the
+     * carried off-class secondary weapon once the primary's magazine is empty
+     * and no matching ammo item remains. Main-hand changes are observed by
+     * CommanderOutcomeStats weaponSwitchesByMaid.
+     */
+    private static void equipRangedWeapon(EntityMaid maid) {
+        Item primary = rangedWeaponItem(maid);
+        Item wanted = primary;
+        boolean exhausted = false;
+        if (isWeaponAmmoExhausted(maid, primary)) {
+            ResourceLocation primaryId = ForgeRegistries.ITEMS.getKey(primary);
+            ResourceLocation secondaryId = primaryId == null
+                    ? null : ArenaController.resolveSecondaryWeaponId(primaryId);
+            Item secondary = secondaryId == null ? null : ForgeRegistries.ITEMS.getValue(secondaryId);
+            if (secondary != null && !secondary.equals(primary)
+                    && findWeaponStack(maid, secondary) != null) {
+                wanted = secondary;
+                exhausted = true;
+            }
+        }
+        boolean switching = exhausted && !maid.getMainHandItem().is(wanted);
+        equipWeapon(maid, wanted);
+        if (switching && maid.getMainHandItem().is(wanted)) {
+            MaidMind.LOGGER.info(
+                    "[Commander] ranged weapon switch: maid={} primary={} exhausted=true secondary={}",
+                    maid.getUUID(), ForgeRegistries.ITEMS.getKey(primary),
+                    ForgeRegistries.ITEMS.getKey(wanted));
+        }
+    }
+
+    private static boolean isWeaponAmmoExhausted(EntityMaid maid, Item weapon) {
+        ItemStack stack = findWeaponStack(maid, weapon);
+        if (stack == null || stack.isEmpty()) return false;
+        return !TfGunSupport.hasUsableAmmo(maid, stack);
+    }
+
+    /** Find the held or inventory stack of a weapon item, or null when absent. */
+    private static ItemStack findWeaponStack(EntityMaid maid, Item weapon) {
+        if (weapon == null) return null;
+        if (maid.getMainHandItem().is(weapon)) return maid.getMainHandItem();
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            ItemStack stack = inv.getStackInSlot(i);
+            if (stack.is(weapon)) return stack;
+        }
+        return null;
     }
 
     /** Default TF melee weapon with a vanilla fallback when the optional jar is absent. */

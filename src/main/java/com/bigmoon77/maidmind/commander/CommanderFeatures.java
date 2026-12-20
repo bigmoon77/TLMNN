@@ -13,6 +13,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
@@ -439,10 +440,17 @@ public final class CommanderFeatures {
     }
 
     /**
-     * Weapon kind of the maid's main-hand item; if it is not a recognized
-     * ranged weapon, assume bow (single).
+     * Weapon profile for candidate weaponKind / ally-risk features. Arena maids
+     * stay keyed to their configured primary ranged arm even after execution
+     * switches the main hand to the secondary weapon. Non-arena maids use the
+     * main-hand item; an unrecognized item assumes bow (single).
      */
     private static WeaponProfile heldWeaponProfile(EntityMaid maid) {
+        ResourceLocation armId = ArenaController.INSTANCE.arenaArmWeaponId(maid);
+        if (armId != null) {
+            Item armItem = ForgeRegistries.ITEMS.getValue(armId);
+            if (armItem != null) return weaponProfile(new ItemStack(armItem));
+        }
         return weaponProfile(maid.getMainHandItem());
     }
 

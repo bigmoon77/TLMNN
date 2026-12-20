@@ -51,9 +51,17 @@ public final class ArenaController {
     private static final long RESET_DELAY_TICKS = 60;
     /** Full ammo stacks given per required ammo item for an arena arm weapon. */
     private static final int ARM_AMMO_STACKS = 4;
+    /**
+     * Single-item boxenergy ammo is given as individual copies across several
+     * slots instead of only four singles.
+     */
+    private static final int BOXENERGY_COPIES = 16;
     /** Default ranged arm when no weapon argument is supplied. */
     public static final ResourceLocation DEFAULT_ARM_WEAPON =
             new ResourceLocation("resurrecttf", "beam_rifle");
+    /** Default normal-bullet secondary carried alongside a beam primary. */
+    public static final ResourceLocation DEFAULT_NORMAL_WEAPON =
+            new ResourceLocation("resurrecttf", "ak47");
     /** Default TF melee weapon when the optional ResurrectTF jar is present. */
     public static final ResourceLocation DEFAULT_MELEE_WEAPON =
             new ResourceLocation("resurrecttf", "tempered_sword");
@@ -557,6 +565,25 @@ public final class ArenaController {
         return new ResourceLocation("minecraft", "bow");
     }
 
+    /**
+     * Secondary ranged weapon for a primary arm: the other damage-class
+     * default. A beam primary carries the normal-bullet AK-47; any non-beam
+     * primary (including an explicit bow) carries the beam rifle. Returns null
+     * when that secondary item is not registered (for example without the
+     * optional ResurrectTF jar).
+     */
+    public static ResourceLocation resolveSecondaryWeaponId(ResourceLocation primaryArmId) {
+        ResourceLocation primary = resolveArmWeaponId(primaryArmId);
+        boolean beamPrimary = CommanderFeatures.weaponProfileById(primary).damageClass()
+                == CommanderFeatures.DamageClass.BEAM;
+        ResourceLocation candidate = beamPrimary ? DEFAULT_NORMAL_WEAPON : DEFAULT_ARM_WEAPON;
+        if (candidate.equals(primary)) {
+            candidate = beamPrimary ? DEFAULT_ARM_WEAPON : DEFAULT_NORMAL_WEAPON;
+        }
+        if (ForgeRegistries.ITEMS.getValue(candidate) == null) return null;
+        return candidate;
+    }
+
     /** ITEM lookup helper for optional ResurrectTF items with a vanilla fallback. */
     public static Item itemOrDefault(ResourceLocation id, Item fallback) {
         Item item = ForgeRegistries.ITEMS.getValue(id);
@@ -591,34 +618,24 @@ public final class ArenaController {
         List<String> armorIds = equipArmyArmor(maid);
         ResourceLocation effectiveArm = resolveArmWeaponId(armWeaponId);
         Item armWeapon = ForgeRegistries.ITEMS.getValue(effectiveArm);
+        if (armWeapon == null) {
+            MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
+                    effectiveArm);
+            effectiveArm = new ResourceLocation("minecraft", "bow");
+            armWeapon = Items.BOW;
+        }
+        ResourceLocation secondaryArm = resolveSecondaryWeaponId(effectiveArm);
         var inv = maid.getMaidInv();
         int appleSlot = Math.max(0, inv.getSlots() - 1);
         int bandageSlot = Math.max(0, appleSlot - 1);
-        String armLogId;
         StringBuilder ammoLog = new StringBuilder();
-        if (armWeapon != null) {
-            armLogId = effectiveArm.toString();
-            ItemStack weaponStack = new ItemStack(armWeapon);
-            inv.insertItem(0, weaponStack, false);
-            int slot = 1;
-            List<Item> ammoItems = TfGunSupport.ammoItemsFor(weaponStack);
-            for (Item ammo : ammoItems) {
-                for (int stackIndex = 0; stackIndex < ARM_AMMO_STACKS && slot < bandageSlot;
-                     stackIndex++) {
-                    int count = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
-                    inv.insertItem(slot++, new ItemStack(ammo, count), false);
-                    if (ammoLog.length() > 0) ammoLog.append(',');
-                    ammoLog.append(ForgeRegistries.ITEMS.getKey(ammo)).append('x').append(count);
-                }
-            }
-        } else {
-            MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
-                    effectiveArm);
-            armLogId = "minecraft:bow";
-            inv.insertItem(0, new ItemStack(Items.BOW), false);
-            inv.insertItem(1, new ItemStack(Items.ARROW, 64), false);
-            ammoLog.append("minecraft:arrowx").append(64);
+        List<String> armLogIds = new ArrayList<>();
+        int nextSlot = stockWeapon(inv, 0, bandageSlot, effectiveArm, ammoLog, armLogIds);
+        if (secondaryArm != null && !secondaryArm.equals(effectiveArm)) {
+            stockWeapon(inv, nextSlot, bandageSlot, secondaryArm, ammoLog, armLogIds);
         }
+        String armLogId = armLogIds.isEmpty() ? "none" : armLogIds.get(0);
+        String secondaryLogId = armLogIds.size() > 1 ? armLogIds.get(1) : "none";
         String bandageLog = "none";
         Item bandage = ForgeRegistries.ITEMS.getValue(DEFAULT_BANDAGE_ITEM);
         if (bandage != null && bandageSlot > 0) {
@@ -632,13 +649,45 @@ public final class ArenaController {
         }
         inv.insertItem(appleSlot, new ItemStack(Items.GOLDEN_APPLE, 4), false);
         MaidMind.LOGGER.info(
-                "[Arena] maid loadout melee={} offhand={} armor={} arm={} ammo=[{}] bandages={} food=minecraft:golden_applex4",
+                "[Arena] maid loadout melee={} offhand={} armor={} arm={} secondary={} ammo=[{}] bandages={} food=minecraft:golden_applex4",
                 ForgeRegistries.ITEMS.getKey(meleeWeapon),
                 ForgeRegistries.ITEMS.getKey(Items.SHIELD),
-                armorIds, armLogId, ammoLog, bandageLog);
+                armorIds, armLogId, secondaryLogId, ammoLog, bandageLog);
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         return maid;
+    }
+
+    /**
+     * Place one weapon and its required ammo into empty inventory slots before
+     * {@code reserveStart}. ResurrectTF boxenergy is stocked as several
+     * individual copies; all other ammo keeps the existing four-stack count.
+     * Returns the next unused slot.
+     */
+    private static int stockWeapon(net.minecraftforge.items.ItemStackHandler inv, int slot,
+                                   int reserveStart, ResourceLocation weaponId,
+                                   StringBuilder ammoLog, List<String> weaponLog) {
+        Item weapon = ForgeRegistries.ITEMS.getValue(weaponId);
+        if (weapon == null || slot >= reserveStart) return slot;
+        ItemStack weaponStack = new ItemStack(weapon);
+        inv.insertItem(slot++, weaponStack, false);
+        weaponLog.add(weaponId.toString());
+        for (Item ammo : TfGunSupport.ammoItemsFor(weaponStack)) {
+            int count = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
+            ResourceLocation ammoId = ForgeRegistries.ITEMS.getKey(ammo);
+            boolean isBoxEnergy = ammoId != null
+                    && "resurrecttf".equals(ammoId.getNamespace())
+                    && "boxenergy".equals(ammoId.getPath());
+            // boxenergy is a single-stack item, so stock more copies across
+            // several slots; boxrifle and other ammo keep the old stack count.
+            int placements = isBoxEnergy ? BOXENERGY_COPIES : ARM_AMMO_STACKS;
+            for (int i = 0; i < placements && slot < reserveStart; i++) {
+                inv.insertItem(slot++, new ItemStack(ammo, count), false);
+                if (ammoLog.length() > 0) ammoLog.append(',');
+                ammoLog.append(ammoId).append('x').append(count);
+            }
+        }
+        return slot;
     }
 
     /** Equip the full ResurrectTF army armor set when present; returns equipped ids. */

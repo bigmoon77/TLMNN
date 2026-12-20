@@ -98,6 +98,47 @@ public final class TfGunSupport {
         return List.copyOf(ammo);
     }
 
+    /**
+     * True when the maid can still fire {@code stack} at least once, either
+     * from its embedded magazine/tag state or from ammo items in her inventory.
+     * A ResurrectTF gun is exhausted only when its magazine is 0 and no matching
+     * ammo item remains. Non-firearm ranged weapons keep their legacy path and
+     * are treated as usable. Any reflection failure fails safe as usable so a
+     * stats/execution support check can never crash or break a shot.
+     */
+    public static boolean hasUsableAmmo(EntityMaid maid, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (!isTfFirearm(stack)) return true;
+        Item item = stack.getItem();
+        String simple = item.getClass().getSimpleName();
+        try {
+            if ("GunItem".equals(simple)) {
+                int magazine = Math.max(1, readInt(item, "magazine"));
+                if (ammoOf(stack, magazine) > 0) return true;
+            } else if ("RailgunItem".equals(simple)) {
+                CompoundTag tag = stack.getTag();
+                if (tag != null && tag.getBoolean("loaded")) return true;
+            }
+            for (Item ammo : ammoItemsFor(stack)) {
+                if (inventoryContains(maid, ammo)) return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            logOnce("hasUsableAmmo", t);
+            return true;
+        }
+    }
+
+    private static boolean inventoryContains(EntityMaid maid, Item item) {
+        if (maid == null || item == null) return false;
+        ItemStackHandler inv = maid.getMaidInv();
+        for (int slot = 0; slot < inv.getSlots(); slot++) {
+            ItemStack candidate = inv.getStackInSlot(slot);
+            if (!candidate.isEmpty() && candidate.is(item) && candidate.getCount() > 0) return true;
+        }
+        return false;
+    }
+
     /** Ticks between shots for the held ranged weapon; 25 for bow/unknown. */
     public static int fireIntervalTicks(ItemStack stack) {
         if (!isTfFirearm(stack)) return DEFAULT_INTERVAL_TICKS;

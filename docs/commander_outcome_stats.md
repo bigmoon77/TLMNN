@@ -97,7 +97,10 @@ Attribution uses the attacker's main-hand item and the target's entity type at
 the event, restricted to registered arena combatants just like the order-key
 table. `weaponSwitchesByMaid` records each maid's observed main-hand item
 changes (first sighting is a baseline, not a switch) together with her last
-held weapon id.
+held weapon id. Ranged commander execution automatically switches from the
+primary arm weapon to the carried secondary once the primary's magazine is 0
+and no matching ammo items remain; that main-hand change is recorded here as
+a weapon switch.
 
 `weaponClassDamageFor(enemyType)` derives historical mean actual damage per
 hit for the `normal`, `beam` and `explosive` weapon classes by summing matching
