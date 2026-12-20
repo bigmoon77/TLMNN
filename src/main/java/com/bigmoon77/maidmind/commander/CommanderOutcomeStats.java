@@ -1,12 +1,16 @@
 package com.bigmoon77.maidmind.commander;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.commander.CommanderFeatures.DamageClass;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,9 +18,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -69,6 +76,62 @@ public final class CommanderOutcomeStats {
     private static final Path EPISODE_FILE = Path.of("commander_episodes.jsonl");
     private static final Path STATS_FILE = Path.of("commander_stats.json");
     private static final Path SAMPLE_FILE = Path.of("commander_samples.jsonl");
+
+    /** Entry cap for the weapon x enemy-type effectiveness table (including overflow). */
+    public static final int MAX_WEAPON_TABLE_ENTRIES = 256;
+    private static final String OVERFLOW_WEAPON_ID = "overflow";
+    private static final String OVERFLOW_ENEMY_TYPE = "overflow";
+    private static final String OVERFLOW_WEAPON_KEY = OVERFLOW_WEAPON_ID + '\u0000' + OVERFLOW_ENEMY_TYPE;
+
+    /**
+     * Bounded per weapon-item-id x enemy-entity-type-id effectiveness bucket.
+     * Arrows/ammo consumption is not observable on these hit events, so only
+     * landed attacks, observed actual damage and kills are accumulated.
+     */
+    static final class WeaponAggregate {
+        private final String weaponId;
+        private final String enemyType;
+        private long attacks;
+        private double actualDamage;
+        private long kills;
+
+        private WeaponAggregate(String weaponId, String enemyType) {
+            this.weaponId = weaponId;
+            this.enemyType = enemyType;
+        }
+
+        void addDamage(float amount) {
+            if (amount <= 0.0F || Float.isNaN(amount) || Float.isInfinite(amount)) return;
+            attacks++;
+            actualDamage += amount;
+        }
+
+        String toJson() {
+            CommanderFeatures.WeaponProfile profile =
+                    safeWeaponProfile(weaponId);
+            return "{\"weaponId\":\"" + weaponId + "\""
+                    + ",\"enemyType\":\"" + enemyType + "\""
+                    + ",\"damageClass\":\"" + profile.damageClass().jsonName() + "\""
+                    + ",\"hasSpecialAction\":" + profile.hasSpecialAction()
+                    + ",\"costPerShot\":\"" + safeJson(profile.costPerShot()) + "\""
+                    + ",\"attacks\":" + attacks
+                    + ",\"actualDamage\":" + actualDamage
+                    + ",\"kills\":" + kills
+                    + ",\"meanActualDamagePerHit\":"
+                    + (attacks == 0 ? 0.0 : actualDamage / attacks)
+                    + '}';
+        }
+    }
+
+    /** Last observed main-hand item + observed holding-change count per maid. */
+    private static final class HoldingState {
+        private String lastWeaponId;
+        private long switches;
+
+        private HoldingState(String lastWeaponId) {
+            this.lastWeaponId = lastWeaponId;
+        }
+    }
 
     /** Online sum/sum-of-squares aggregate (mean and sample std-dev). */
     static final class Aggregate {
@@ -167,6 +230,8 @@ public final class CommanderOutcomeStats {
     private final Bucket[] buckets = new Bucket[KEY_COUNT];
     private final Map<UUID, Assignment> assignments = new HashMap<>();
     private final Map<String, EpisodeTotals> episodes = new HashMap<>();
+    private final Map<String, WeaponAggregate> weaponTable = new LinkedHashMap<>();
+    private final Map<UUID, HoldingState> holdingStates = new HashMap<>();
     private long lastTick;
 
     private boolean sampling;
@@ -237,6 +302,7 @@ public final class CommanderOutcomeStats {
             String arenaId = ArenaController.INSTANCE.arenaIdFor(maid);
             if (arenaId == null || !(maid.level() instanceof ServerLevel level)) {
                 assignments.remove(maid.getUUID());
+                holdingStates.remove(maid.getUUID());
                 return;
             }
             int[] classification = classify(level, maid);
@@ -244,6 +310,7 @@ public final class CommanderOutcomeStats {
             int keyIndex = keyIndex(roleIndex, classification[0], classification[1]);
             if (keyIndex < 0 || keyIndex >= buckets.length) return;
             assignments.put(maid.getUUID(), new Assignment(arenaId, keyIndex));
+            traceHolding(maid);
             Bucket bucket = buckets[keyIndex];
             bucket.intervals++;
             if (sampling) {
@@ -326,6 +393,8 @@ public final class CommanderOutcomeStats {
                 int keyIndex = entry.getValue().keyIndex();
                 if (keyIndex < 0 || keyIndex >= buckets.length) continue;
                 buckets[keyIndex].ticks++;
+                EntityMaid maid = findMaid(server, entry.getKey());
+                if (maid != null) traceHolding(maid);
             }
         } catch (RuntimeException e) {
             reportFailure("tick", e);
@@ -334,7 +403,11 @@ public final class CommanderOutcomeStats {
 
     // --------------------------------------------------------------- events
 
-    /** Damage this arena maid dealt to a registered arena 敵. */
+    /**
+     * Damage this arena maid dealt to a registered arena 敵. The weapon
+     * effectiveness table attributes the hit to the attacker's main-hand item
+     * at the hurt event and to the target's entity type.
+     */
     public void onDamageDealt(EntityMaid attacker, LivingEntity victim, float amount) {
         try {
             if (amount <= 0.0F || attacker == null || victim == null) return;
@@ -343,6 +416,9 @@ public final class CommanderOutcomeStats {
             bucket.damageDealt.add(amount);
             EpisodeTotals totals = episodeTotals(attacker);
             if (totals != null) totals.damageDealt += amount;
+            traceHolding(attacker);
+            weaponAggregate(weaponId(attacker.getMainHandItem()), enemyTypeId(victim))
+                    .addDamage(amount);
         } catch (RuntimeException e) {
             reportFailure("onDamageDealt", e);
         }
@@ -363,7 +439,7 @@ public final class CommanderOutcomeStats {
     }
 
     /** Registered arena 敵 defeated by this arena maid as the killing blow. */
-    public void onKill(EntityMaid attacker) {
+    public void onKill(EntityMaid attacker, LivingEntity victim) {
         try {
             if (attacker == null) return;
             Bucket bucket = bucketFor(attacker);
@@ -371,6 +447,11 @@ public final class CommanderOutcomeStats {
             bucket.kills++;
             EpisodeTotals totals = episodeTotals(attacker);
             if (totals != null) totals.kills++;
+            if (victim != null) {
+                traceHolding(attacker);
+                weaponAggregate(weaponId(attacker.getMainHandItem()), enemyTypeId(victim))
+                        .kills++;
+            }
         } catch (RuntimeException e) {
             reportFailure("onKill", e);
         }
@@ -445,6 +526,124 @@ public final class CommanderOutcomeStats {
         return assignment == null ? null : episodes.get(assignment.arenaId());
     }
 
+    // --------------------------------------------------------------- weapons
+
+    /**
+     * Historical mean actual damage per landed hit against one enemy entity
+     * type, grouped by weapon damage class (normal/beam/explosive). Classes
+     * with no landed hits yet report -1. Observation-only and never throws.
+     */
+    public Map<String, Double> weaponClassDamageFor(String enemyType) {
+        Map<String, Double> result = new LinkedHashMap<>();
+        result.put("normal", -1.0);
+        result.put("beam", -1.0);
+        result.put("explosive", -1.0);
+        try {
+            if (enemyType == null || enemyType.isEmpty()) return result;
+            Map<DamageClass, double[]> totals = new java.util.EnumMap<>(DamageClass.class);
+            for (WeaponAggregate entry : weaponTable.values()) {
+                if (!enemyType.equals(entry.enemyType)) continue;
+                if (OVERFLOW_WEAPON_ID.equals(entry.weaponId)) continue;
+                DamageClass damageClass = safeWeaponProfile(entry.weaponId).damageClass();
+                if (damageClass != DamageClass.NORMAL
+                        && damageClass != DamageClass.BEAM
+                        && damageClass != DamageClass.EXPLOSIVE) {
+                    continue;
+                }
+                double[] totalsForClass = totals.computeIfAbsent(
+                        damageClass, ignored -> new double[2]);
+                totalsForClass[0] += entry.actualDamage;
+                totalsForClass[1] += entry.attacks;
+            }
+            for (Map.Entry<DamageClass, double[]> entry : totals.entrySet()) {
+                String key = entry.getKey().jsonName();
+                double[] values = entry.getValue();
+                if (values[1] > 0.0) result.put(key, values[0] / values[1]);
+            }
+        } catch (RuntimeException e) {
+            reportFailure("weaponClassDamageFor", e);
+        }
+        return result;
+    }
+
+    private WeaponAggregate weaponAggregate(String weaponId, String enemyType) {
+        String safeWeaponId = weaponId == null || weaponId.isEmpty() ? "unknown" : weaponId;
+        String safeEnemyType = enemyType == null || enemyType.isEmpty() ? "unknown" : enemyType;
+        String key = safeWeaponId + '\u0000' + safeEnemyType;
+        WeaponAggregate existing = weaponTable.get(key);
+        if (existing != null) return existing;
+        // Reserve one slot for the overflow bucket so the table stays capped.
+        if (weaponTable.size() < MAX_WEAPON_TABLE_ENTRIES - 1) {
+            WeaponAggregate created = new WeaponAggregate(safeWeaponId, safeEnemyType);
+            weaponTable.put(key, created);
+            return created;
+        }
+        WeaponAggregate overflow = weaponTable.get(OVERFLOW_WEAPON_KEY);
+        if (overflow == null) {
+            overflow = new WeaponAggregate(OVERFLOW_WEAPON_ID, OVERFLOW_ENEMY_TYPE);
+            weaponTable.put(OVERFLOW_WEAPON_KEY, overflow);
+        }
+        return overflow;
+    }
+
+    private void traceHolding(EntityMaid maid) {
+        if (maid == null) return;
+        if (!assignments.containsKey(maid.getUUID())) return;
+        String current = weaponId(maid.getMainHandItem());
+        UUID id = maid.getUUID();
+        HoldingState state = holdingStates.get(id);
+        if (state == null) {
+            holdingStates.put(id, new HoldingState(current));
+            return;
+        }
+        if (!Objects.equals(state.lastWeaponId, current)) {
+            state.lastWeaponId = current;
+            state.switches++;
+        }
+    }
+
+    private static String weaponId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "empty";
+        try {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            return id == null ? "unknown" : id.toString();
+        } catch (RuntimeException ignored) {
+            return "unknown";
+        }
+    }
+
+    private static String enemyTypeId(LivingEntity enemy) {
+        if (enemy == null) return "unknown";
+        try {
+            ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType());
+            return id == null ? "unknown" : id.toString();
+        } catch (RuntimeException ignored) {
+            return "unknown";
+        }
+    }
+
+    private static CommanderFeatures.WeaponProfile safeWeaponProfile(String weaponId) {
+        try {
+            ResourceLocation id = weaponId == null ? null : ResourceLocation.tryParse(weaponId);
+            return CommanderFeatures.weaponProfileById(id);
+        } catch (RuntimeException ignored) {
+            return CommanderFeatures.weaponProfileById(null);
+        }
+    }
+
+    private static String safeJson(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static EntityMaid findMaid(MinecraftServer server, UUID id) {
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity entity = level.getEntity(id);
+            if (entity instanceof EntityMaid maid) return maid;
+        }
+        return null;
+    }
+
     // -------------------------------------------------------------- episode
 
     /** Begin (or restart) the per-episode totals for one arena. */
@@ -497,6 +696,7 @@ public final class CommanderOutcomeStats {
             episodes.clear();
             assignments.clear();
             writeSnapshot();
+            holdingStates.clear();
         } catch (RuntimeException e) {
             reportFailure("onArenasStopped", e);
         }
@@ -508,6 +708,7 @@ public final class CommanderOutcomeStats {
             writeSnapshot();
             episodes.clear();
             assignments.clear();
+            holdingStates.clear();
             pendingMaids.clear();
         } catch (RuntimeException e) {
             reportFailure("clear", e);
@@ -527,7 +728,30 @@ public final class CommanderOutcomeStats {
                     .append(",\"episodesCompleted\":").append(episodesCompleted)
                     .append(",\"episodeWins\":").append(episodeWins)
                     .append(",\"episodeLosses\":").append(episodeLosses)
-                    .append(",\"keys\":[");
+                    .append(",\"weaponTableCap\":").append(MAX_WEAPON_TABLE_ENTRIES)
+                    .append(",\"weaponCostNote\":\"ammo consumption not observable; attacks recorded\"")
+                    .append(",\"weaponTable\":[");
+            boolean firstWeapon = true;
+            for (WeaponAggregate entry : weaponTable.values()) {
+                if (!firstWeapon) json.append(',');
+                firstWeapon = false;
+                json.append(entry.toJson());
+            }
+            json.append("],\"weaponSwitchesByMaid\":[");
+            List<Map.Entry<UUID, HoldingState>> holdingEntries =
+                    new ArrayList<>(holdingStates.entrySet());
+            holdingEntries.sort(Comparator.comparing(entry -> entry.getKey().toString()));
+            boolean firstHolding = true;
+            for (Map.Entry<UUID, HoldingState> entry : holdingEntries) {
+                if (!firstHolding) json.append(',');
+                firstHolding = false;
+                json.append("{\"maid\":\"").append(entry.getKey()).append('"')
+                        .append(",\"switches\":").append(entry.getValue().switches)
+                        .append(",\"heldWeaponId\":\"")
+                        .append(safeJson(entry.getValue().lastWeaponId))
+                        .append("\"}");
+            }
+            json.append("],\"keys\":[");
             boolean first = true;
             for (int roleIndex = 0; roleIndex < ROLES.length; roleIndex++) {
                 for (int kindIndex = 0; kindIndex < ENEMY_KINDS.length; kindIndex++) {

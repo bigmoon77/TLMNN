@@ -175,7 +175,7 @@ public final class MaidMindTlmEvents {
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDefeat(attacker.getUUID());
             if (ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) {
-                CommanderOutcomeStats.INSTANCE.onKill(attacker);
+                CommanderOutcomeStats.INSTANCE.onKill(attacker, victim);
             }
             if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
                 int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDefeat(

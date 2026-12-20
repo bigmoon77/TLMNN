@@ -78,56 +78,178 @@ public final class CommanderFeatures {
     }
 
     /**
-     * Shot shape plus blast radius in blocks (radius is 0 for single/spread).
+     * Damage class used for weapon-effectiveness judgment material. BEAM
+     * pierces Tactical Frame 敵 defense (their PENETRATE damage source);
+     * EXPLOSIVE covers blast/launcher weapons; OTHER marks weapons whose
+     * classification is not confirmed yet.
      */
-    public record WeaponProfile(WeaponKind kind, double radius) {
-        static final WeaponProfile SINGLE = new WeaponProfile(WeaponKind.SINGLE, 0.0);
-        static final WeaponProfile SPREAD = new WeaponProfile(WeaponKind.SPREAD, 0.0);
+    public enum DamageClass {
+        NORMAL, BEAM, EXPLOSIVE, OTHER;
 
-        static WeaponProfile area(double radius) {
-            return new WeaponProfile(WeaponKind.AREA, radius);
+        public String jsonName() {
+            return name().toLowerCase(java.util.Locale.ROOT);
         }
     }
 
     /**
-     * Ranged weapon kind table. Unknown ranged weapons default to single.
-     * TF guns craftable at the gun workbench (GunCraftRecipes) are single
-     * except the shotgun family, which is spread. Area entries carry an
-     * approximate blast radius in blocks. Bow is single.
+     * Weapon configuration entry: shot shape plus blast radius in blocks
+     * (radius is 0 for single/spread), damage class, special-action flag/note
+     * for melee weapons, and cost per shot where known. {@code costPerShot}
+     * is an ammo item id plus count (for example {@code "resurrecttf:boxshot x1"}),
+     * {@code "none"} for a weapon with no ammo cost, or {@code "unknown"}.
+     */
+    public record WeaponProfile(WeaponKind kind, double radius,
+                                DamageClass damageClass,
+                                boolean hasSpecialAction,
+                                String specialActionNote,
+                                String costPerShot) {
+        static final WeaponProfile SINGLE = new WeaponProfile(WeaponKind.SINGLE, 0.0,
+                DamageClass.NORMAL, false, "", "unknown");
+        static final WeaponProfile SPREAD = new WeaponProfile(WeaponKind.SPREAD, 0.0,
+                DamageClass.NORMAL, false, "", "unknown");
+
+        static WeaponProfile area(double radius) {
+            return new WeaponProfile(WeaponKind.AREA, radius,
+                    DamageClass.EXPLOSIVE, false, "", "unknown");
+        }
+
+        static WeaponProfile tf(String ammoId) {
+            return new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.NORMAL,
+                    false, "", ammoId == null ? "unknown" : ammoId + " x1");
+        }
+
+        static WeaponProfile spread(String ammoId) {
+            return new WeaponProfile(WeaponKind.SPREAD, 0.0, DamageClass.NORMAL,
+                    false, "", ammoId == null ? "unknown" : ammoId + " x1");
+        }
+
+        static WeaponProfile beam(String ammoId) {
+            return new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.BEAM,
+                    false, "", ammoId == null ? "unknown" : ammoId + " x1");
+        }
+
+        static WeaponProfile explosive(double radius, String ammoId) {
+            return new WeaponProfile(WeaponKind.AREA, radius, DamageClass.EXPLOSIVE,
+                    false, "", ammoId == null ? "unknown" : ammoId + " x1");
+        }
+
+        static WeaponProfile specialMelee(String note, String costPerShot) {
+            return new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.NORMAL,
+                    true, note, costPerShot);
+        }
+    }
+
+    /**
+     * Weapon kind table. Unknown ranged weapons default to single/normal with
+     * unknown cost. TF guns craftable at the gun workbench (GunCraftRecipes)
+     * are single except the shotgun family, which is spread. Area entries
+     * carry an approximate blast radius in blocks. Bow is single.
+     *
+     * <p>Damage classes were classified from the ResurrectTF jar language
+     * names and item classes: beam* items and railgun/particle cannon are
+     * beam-type energy weapons, launcher/cannon area entries are explosive,
+     * and plasma edge / heat edge / black lance / shot lancer are melee
+     * weapons with charged special actions.
      */
     private static final Map<ResourceLocation, WeaponProfile> WEAPON_TABLE =
             new LinkedHashMap<>();
 
     static {
-        WEAPON_TABLE.put(new ResourceLocation("minecraft", "bow"), WeaponProfile.SINGLE);
-        WEAPON_TABLE.put(new ResourceLocation("minecraft", "crossbow"), WeaponProfile.SINGLE);
+        WEAPON_TABLE.put(new ResourceLocation("minecraft", "bow"),
+                new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.NORMAL,
+                        false, "", "minecraft:arrow x1"));
+        WEAPON_TABLE.put(new ResourceLocation("minecraft", "crossbow"),
+                new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.NORMAL,
+                        false, "", "minecraft:arrow x1"));
         // ResurrectTF shotgun-family workbench guns -> spread cone.
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "spas12"), WeaponProfile.SPREAD);
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "saiga12"), WeaponProfile.SPREAD);
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m1014"), WeaponProfile.SPREAD);
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "vepr12"), WeaponProfile.SPREAD);
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m870"), WeaponProfile.SPREAD);
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "aa12"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "spas12"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "saiga12"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m1014"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "vepr12"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m870"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "aa12"),
+                WeaponProfile.spread("resurrecttf:boxshot"));
         // TODO: these names contain "shotgun" in lang/model names but they are
-        // not in the gun workbench recipe table; enable after confirming that
-        // they actually fire a spread cone.
-        // WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "baem_shotgun"), WeaponProfile.SPREAD);
-        // WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beamshotgun"), WeaponProfile.SPREAD);
+        // not in the gun workbench recipe table; enable spread after confirming
+        // that they actually fire a spread cone. beamshotgun is classified as
+        // a beam weapon below from its jar name/class.
+        // WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "baem_shotgun"),
+        //         WeaponProfile.spread("resurrecttf:boxshot"));
+        // ResurrectTF beam-type energy weapons pierce TF 敵 defense (PENETRATE
+        // damage source; BEAM/BEAM2/BEAM3/LASER bullet kinds or railgun/particle
+        // cannon entity classes).
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beam_blaster"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beam_magnum"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beam_rifle"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
+        // TODO: confirm beamshotgun shot shape (spread vs single); damage class
+        // is beam from the jar item name and energy-gun family.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beamshotgun"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "railgun"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
+        // TODO: confirm particle_cannon damage class from in-game damage source;
+        // jar name/ammo (boxenergy) identifies it as an energy/beam cannon.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "particle_cannon"),
+                WeaponProfile.beam("resurrecttf:boxenergy"));
         // ResurrectTF launcher/cannon items approximated as area blasts.
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "mgl140"), WeaponProfile.area(3.0));
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "rocketlauncher"), WeaponProfile.area(4.0));
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "poisonlauncher"), WeaponProfile.area(3.0));
-        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "gravity_cannon"), WeaponProfile.area(4.0));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "mgl140"),
+                WeaponProfile.explosive(3.0, "resurrecttf:boxgrenade"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "rocketlauncher"),
+                WeaponProfile.explosive(4.0, "resurrecttf:boxgrenade"));
+        // TODO: confirm poisonlauncher / gravity_cannon blast classification;
+        // both are modeled as area cannon items from jar names.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "poisonlauncher"),
+                WeaponProfile.explosive(3.0, "resurrecttf:boxgrenade"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "gravity_cannon"),
+                WeaponProfile.explosive(4.0, "resurrecttf:boxgrenade"));
+        // ResurrectTF melee weapons with special actions (jar item ids:
+        // plasmaedge, heatedge, blacklance, shot_lancer).
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "plasmaedge"),
+                WeaponProfile.specialMelee(
+                        "ChargeSword PLASMA: charged special and periodic lightning on hit",
+                        "none"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "heatedge"),
+                WeaponProfile.specialMelee(
+                        "ChargeSword HEAT: charged special and sets target on fire on hit",
+                        "none"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "blacklance"),
+                WeaponProfile.specialMelee(
+                        "Blacklance: charged long-reach lightning attack consumes blackshell",
+                        "resurrecttf:blackshell x1"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "shot_lancer"),
+                WeaponProfile.specialMelee(
+                        "ShotLancer: charged lance fires a projectile and consumes lanceshell",
+                        "resurrecttf:lanceshell x1"));
+        // Other identifiable TF gun items default to single/normal/unknown
+        // cost through the fallback below; TODO add per-item cost entries once
+        // each gun's ammo box mapping is confirmed from gameplay.
+    }
+
+    /** Look up the configured profile by item id; unknown ids default to SINGLE. */
+    public static WeaponProfile weaponProfileById(ResourceLocation id) {
+        if (id == null) return WeaponProfile.SINGLE;
+        WeaponProfile configured = WEAPON_TABLE.get(id);
+        return configured == null ? WeaponProfile.SINGLE : configured;
     }
 
     /**
-     * Look up the shot shape for the held ItemStack. Empty or unknown items
-     * default to single (the same assumption as an unarmed maid using a bow).
+     * Look up the shot shape and weapon metadata for the held ItemStack. Empty
+     * or unknown items default to single/normal (the same assumption as an
+     * unarmed maid using a bow).
      */
     public static WeaponProfile weaponProfile(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return WeaponProfile.SINGLE;
         ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        WeaponProfile configured = id == null ? null : WEAPON_TABLE.get(id);
+        if (id == null) return WeaponProfile.SINGLE;
+        WeaponProfile configured = WEAPON_TABLE.get(id);
         if (configured != null) return configured;
         if (stack.getItem() instanceof BowItem) return WeaponProfile.SINGLE;
         return WeaponProfile.SINGLE;
@@ -153,9 +275,31 @@ public final class CommanderFeatures {
         }
     }
 
-    /** Capability summary for one registered arena enemy. */
+    /**
+     * Capability summary for one registered arena enemy. {@code weaponClassDamage}
+     * holds the historical mean actual damage per hit against this enemy type
+     * for the normal/beam/explosive weapon classes (-1 when no data yet).
+     */
     record EnemyFeature(UUID uuid, String type, boolean ranged, float maxHealth,
-                        float health, double speed, double distSquadCentroid) {
+                        float health, double speed, double distSquadCentroid,
+                        Map<String, Double> weaponClassDamage) {
+        String weaponClassDamageJson() {
+            StringBuilder json = new StringBuilder("{");
+            String[] classes = {"normal", "beam", "explosive"};
+            for (int i = 0; i < classes.length; i++) {
+                if (i > 0) json.append(',');
+                Double value = weaponClassDamage == null
+                        ? null : weaponClassDamage.get(classes[i]);
+                json.append('"').append(classes[i]).append("\":");
+                if (value == null || value.isNaN() || value.isInfinite() || value < 0.0) {
+                    json.append("-1");
+                } else {
+                    json.append(value);
+                }
+            }
+            return json.append('}').toString();
+        }
+
         String toJson() {
             return "{\"uuid\":\"" + uuid + "\""
                     + ",\"type\":\"" + type + "\""
@@ -163,7 +307,8 @@ public final class CommanderFeatures {
                     + ",\"maxHealth\":" + maxHealth
                     + ",\"health\":" + health
                     + ",\"speed\":" + speed
-                    + ",\"distSquadCentroid\":" + distSquadCentroid + "}";
+                    + ",\"distSquadCentroid\":" + distSquadCentroid
+                    + ",\"weaponClassDamage\":" + weaponClassDamageJson() + "}";
         }
     }
 
@@ -437,18 +582,22 @@ public final class CommanderFeatures {
         List<EnemyFeature> features = new ArrayList<>(enemies.size());
         for (LivingEntity enemy : enemies) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType());
+            String typeId = id == null ? "unknown" : id.toString();
             AttributeInstance speed = enemy.getAttribute(Attributes.MOVEMENT_SPEED);
             double dx = enemy.getX() - squadCentroid.x;
             double dy = enemy.getY() - squadCentroid.y;
             double dz = enemy.getZ() - squadCentroid.z;
+            Map<String, Double> weaponClassDamage =
+                    CommanderOutcomeStats.INSTANCE.weaponClassDamageFor(typeId);
             features.add(new EnemyFeature(
                     enemy.getUUID(),
-                    id == null ? "unknown" : id.toString(),
+                    typeId,
                     isRangedType(id),
                     enemy.getMaxHealth(),
                     enemy.getHealth(),
                     speed == null ? 0.0 : speed.getValue(),
-                    Math.sqrt(dx * dx + dy * dy + dz * dz)));
+                    Math.sqrt(dx * dx + dy * dy + dz * dz),
+                    weaponClassDamage));
         }
         return features;
     }

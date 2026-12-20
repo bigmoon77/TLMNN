@@ -77,6 +77,34 @@ ticks per interval.
 - `RuleCommander`/`NeuralCommander` call `beginDecision`/`endDecision` around
   each decision so the stats know the decision scope, index, and tick.
 
+## Weapon effectiveness table
+
+`CommanderOutcomeStats` also keeps a bounded table keyed by weapon item id x
+enemy entity type id, capped at 256 entries including one overflow bucket
+(`weaponId=overflow`, `enemyType=overflow`) for additional distinct keys:
+
+- `attacks` — landed hits observed as positive `LivingHurtEvent` damage dealt
+  by a registered arena maid to a registered arena 敵.
+- `actualDamage` — sum of the observed post-reduction `LivingHurtEvent`
+  amounts.
+- `kills` — registered arena 敵 defeated by that maid, attributed to the
+  attacker's held item and the victim's entity type at the death event.
+- `meanActualDamagePerHit` — `actualDamage / attacks` (0 when no hits).
+- `damageClass`, `hasSpecialAction`, `costPerShot` — read from the
+  `CommanderFeatures` weapon profile table for the weapon id.
+
+Attribution uses the attacker's main-hand item and the target's entity type at
+the event, restricted to registered arena combatants just like the order-key
+table. `weaponSwitchesByMaid` records each maid's observed main-hand item
+changes (first sighting is a baseline, not a switch) together with her last
+held weapon id.
+
+`weaponClassDamageFor(enemyType)` derives historical mean actual damage per
+hit for the `normal`, `beam` and `explosive` weapon classes by summing matching
+table entries and their attacks; a class with no data reports `-1`. Enemy
+features in `commander_trajectory.jsonl` include this lookup as
+`weaponClassDamage` (`normal`/`beam`/`explosive`, `-1` when no data).
+
 ## Files
 
 All paths are relative to the server working directory, which the Forge run
@@ -89,8 +117,11 @@ configuration pins to `run/`:
   maids' health), `damageDealt`, `damageTaken`, `kills`, `maidDeaths`, `tick`.
 - `run/commander_stats.json` — overwritten in full (never appended) at every
   episode end, on arena stop, and on server stop: `generatedAtTick`,
-  `episodesCompleted`, `episodeWins`, `episodeLosses`, and a `keys` array of
-  all 48 keys with aggregates and means.
+  `episodesCompleted`, `episodeWins`, `episodeLosses`, `weaponTableCap`,
+  `weaponCostNote`, a bounded `weaponTable` array (weapon id, enemy type,
+  damage class, special flag, configured cost per shot, attacks,
+  actualDamage, kills, mean actual damage per hit), `weaponSwitchesByMaid`,
+  and a `keys` array of all 48 keys with aggregates and means.
 - `run/commander_samples.jsonl` — appended only for 1 in every 50 decision
   intervals (`SAMPLE_EVERY = 50`): the raw per-maid role / 敵 kind / 見られ度
   assignment and the bucket totals at that moment, for spot-checking the
@@ -101,6 +132,13 @@ configuration pins to `run/`:
 - **Arrows consumed**: `CommanderController.shootArrow` spawns an `Arrow`
   entity directly and never removes an inventory arrow, so there is no
   arrow-consumption event to count. `shotsFired` is the reliable substitute.
+  For the same reason the weapon effectiveness table has no observed ammo
+  counter: it records landed attacks/actual damage/kills only and reports the
+  configured `costPerShot` metadata alongside each entry. The weapon profile
+  table still stores known ammo type/count (`costPerShot`) plus the
+  `damageClass` (`normal`/`beam`/`explosive`/`other`) and melee
+  `hasSpecialAction`/short note for special melee weapons (plasma edge, heat
+  edge, black lance, shot lancer).
 - **Shots hit precision**: `ProjectileImpactEvent` gives the first entity the
   arrow's ray trace hits; an arrow that hits a block or a non-registered
   entity first is not counted, and a hit that is later cancelled by another
