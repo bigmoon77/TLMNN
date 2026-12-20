@@ -62,7 +62,7 @@ def _sample_record(role="engage", dest=None):
 
 class ExportDatasetTests(unittest.TestCase):
     def test_feature_layout_and_values(self):
-        self.assertEqual(FEATURE_COUNT, 82)
+        self.assertEqual(FEATURE_COUNT, 85)
         self.assertEqual(len(FEATURE_NAMES), FEATURE_COUNT)
         record = _sample_record(dest=[17.0, -60.0, 2.0])
         features = build_features(record, record["maids"][0])
@@ -106,6 +106,9 @@ class ExportDatasetTests(unittest.TestCase):
         self.assertAlmostEqual(features[79], 0.75)
         self.assertAlmostEqual(features[80], 0.25)
         self.assertAlmostEqual(features[81], 0.25)
+        self.assertAlmostEqual(features[82], 0.0)
+        self.assertAlmostEqual(features[83], 0.5)
+        self.assertAlmostEqual(features[84], 1.0)
         for value in features:
             self.assertGreaterEqual(value, 0.0)
             self.assertLessEqual(value, 1.0)
@@ -135,6 +138,35 @@ class ExportDatasetTests(unittest.TestCase):
         rally = dataset["samples"][1]
         self.assertEqual(rally["dest_offset"], [0.0, 0.0])
         self.assertTrue(rally["use_destination"])
+
+    def test_squad_slot_features_and_v2_migration(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        record = _sample_record(role="rally", dest=[1.0, -60.0, 2.0])
+        base = record["maids"][0]
+        record["maids"] = [
+            dict(base, uuid="maid-b", pos=[1.0, -60.0, 2.0]),
+            dict(base, uuid="maid-a", pos=[1.0, -60.0, 2.0]),
+            dict(base, uuid="maid-c", pos=[1.0, -60.0, 2.0]),
+        ]
+        # maid-b is slot 1 of 3 in UUID order: angle = 2*pi/3.
+        features = build_features(record, record["maids"][0])
+        self.assertAlmostEqual(features[82], 1.0 / 3.0)
+        self.assertAlmostEqual(features[83], 0.5 + 0.5 * math.sin(2 * math.pi / 3))
+        self.assertAlmostEqual(features[84], 0.5 + 0.5 * math.cos(2 * math.pi / 3))
+        # A legacy v2 row carries 82 precomputed values; exporter appends slot block.
+        legacy = json.loads(json.dumps(record))
+        for maid in legacy["maids"]:
+            maid["nn2Features"] = [0.25] * 82
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+            dataset = export_dataset(traj)
+        self.assertEqual(dataset["feature_count"], 85)
+        self.assertEqual(len(dataset["samples"][0]["features"]), 85)
+        self.assertAlmostEqual(dataset["samples"][0]["features"][82], 1.0 / 3.0)
 
 
 if __name__ == "__main__":

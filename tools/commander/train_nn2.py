@@ -96,7 +96,7 @@ class CommanderMlp2:
                     param -= lr * m_hat / (np.sqrt(v_hat) + 1e-8)
         return self
 
-    def to_dict(self, roles, feature_names, schema="commander_nn2_v2"):
+    def to_dict(self, roles, feature_names, schema="commander_nn2_v3"):
         return {
             "schema": schema,
             "roles": roles,
@@ -213,7 +213,7 @@ def main():
     print("heldout_destination=" + json.dumps(heldout_metrics["destination"]))
 
     weights = model.to_dict(
-        roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v2"))
+        roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v3"))
     weights["metrics"] = {
         "train_role_accuracy": train_metrics["role_accuracy"],
         "heldout_role_accuracy": heldout_metrics["role_accuracy"],

@@ -7,6 +7,7 @@ import com.bigmoon77.maidmind.command.MaidRespawnCommand;
 import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.CommanderController;
 import com.bigmoon77.maidmind.commander.CommanderOutcomeStats;
+import com.bigmoon77.maidmind.commander.MovementArenaStats;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
@@ -61,6 +62,8 @@ public final class MaidMindTlmEvents {
         CombatSequenceExperienceStorage.close();
         CommanderController.INSTANCE.clear();
         CommanderOutcomeStats.INSTANCE.clear();
+        MovementArenaStats.INSTANCE.clear(
+                event.getServer() == null ? 0L : event.getServer().overworld().getGameTime());
     }
 
     @SubscribeEvent

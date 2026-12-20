@@ -49,6 +49,12 @@ public final class ArenaController {
     public static final int WALL_HEIGHT = 60;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
+    /** Movement-only arena episode: sequential MOVE legs per maid. */
+    private static final int MOVEMENT_LEGS_PER_EPISODE = 3;
+    private static final long MOVEMENT_LEG_TIMEOUT_TICKS = 500;
+    private static final long MOVEMENT_STUCK_SAMPLE_TICKS = 20;
+    private static final double MOVEMENT_STUCK_PROGRESS_THRESHOLD = 0.25;
+    private static final int MOVEMENT_STUCK_SKIP_AFTER = 4;
     /** Full ammo stacks given per required ammo item for an arena arm weapon. */
     private static final int ARM_AMMO_STACKS = 4;
     /**
@@ -111,7 +117,7 @@ public final class ArenaController {
             return false;
         });
         Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
-                enemyTypeId, enemyCount, maidCount, armWeaponId);
+                enemyTypeId, enemyCount, maidCount, armWeaponId, false, null);
         arenas.add(arena);
         // Force-load the arena footprint before spawning combatants. Keep the
         // replacement's chunks loaded until after the new arena has claimed
@@ -120,6 +126,35 @@ public final class ArenaController {
         arena.resetEpisode(level, "start");
         for (Arena old : replaced) {
             old.commander.setEnabled(false);
+            old.releaseChunks(level);
+        }
+        save();
+        return arena;
+    }
+
+    /**
+     * Start a movement-only arena ({@code terrain} is one of flat, cover,
+     * steps, natural, nether, end). No enemies are spawned: registered maids
+     * receive sequential random-destination MOVE orders and reset per episode.
+     */
+    public Arena startMovement(ServerLevel level, BlockPos center, String terrain,
+                               int maidCount) {
+        List<Arena> replaced = new ArrayList<>();
+        arenas.removeIf(a -> {
+            if (a.dimension.equals(level.dimension()) && a.center.equals(center)) {
+                replaced.add(a);
+                return true;
+            }
+            return false;
+        });
+        Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
+                null, 0, maidCount, null, true, terrain);
+        arenas.add(arena);
+        arena.forceLoadChunks(level);
+        arena.resetEpisode(level, "start");
+        for (Arena old : replaced) {
+            old.commander.setEnabled(false);
+            old.neuralCommander.setEnabled(false);
             old.releaseChunks(level);
         }
         save();
@@ -140,11 +175,14 @@ public final class ArenaController {
         forcedChunkRefs.clear();
         save();
         CommanderOutcomeStats.INSTANCE.onArenasStopped();
+        long tick = server == null ? 0L : server.overworld().getGameTime();
+        MovementArenaStats.INSTANCE.onArenasStopped(tick);
     }
 
     /** auto on/off from debug commands drives every arena's rule commander. */
     public void setCommandersEnabled(boolean enabled) {
         for (Arena arena : arenas) {
+            if (arena.movementArena) continue;
             if (enabled) arena.neuralCommander.setEnabled(false);
             arena.commander.setEnabled(enabled);
         }
@@ -157,22 +195,29 @@ public final class ArenaController {
      */
     public boolean setNeural2Enabled(boolean enabled) {
         if (!enabled) {
-            for (Arena arena : arenas) arena.neuralCommander.setEnabled(false);
+            for (Arena arena : arenas) {
+                if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
+            }
             save();
             return true;
         }
         boolean ok = true;
         for (Arena arena : arenas) {
+            if (arena.movementArena) continue;
             if (!arena.neuralCommander.setEnabled(true)) {
                 ok = false;
                 break;
             }
         }
         if (!ok) {
-            for (Arena arena : arenas) arena.neuralCommander.setEnabled(false);
+            for (Arena arena : arenas) {
+                if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
+            }
             return false;
         }
-        for (Arena arena : arenas) arena.commander.setEnabled(false);
+        for (Arena arena : arenas) {
+            if (!arena.movementArena) arena.commander.setEnabled(false);
+        }
         save();
         return true;
     }
@@ -188,15 +233,21 @@ public final class ArenaController {
                     .append(",\"dimension\":\"").append(a.dimension.location()).append("\"")
                     .append(",\"center\":[").append(a.center.getX()).append(',')
                     .append(a.center.getY()).append(',').append(a.center.getZ()).append(']')
-                    .append(",\"enemyType\":\"").append(a.enemyTypeId).append("\"")
+                    .append(",\"enemyType\":")
+                    .append(a.enemyTypeId == null ? "null"
+                            : "\"" + a.enemyTypeId + "\"")
                     .append(",\"enemyCount\":").append(a.enemyCount)
                     .append(",\"maidCount\":").append(a.maidCount)
                     .append(",\"weapon\":")
                     .append(a.armWeaponId == null ? "null"
                             : "\"" + a.armWeaponId + "\"")
+                    .append(",\"mode\":\"").append(a.movementArena ? "move" : "combat")
+                    .append("\",\"terrain\":")
+                    .append(a.terrain == null ? "null" : "\"" + a.terrain + "\"")
                     .append(",\"episode\":").append(a.episode)
                     .append(",\"commanderEnabled\":").append(
-                            a.commander.isEnabled() || a.neuralCommander.isEnabled())
+                            a.movementArena ? false
+                                    : a.commander.isEnabled() || a.neuralCommander.isEnabled())
                     .append(",\"commanderType\":\"")
                     .append(a.neuralCommander.isEnabled() ? "nn2" : "rule")
                     .append("\"}");
@@ -235,15 +286,25 @@ public final class ArenaController {
                         MaidMind.LOGGER.warn("[Arena] ignoring invalid saved weapon id: {}", weaponText);
                     }
                 }
-                Arena arena = new Arena(obj.get("id").getAsString(), dimension, center,
-                        new ResourceLocation(obj.get("enemyType").getAsString()),
-                        obj.get("enemyCount").getAsInt(),
-                        obj.get("maidCount").getAsInt(), armWeaponId);
+                String mode = obj.has("mode") ? obj.get("mode").getAsString() : "combat";
+                boolean movement = "move".equals(mode);
+                String terrain = obj.has("terrain") && !obj.get("terrain").isJsonNull()
+                        ? obj.get("terrain").getAsString() : null;
+                Arena arena;
+                if (movement) {
+                    arena = new Arena(obj.get("id").getAsString(), dimension, center,
+                            null, 0, obj.get("maidCount").getAsInt(), null, true, terrain);
+                } else {
+                    arena = new Arena(obj.get("id").getAsString(), dimension, center,
+                            new ResourceLocation(obj.get("enemyType").getAsString()),
+                            obj.get("enemyCount").getAsInt(),
+                            obj.get("maidCount").getAsInt(), armWeaponId, false, null);
+                }
                 arena.episode = obj.has("episode") ? obj.get("episode").getAsInt() : 0;
                 arenas.add(arena);
                 arena.forceLoadChunks(level);
                 arena.resetEpisode(level, "restore");
-                if (obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
+                if (!movement && obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
                     String commanderType = obj.has("commanderType")
                             ? obj.get("commanderType").getAsString() : "rule";
                     if ("nn2".equals(commanderType)) {
@@ -254,8 +315,9 @@ public final class ArenaController {
                         arena.commander.setEnabled(true);
                     }
                 }
-                MaidMind.LOGGER.info("[Arena {}] restored center={} enemy={}x{} weapon={} episode={}",
-                        arena.id, center, arena.enemyTypeId, arena.enemyCount,
+                MaidMind.LOGGER.info("[Arena {}] restored mode={} terrain={} center={} enemy={}x{} weapon={} episode={}",
+                        arena.id, movement ? "move" : "combat", terrain, center,
+                        arena.enemyTypeId, arena.enemyCount,
                         arena.armWeaponId == null ? "bow" : arena.armWeaponId, arena.episode);
             }
         } catch (Exception e) {
@@ -366,8 +428,10 @@ public final class ArenaController {
     public void tick(MinecraftServer server) {
         if (!restored) restore(server);
         for (Arena arena : List.copyOf(arenas)) {
-            arena.commander.tick(server);
-            arena.neuralCommander.tick(server);
+            if (!arena.movementArena) {
+                arena.commander.tick(server);
+                arena.neuralCommander.tick(server);
+            }
             arena.tick(server);
         }
     }
@@ -380,6 +444,8 @@ public final class ArenaController {
         private final int enemyCount;
         private final int maidCount;
         private final ResourceLocation armWeaponId;
+        private final boolean movementArena;
+        private final String terrain;
         private final RuleCommander commander;
         private final NeuralCommander2 neuralCommander;
         private final Set<UUID> maidIds = new HashSet<>();
@@ -391,16 +457,48 @@ public final class ArenaController {
         private long episodeStartTick;
         private long resetAtTick = -1;
 
+        // Movement-only arena live episode state.
+        private final Map<UUID, MoveState> moveStates = new HashMap<>();
+        private final java.util.Random moveRandom = new java.util.Random();
+        private long movementEpisodeStartTick;
+        private long movementDeadlineTick;
+        private long movementNextLegDelayTick;
+        private int movementLegsIssued;
+        private int movementLegsArrived;
+        private long movementArrivalTicksSum;
+        private long movementStuckEvents;
+        private long movementFalls;
+        private long movementDamageEvents;
+        private double movementDamageTaken;
+        private boolean movementEpisodeFinished;
+        private int movementTrajectoryIndex;
+
+        private static final class MoveState {
+            int legsStarted;
+            boolean hasActiveLeg;
+            Vec3 destination;
+            long legIssuedTick;
+            double lastProgressDistance;
+            int consecutiveStuck;
+            long nextLegAtTick;
+            long nextProgressSampleTick;
+            double lastHealth;
+            boolean wasFalling;
+            boolean deathRecorded;
+        }
+
         private Arena(String id, ResourceKey<Level> dimension, BlockPos center,
                       ResourceLocation enemyTypeId, int enemyCount, int maidCount,
-                      ResourceLocation armWeaponId) {
+                      ResourceLocation armWeaponId, boolean movementArena, String terrain) {
             this.id = id;
             this.dimension = dimension;
             this.center = center;
             this.enemyTypeId = enemyTypeId;
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
-            this.armWeaponId = resolveArmWeaponId(armWeaponId);
+            this.armWeaponId = movementArena ? null : resolveArmWeaponId(armWeaponId);
+            this.movementArena = movementArena;
+            this.terrain = terrain;
             CommanderScope arenaScope = new CommanderScope(id, dimension, arenaBox(), memberIds);
             this.commander = new RuleCommander(arenaScope);
             this.neuralCommander = new NeuralCommander2(arenaScope);
@@ -501,6 +599,10 @@ public final class ArenaController {
             level.getEntitiesOfClass(
                     com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone.class,
                     arenaBox()).forEach(Entity::discard);
+            if (movementArena) {
+                tickMovement(level, now);
+                return;
+            }
             if (now % 20 != 0 || now - episodeStartTick < MIN_EPISODE_TICKS) return;
             long maids = maidIds.stream()
                     .map(level::getEntity)
@@ -517,6 +619,292 @@ public final class ArenaController {
                         now - episodeStartTick, enemies == 0 && maids > 0);
                 resetAtTick = now + RESET_DELAY_TICKS;
             }
+        }
+
+        private void resetMovementEpisode(ServerLevel level, String reason, int floorY) {
+            long now = level.getGameTime();
+            movementEpisodeStartTick = now;
+            movementDeadlineTick = now + MOVEMENT_LEGS_PER_EPISODE * MOVEMENT_LEG_TIMEOUT_TICKS + 200;
+            movementNextLegDelayTick = now + 10;
+            movementLegsIssued = 0;
+            movementLegsArrived = 0;
+            movementArrivalTicksSum = 0;
+            movementStuckEvents = 0;
+            movementFalls = 0;
+            movementDamageEvents = 0;
+            movementDamageTaken = 0.0;
+            movementEpisodeFinished = false;
+            // Movement spawn pad around the arena center stays flat on every
+            // terrain; offset in Z avoids the cover terrain's central pillar.
+            double spacing = 2.5;
+            for (int i = 0; i < maidCount; i++) {
+                double sx = center.getX() + (i - (maidCount - 1) / 2.0) * spacing;
+                double sz = center.getZ() + 3.5;
+                EntityMaid maid = spawnMaid(level,
+                        new Vec3(sx, floorY + 1, sz), null);
+                if (maid == null) continue;
+                maidIds.add(maid.getUUID());
+                memberIds.add(maid.getUUID());
+                MoveState state = new MoveState();
+                state.lastHealth = maid.getHealth();
+                state.nextLegAtTick = movementNextLegDelayTick;
+                moveStates.put(maid.getUUID(), state);
+            }
+            MaidMind.LOGGER.info(
+                    "[MoveArena {}] episode {} started reason={} terrain={} maids={} legsPerMaid={}",
+                    id, episode, reason, terrain, maidIds.size(), MOVEMENT_LEGS_PER_EPISODE);
+        }
+
+        private void tickMovement(ServerLevel level, long now) {
+            if (movementEpisodeFinished) return;
+            int floorY = center.getY() - 1;
+            List<EntityMaid> maids = new ArrayList<>();
+            for (UUID maidId : maidIds) {
+                Entity entity = level.getEntity(maidId);
+                MoveState state = moveStates.get(maidId);
+                if (state == null) continue;
+                if (!(entity instanceof EntityMaid maid) || !maid.isAlive() || maid.isRemoved()) {
+                    if (!state.deathRecorded) {
+                        state.deathRecorded = true;
+                        state.hasActiveLeg = false;
+                        movementDamageEvents++;
+                    }
+                    continue;
+                }
+                maids.add(maid);
+                double health = maid.getHealth();
+                if (health < state.lastHealth - 1.0E-4) {
+                    movementDamageEvents++;
+                    movementDamageTaken += state.lastHealth - health;
+                    state.lastHealth = health;
+                }
+                if (maid.fallDistance > 2.0F) state.wasFalling = true;
+                if (state.wasFalling && maid.onGround()) {
+                    movementFalls++;
+                    state.wasFalling = false;
+                }
+                if (state.hasActiveLeg) {
+                    var order = CommanderController.INSTANCE.state(maidId).orElse(null);
+                    var status = order == null ? null : order.status();
+                    boolean terminal = status == CommanderController.Status.COMPLETED
+                            || status == CommanderController.Status.EXPIRED
+                            || status == CommanderController.Status.CLEARED
+                            || status == CommanderController.Status.TARGET_LOST
+                            || status == CommanderController.Status.MAID_UNAVAILABLE;
+                    if (terminal) {
+                        if (status == CommanderController.Status.COMPLETED
+                                && state.destination != null
+                                && horizontalDistance(maid.position(), state.destination) <= 3.0) {
+                            long arrivalTicks = Math.max(0, now - state.legIssuedTick);
+                            movementLegsArrived++;
+                            movementArrivalTicksSum += arrivalTicks;
+                        }
+                        state.hasActiveLeg = false;
+                        state.nextLegAtTick = now;
+                    }
+                }
+                if (state.hasActiveLeg && now >= state.nextProgressSampleTick) {
+                    double dist = horizontalDistance(maid.position(), state.destination);
+                    double progress = state.lastProgressDistance - dist;
+                    if (progress < MOVEMENT_STUCK_PROGRESS_THRESHOLD) {
+                        movementStuckEvents++;
+                        state.consecutiveStuck++;
+                        if (state.consecutiveStuck >= MOVEMENT_STUCK_SKIP_AFTER) {
+                            CommanderController.INSTANCE.issue(maid,
+                                    CommanderCommand.clear(maidId, now));
+                            state.hasActiveLeg = false;
+                            state.nextLegAtTick = now;
+                        }
+                    } else {
+                        state.consecutiveStuck = 0;
+                    }
+                    state.lastProgressDistance = dist;
+                    state.nextProgressSampleTick = now + MOVEMENT_STUCK_SAMPLE_TICKS;
+                }
+                if (state.hasActiveLeg && now - state.legIssuedTick >= MOVEMENT_LEG_TIMEOUT_TICKS) {
+                    CommanderController.INSTANCE.issue(maid,
+                            CommanderCommand.clear(maidId, now));
+                    state.hasActiveLeg = false;
+                    state.nextLegAtTick = now;
+                }
+                if (!state.hasActiveLeg && state.legsStarted < MOVEMENT_LEGS_PER_EPISODE
+                        && now >= state.nextLegAtTick) {
+                    Vec3 destination = pickMovementDestination(level, floorY, maid);
+                    if (destination == null) {
+                        state.nextLegAtTick = now + 20;
+                    } else {
+                        state.legsStarted++;
+                        state.hasActiveLeg = true;
+                        state.destination = destination;
+                        state.legIssuedTick = now;
+                        state.lastProgressDistance = horizontalDistance(maid.position(), destination);
+                        state.consecutiveStuck = 0;
+                        state.nextProgressSampleTick = now + MOVEMENT_STUCK_SAMPLE_TICKS;
+                        CommanderCommand command = CommanderCommand
+                                .moveFixed(maidId, destination, now,
+                                        MOVEMENT_LEG_TIMEOUT_TICKS + 40)
+                                .withRole("move");
+                        CommanderController.Status status =
+                                CommanderController.INSTANCE.issue(maid, command);
+                        movementLegsIssued++;
+                        recordMovementTrajectory(level, now, maid, maids, destination, status);
+                        if (status == CommanderController.Status.COMPLETED) {
+                            // Already at the sampled destination (very close).
+                            movementLegsArrived++;
+                            state.hasActiveLeg = false;
+                            state.nextLegAtTick = now;
+                        }
+                    }
+                }
+            }
+            boolean allDone = true;
+            for (Map.Entry<UUID, MoveState> entry : moveStates.entrySet()) {
+                MoveState state = entry.getValue();
+                Entity entity = level.getEntity(entry.getKey());
+                boolean alive = entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved();
+                if (!alive) continue;
+                if (state.hasActiveLeg || state.legsStarted < MOVEMENT_LEGS_PER_EPISODE) {
+                    allDone = false;
+                    break;
+                }
+            }
+            boolean deadline = now >= movementDeadlineTick;
+            if (!allDone && !deadline) return;
+            finishMovementEpisode(level, now, allDone);
+        }
+
+        private void finishMovementEpisode(ServerLevel level, long now, boolean completed) {
+            movementEpisodeFinished = true;
+            for (UUID maidId : maidIds) {
+                Entity entity = level.getEntity(maidId);
+                if (entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved()) {
+                    CommanderController.INSTANCE.issue(maid,
+                            CommanderCommand.clear(maidId, now));
+                }
+            }
+            long duration = Math.max(0, now - movementEpisodeStartTick);
+            MovementArenaStats.INSTANCE.onEpisodeEnd(id, terrain, episode,
+                    movementLegsIssued, movementLegsArrived, movementArrivalTicksSum,
+                    movementStuckEvents, movementFalls, movementDamageEvents,
+                    movementDamageTaken, 0.0, movementLegsIssued, duration,
+                    completed, now);
+            MaidMind.LOGGER.info(
+                    "[MoveArena {}] episode {} ended terrain={} completed={} legs={}/{} stuck={} falls={} damageEvents={} damageTaken={} durationTicks={}",
+                    id, episode, terrain, completed, movementLegsArrived,
+                    movementLegsIssued, movementStuckEvents, movementFalls,
+                    movementDamageEvents, movementDamageTaken, duration);
+            resetAtTick = now + RESET_DELAY_TICKS;
+        }
+
+        private Vec3 pickMovementDestination(ServerLevel level, int floorY, EntityMaid maid) {
+            int maxExtra = switch (terrain) {
+                case "steps", "natural" -> 3;
+                case "nether" -> 1;
+                default -> 0;
+            };
+            int range = HALF - 4;
+            Vec3 maidPos = maid.position();
+            double maidRelX = maidPos.x - center.getX();
+            double maidRelZ = maidPos.z - center.getZ();
+            for (int attempt = 0; attempt < 80; attempt++) {
+                int x = moveRandom.nextInt(range * 2 + 1) - range;
+                int z = moveRandom.nextInt(range * 2 + 1) - range;
+                double dx = x + 0.5 - maidRelX;
+                double dz = z + 0.5 - maidRelZ;
+                double distSq = dx * dx + dz * dz;
+                if (distSq < 64.0 || distSq > 1024.0) continue;
+                int surfaceY = findMovementSurfaceY(level, floorY, x, z, maxExtra);
+                if (surfaceY == Integer.MIN_VALUE) continue;
+                return new Vec3(center.getX() + x + 0.5, surfaceY + 1,
+                        center.getZ() + z + 0.5);
+            }
+            return null;
+        }
+
+        private int findMovementSurfaceY(ServerLevel level, int floorY, int dx, int dz,
+                                         int maxExtra) {
+            for (int y = floorY + maxExtra; y >= floorY; y--) {
+                BlockPos pos = new BlockPos(center.getX() + dx, y, center.getZ() + dz);
+                var state = level.getBlockState(pos);
+                boolean allowed = switch (terrain) {
+                    case "flat", "cover" -> state.is(net.minecraft.world.level.block.Blocks.STONE);
+                    case "steps" -> state.is(net.minecraft.world.level.block.Blocks.STONE)
+                            || state.is(net.minecraft.world.level.block.Blocks.STONE_BRICKS);
+                    case "natural" -> state.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)
+                            || state.is(net.minecraft.world.level.block.Blocks.DIRT)
+                            || state.is(net.minecraft.world.level.block.Blocks.SAND);
+                    case "nether" -> state.is(net.minecraft.world.level.block.Blocks.NETHERRACK)
+                            || state.is(net.minecraft.world.level.block.Blocks.SOUL_SAND)
+                            || state.is(net.minecraft.world.level.block.Blocks.BASALT);
+                    case "end" -> state.is(net.minecraft.world.level.block.Blocks.END_STONE);
+                    default -> false;
+                };
+                if (!allowed) continue;
+                if (!level.getBlockState(pos.above()).isAir()) continue;
+                if (!level.getBlockState(pos.above(2)).isAir()) continue;
+                return y;
+            }
+            return Integer.MIN_VALUE;
+        }
+
+        private void recordMovementTrajectory(ServerLevel level, long now, EntityMaid maid,
+                                              List<EntityMaid> visibleMaids, Vec3 destination,
+                                              CommanderController.Status status) {
+            try {
+                List<EntityMaid> sorted = new ArrayList<>(visibleMaids);
+                sorted.sort(java.util.Comparator.comparing(m -> m.getUUID().toString()));
+                CommanderScope scope = commander.scope();
+                CommanderFeatures.DecisionFeatures features = CommanderFeatures.compute(
+                        level, scope, sorted, List.of());
+                Vec3 centroid = Vec3.ZERO;
+                for (EntityMaid member : sorted) centroid = centroid.add(member.position());
+                if (!sorted.isEmpty()) centroid = centroid.scale(1.0 / sorted.size());
+                double[] nn2 = CommanderNn2Features.build(maid, sorted, List.of(),
+                        features, null);
+                StringBuilder record = new StringBuilder();
+                record.append("{\"schemaVersion\":2,\"scope\":\"").append(id).append('"')
+                        .append(",\"mode\":\"movement\",\"terrain\":\"").append(terrain).append('"')
+                        .append(",\"decision\":").append(movementTrajectoryIndex++)
+                        .append(",\"tick\":").append(now)
+                        .append(",\"dimension\":\"").append(level.dimension().location()).append('"')
+                        .append(",\"centroid\":").append(vec(centroid))
+                        .append(",\"enemies\":0,\"target\":null,\"maids\":[{")
+                        .append("\"uuid\":\"").append(maid.getUUID()).append('"')
+                        .append(",\"pos\":").append(vec(maid.position()))
+                        .append(",\"health\":").append(maid.getHealth())
+                        .append(",\"maxHealth\":").append(maid.getMaxHealth())
+                        .append(",\"role\":\"move\"")
+                        .append(",\"order\":\"MOVE\"")
+                        .append(",\"dest\":").append(vec(destination))
+                        .append(",\"status\":\"").append(status).append('"')
+                        .append(",\"mask\":").append(features.maskJson(maid.getUUID()))
+                        .append(",\"nn2Features\":[");
+                for (int f = 0; f < nn2.length; f++) {
+                    if (f > 0) record.append(',');
+                    record.append(nn2[f]);
+                }
+                record.append("],\"candidates\":")
+                        .append(features.candidatesJson(maid.getUUID()))
+                        .append("}],\"enemyFeatures\":[]}");
+                java.nio.file.Files.writeString(
+                        java.nio.file.Path.of("commander_trajectory.jsonl"),
+                        record + System.lineSeparator(),
+                        java.nio.charset.StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.APPEND);
+            } catch (RuntimeException | java.io.IOException e) {
+                MaidMind.LOGGER.warn("[MoveArena {}] trajectory write failed: {}", id, e.toString());
+            }
+        }
+
+        private static double horizontalDistance(Vec3 a, Vec3 b) {
+            double dx = a.x - b.x;
+            double dz = a.z - b.z;
+            return Math.sqrt(dx * dx + dz * dz);
+        }
+
+        private static String vec(Vec3 v) {
+            return "[" + v.x + "," + v.y + "," + v.z + "]";
         }
 
         /** Discard maids/enemies inside the arena box that no running arena owns. */
@@ -543,7 +931,6 @@ public final class ArenaController {
         private void resetEpisode(ServerLevel level, String reason) {
             episode++;
             episodeStartTick = level.getGameTime();
-            CommanderOutcomeStats.INSTANCE.onEpisodeStart(id, episode);
             int floorY = center.getY() - 1;
             AABB box = arenaBox();
             for (UUID id : memberIds) {
@@ -553,6 +940,7 @@ public final class ArenaController {
             maidIds.clear();
             enemyIds.clear();
             memberIds.clear();
+            moveStates.clear();
             level.getEntitiesOfClass(Arrow.class, box).forEach(Entity::discard);
             level.getEntitiesOfClass(
                     com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone.class,
@@ -561,6 +949,11 @@ public final class ArenaController {
             // earlier sessions (or otherwise unregistered). Entities registered
             // to another running arena and anything outside the box are untouched.
             discardUnregisteredCombatants(level, box);
+            if (movementArena) {
+                resetMovementEpisode(level, reason, floorY);
+                return;
+            }
+            CommanderOutcomeStats.INSTANCE.onEpisodeStart(id, episode);
             double spawnOffset = HALF * 0.625;
             double spawnSpacing = 3.5 * (HALF / 20.0);
             for (int i = 0; i < maidCount; i++) {

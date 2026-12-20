@@ -149,3 +149,20 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   losses (100%), all with damage > 0; per-arena wins tm11 21, tm18 17,
   tm26a 16, tm26c 13, tm26b 2. Rule baseline fresh collection was 94/94
   wins; the previous NN2 v1 run was 11/18 (61.1%).
+
+
+## Squad slot feature and movement-only arenas (2026-12-21)
+
+- NN2 feature schema upgraded to `commander_nn2_v3` (85 clamped 0-1 values):
+  indices 82-84 append the UUID-sorted squad slot index / squad size and the
+  sine/cosine of the rule teacher's `2*pi*slot/squadSize` ring angle. Legacy
+  v2 trajectory rows (82 values) are migrated by the exporter.
+- Re-exported the existing combat trajectory (1446 samples) and retrained with
+  the same MLP/split/seed: held-out role accuracy 100%, destination error
+  mean 2.25 blocks / p95 4.27 blocks (previously 7.40 / 14.85).
+- Movement-only arenas: `/maidmind commander arena move [terrain]` and
+  `... move row` for flat, cover, steps, natural, nether, end. Each episode has
+  3 sequential random MOVE destinations per maid with arrival time, stuck
+  sampling, falls/damage tracking, per-terrain stats in
+  `run/commander_move_stats.json`, persistence/restore, and trajectory records
+  carrying the 85-value NN2 features plus destination.

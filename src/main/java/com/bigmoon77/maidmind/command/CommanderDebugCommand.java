@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.command;
 
 import com.bigmoon77.maidmind.commander.ArenaController;
+import com.bigmoon77.maidmind.commander.ArenaTerrainBuilder;
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
@@ -10,6 +11,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -63,6 +65,14 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("arena")
                                 .executes(ctx -> arena(ctx.getSource(), "minecraft:zombie", 2))
                                 .then(Commands.literal("stop").executes(ctx -> arenaStop(ctx.getSource())))
+                                .then(Commands.literal("move")
+                                        .executes(ctx -> moveArena(ctx.getSource(), "flat"))
+                                        .then(Commands.literal("row")
+                                                .executes(ctx -> moveArenaRow(ctx.getSource())))
+                                        .then(Commands.argument("terrain",
+                                                        StringArgumentType.word())
+                                                .executes(ctx -> moveArena(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "terrain")))))
                                 .then(Commands.literal("row")
                                         .executes(ctx -> arenaRow(ctx.getSource(), null))
                                         .then(Commands.argument("weaponItemId", ResourceLocationArgument.id())
@@ -298,6 +308,62 @@ public final class CommanderDebugCommand {
                 "[Arena] built size={} height={} center={} in {} ms",
                 half * 2 + 1, wallHeight, center, elapsedMs);
         return elapsedMs;
+    }
+
+    /** Movement-only arena on one terrain: no enemies, sequential random MOVE tasks. */
+    private static int moveArena(CommandSourceStack source, String terrain) {
+        if (!ArenaTerrainBuilder.isTerrain(terrain)) {
+            source.sendFailure(Component.literal("[Commander] unknown movement terrain: " + terrain
+                    + " (use flat, cover, steps, natural, nether, end)"));
+            return 0;
+        }
+        ServerLevel level = source.getLevel();
+        BlockPos center = BlockPos.containing(source.getPosition());
+        int half = ArenaController.HALF;
+        long buildMs = ArenaTerrainBuilder.buildMovementArena(level, center, half, terrain);
+        level.setDayTime(1000);
+        ArenaController.Arena arena = ArenaController.INSTANCE.startMovement(
+                level, center, terrain, 3);
+        source.sendSuccess(() -> Component.literal(
+                "[Commander] move arena ready id=" + arena.id() + " terrain=" + terrain
+                        + " center=" + center + " size=" + (half * 2 + 1)
+                        + " height=" + ArenaController.WALL_HEIGHT + " buildMs=" + buildMs
+                        + " maids=3 enemies=0 legsPerMaid=3"
+                        + " episode loop on (arena stop to end)"), false);
+        return 1;
+    }
+
+    /** Six movement-only arenas side by side along +X, one per terrain type. */
+    private static int moveArenaRow(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        BlockPos base = BlockPos.containing(source.getPosition());
+        int half = ArenaController.HALF;
+        int arenaSize = half * 2 + 1;
+        int stride = arenaSize + ARENA_ROW_GAP;
+        List<String> centers = new ArrayList<>();
+        long totalBuildMs = 0;
+        int created = 0;
+        for (int i = 0; i < ArenaTerrainBuilder.TERRAINS.length; i++) {
+            String terrain = ArenaTerrainBuilder.TERRAINS[i];
+            BlockPos center = base.offset(i * stride, 0, 0);
+            totalBuildMs += ArenaTerrainBuilder.buildMovementArena(level, center, half, terrain);
+            ArenaController.INSTANCE.startMovement(level, center, terrain, 3);
+            centers.add(terrain + "@" + center);
+            created++;
+        }
+        level.setDayTime(1000);
+        final int arenaCount = created;
+        final long buildMs = totalBuildMs;
+        final String centerText = String.join(", ", centers);
+        source.sendSuccess(() -> Component.literal(
+                "[Commander] move arena row ready count=" + arenaCount
+                        + " terrains=" + String.join(",", ArenaTerrainBuilder.TERRAINS)
+                        + " centers=[" + centerText + "]"
+                        + " size=" + arenaSize + " height=" + ArenaController.WALL_HEIGHT
+                        + " stride=" + stride + " buildMs=" + buildMs
+                        + " maids=3 enemies=0 legsPerMaid=3 per arena"
+                        + " episode loops on (arena stop to end)"), false);
+        return 1;
     }
 
     private static int arenaStop(CommandSourceStack source) {

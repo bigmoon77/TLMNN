@@ -27,9 +27,9 @@ import java.util.UUID;
  * recording/export (see {@code tools/commander/export_dataset.py}) and
  * {@link NeuralCommander2} inference.
  *
- * <p>Layout (schema {@code commander_nn2_v2}, 82 values). Indices 0-21 keep
- * the original v1 judgment-material block; indices 22-81 append the maid
- * status block requested by the NN2 fix task/addenda:</p>
+ * <p>Layout (schema {@code commander_nn2_v3}, 85 values). Indices 0-21 keep
+ * the original v1 judgment-material block; indices 22-81 hold the maid
+ * status block; indices 82-84 hold the squad slot / ring angle block:</p>
  * <ol start="0">
  *   <li>{@code health_ratio}: health / maxHealth (legacy rows without maxHealth use 20)</li>
  *   <li>{@code mask_melee}</li>
@@ -105,6 +105,9 @@ import java.util.UUID;
  *   <li>{@code target_rel_x}: 0.5 + (target X - maid X) / 64 (destination direction)</li>
  *   <li>{@code target_rel_z}: 0.5 + (target Z - maid Z) / 64 (destination direction)</li>
  *   <li>{@code target_dist}: target distance / 32</li>
+ *   <li>{@code squad_slot}: slot index in the UUID-sorted squad / squad size</li>
+ *   <li>{@code squad_slot_sin}: 0.5 + 0.5*sin(2*pi*slot/squadSize)</li>
+ *   <li>{@code squad_slot_cos}: 0.5 + 0.5*cos(2*pi*slot/squadSize)</li>
  * </ol>
  *
  * <p>Status effect durations are bucketed as min(durationTicks, 600) / 600.
@@ -113,8 +116,8 @@ import java.util.UUID;
  * into gameplay and clamp every value into [0,1].</p>
  */
 public final class CommanderNn2Features {
-    public static final String SCHEMA = "commander_nn2_v2";
-    public static final int FEATURE_COUNT = 82;
+    public static final String SCHEMA = "commander_nn2_v3";
+    public static final int FEATURE_COUNT = 85;
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -197,7 +200,10 @@ public final class CommanderNn2Features {
             "target_height_diff",
             "target_rel_x",
             "target_rel_z",
-            "target_dist"
+            "target_dist",
+            "squad_slot",
+            "squad_slot_sin",
+            "squad_slot_cos"
     };
     private static final String[] ORDER_ROLES = {
             "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal"
@@ -206,7 +212,7 @@ public final class CommanderNn2Features {
     private CommanderNn2Features() {}
 
     /**
-     * Build the 82-value vector for one maid. {@code targetUuid} selects which
+     * Build the 85-value vector for one maid. {@code targetUuid} selects which
      * enemy is the squad target (weapon class summary + relative vector); when
      * null or unknown the enemy closest to the maid is used for the relative
      * vector and the closest to the squad centroid for weapon-class summary.
@@ -450,6 +456,28 @@ public final class CommanderNn2Features {
                 values[80] = 0.5;
                 values[81] = 1.0;
             }
+
+            // ---- v3 squad slot / ring angle block ----
+            // Slot order matches RuleCommander/NeuralCommander2: the squad is
+            // sorted by UUID string, and the ring angle is 2*pi*slot/squadSize
+            // (the same angle the rule teacher uses for engage/rally rings).
+            java.util.List<EntityMaid> ordered = new java.util.ArrayList<>();
+            if (maids != null) {
+                for (EntityMaid member : maids) if (member != null) ordered.add(member);
+            }
+            ordered.sort(java.util.Comparator.comparing(member -> member.getUUID().toString()));
+            int slot = 0;
+            for (int i = 0; i < ordered.size(); i++) {
+                if (ordered.get(i).getUUID().equals(maid.getUUID())) {
+                    slot = i;
+                    break;
+                }
+            }
+            int slotSquadSize = Math.max(1, ordered.isEmpty() ? 1 : ordered.size());
+            double angle = 2.0 * Math.PI * slot / slotSquadSize;
+            values[82] = clamp01(slot / (double) slotSquadSize);
+            values[83] = clamp01(0.5 + 0.5 * Math.sin(angle));
+            values[84] = clamp01(0.5 + 0.5 * Math.cos(angle));
         } catch (RuntimeException e) {
             // Feature extraction must never crash gameplay; keep defaults.
         }

@@ -21,8 +21,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * NN commander v2: consumes the fixed 22-value judgment-material feature
- * vector from {@link CommanderNn2Features}, predicts a role (classification)
+ * NN commander v2: consumes the fixed 85-value feature vector from
+ * {@link CommanderNn2Features}, predicts a role (classification)
  * and a destination offset (role-gated regression), and issues real commander
  * orders through {@link CommanderController}. Action masks are enforced; a
  * masked-out prediction falls back to the next highest-scoring valid role
@@ -37,7 +37,7 @@ public final class NeuralCommander2 {
     private static final long ORDER_DURATION_TICKS = 80;
     private static final double ENEMY_SCAN_RADIUS = 32.0;
     private static final String[] KNOWN_ROLES = {
-            "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal"
+            "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal", "move"
     };
 
     private boolean enabled;
@@ -268,6 +268,8 @@ public final class NeuralCommander2 {
             }
             case "retreat" -> command = CommanderCommand.moveFixed(
                     maid.getUUID(), dest, now, ORDER_DURATION_TICKS).withRole("retreat");
+            case "move" -> command = CommanderCommand.moveFixed(
+                    maid.getUUID(), dest, now, ORDER_DURATION_TICKS).withRole("move");
             case "defend" -> command = CommanderCommand.defend(
                     maid.getUUID(), target == null ? null : target.getUUID(),
                     now, ORDER_DURATION_TICKS).withRole("defend");
@@ -296,6 +298,7 @@ public final class NeuralCommander2 {
             case "engage" -> mask.melee();
             case "engage-ranged" -> mask.ranged();
             case "retreat" -> mask.move();
+            case "move" -> mask.move();
             case "rally" -> mask.move() || mask.hold();
             case "defend" -> mask.defend();
             case "guard" -> mask.guard();

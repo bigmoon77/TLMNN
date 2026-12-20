@@ -2,8 +2,8 @@
 
 Each sample is one arena maid decision entry carrying judgment materials
 (mask + candidate cells) and produces:
-  - the fixed 82-value feature vector documented in
-    CommanderNn2Features.java (schema commander_nn2_v2),
+  - the fixed 85-value feature vector documented in
+    CommanderNn2Features.java (schema commander_nn2_v3),
   - the teacher role label,
   - the destination offset from the maid's position, normalized by 16 blocks.
 
@@ -26,7 +26,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
-FEATURE_SCHEMA = "commander_nn2_v2"
+FEATURE_SCHEMA = "commander_nn2_v3"
 FEATURE_NAMES = [
     "health_ratio",
     "mask_melee",
@@ -110,6 +110,9 @@ FEATURE_NAMES = [
     "target_rel_x",
     "target_rel_z",
     "target_dist",
+    "squad_slot",
+    "squad_slot_sin",
+    "squad_slot_cos",
 ]
 FEATURE_COUNT = len(FEATURE_NAMES)
 CANONICAL_ROLES = [
@@ -120,6 +123,7 @@ CANONICAL_ROLES = [
     "defend",
     "guard",
     "heal",
+    "move",
 ]
 
 
@@ -394,7 +398,37 @@ def build_features(record: dict, maid: dict) -> list[float]:
         values[81] = clamp01(float(maid.get("targetDist", 0.0) or 0.0) / 32.0)
     else:
         values[81] = 1.0 if target is not None else 0.0
+    # ---- v3 squad slot / ring angle block (same order as Java) ----
+    ordered = sorted(maids, key=lambda member: str(member.get("uuid", "")))
+    slot = 0
+    maid_uuid = maid.get("uuid")
+    for index, member in enumerate(ordered):
+        if member is maid or (maid_uuid is not None and member.get("uuid") == maid_uuid):
+            slot = index
+            break
+    slot_squad_size = max(1, len(ordered))
+    angle = 2.0 * math.pi * slot / slot_squad_size
+    values[82] = clamp01(slot / float(slot_squad_size))
+    values[83] = clamp01(0.5 + 0.5 * math.sin(angle))
+    values[84] = clamp01(0.5 + 0.5 * math.cos(angle))
     return out
+
+
+def build_slot_features(record: dict, maid: dict) -> list[float]:
+    """Return the v3 squad slot block for a maid from a legacy record."""
+    maids = record.get("maids") or [maid]
+    ordered = sorted(maids, key=lambda member: str(member.get("uuid", "")))
+    slot = 0
+    maid_uuid = maid.get("uuid")
+    for index, member in enumerate(ordered):
+        if member is maid or (maid_uuid is not None and member.get("uuid") == maid_uuid):
+            slot = index
+            break
+    size = max(1, len(ordered))
+    angle = 2.0 * math.pi * slot / size
+    return [clamp01(slot / float(size)),
+            clamp01(0.5 + 0.5 * math.sin(angle)),
+            clamp01(0.5 + 0.5 * math.cos(angle))]
 
 
 def destination_label(record: dict, maid: dict, role: str):
@@ -439,6 +473,9 @@ def export_dataset(trajectory_path: Path):
                 precomputed = maid.get("nn2Features")
                 if isinstance(precomputed, list) and len(precomputed) == FEATURE_COUNT:
                     features = [clamp01(v) for v in precomputed]
+                elif isinstance(precomputed, list) and len(precomputed) == 82:
+                    # v2 rows predate the squad slot block; append it.
+                    features = [clamp01(v) for v in precomputed] + build_slot_features(record, maid)
                 else:
                     features = build_features(record, maid)
                 dx, dz, use_dest = destination_label(record, maid, role)
