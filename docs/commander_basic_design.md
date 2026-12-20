@@ -54,9 +54,36 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   all maids received engage MOVE orders, interruptions recorded.
 - Trajectory JSONL written to `run/commander_trajectory.jsonl`
   (20 decisions captured; sample kept in tools/commander/).
+- Trajectory records now carry top-level `schemaVersion=2`. Judgment
+  materials (mask/candidates/enemyFeatures) use game terms: 物陰 (cover),
+  見通し (line of sight), 見られ度 (exposure). Ranged 見られ度
+  (`rangedExposure`) counts only ranged enemies; `meleeThreat` is the
+  nearest melee enemy distance (-1 if none). Candidates record both the
+  shortest path and a minimum-見られ度 path (`hiddenPathTime`,
+  `hiddenPathExposure`, `hiddenMaxExposedRun`). See `docs/architecture.md`.
 - Imitation prototype `tools/commander/imitation_prototype.py`: numpy MLP
   learns role (99.5% held-out) and destination offset (mean error
   2.2 blocks, p95 7.4) from synthetic teacher data replicating the rule
   commander. Destination regression is the weak point, mainly the
   retreat discontinuity; a pointer/offset-structured head is the next
   design step before wiring NN output into the game.
+
+## Neural commander + PPO prototype (2026-12-20)
+
+- Role-gated destination heads (one per role) cut imitation destination
+  error to mean 0.84 blocks / p95 2.0, role accuracy 99.6% held-out.
+- NeuralCommander.java loads exported weights
+  (`run/commander_weights.json`, hidden 128) and issues orders through
+  the same contract; `/maidmind commander auto nn` verified live on the
+  MSI server with 3 maids (orders EXECUTING, interruptions recorded).
+- `tools/commander/ppo_prototype.py`: numpy PPO/GAE (gamma 0.99,
+  lambda 0.95, clip 0.2, Huber value loss) on a synthetic engage-ring
+  environment; episodic reward improved -42.3 -> -18.5 over 40
+  iterations. This is the fine-tuning path after imitation, not yet
+  wired to the game.
+- ATTACK order added: sets TLM attack task + ATTACK_TARGET memory +
+  navigation to target; rule commander engage now issues ATTACK.
+  Verified orders EXECUTING and MaidTask=touhou_little_maid:attack on
+  the MSI server. Actual damage to zombies was not confirmed in this
+  session (entities wander/teleport via schedule, zombie health stayed
+  20); combat effectiveness remains to verify with a contained arena.

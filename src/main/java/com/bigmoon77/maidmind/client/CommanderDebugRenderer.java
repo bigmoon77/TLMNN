@@ -37,7 +37,7 @@ import java.util.UUID;
         bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class CommanderDebugRenderer {
     private static boolean enabled = true;
-    /** 0=off, 1=exposure, 2=enemy distance. Cycle with N. */
+    /** 0=off, 1=rangedExposure (見られ度), 2=enemy distance. Cycle with N. */
     private static int cellMode = 1;
     private CommanderDebugRenderer() {}
 
@@ -51,7 +51,7 @@ public final class CommanderDebugRenderer {
         while (TerrainDebugKeybinds.CYCLE_CELL_DEBUG.consumeClick()) {
             cellMode = (cellMode + 1) % 3;
             MaidMind.LOGGER.info("Commander cell rendering mode {}.",
-                    switch (cellMode) { case 1 -> "exposure"; case 2 -> "distance"; default -> "off"; });
+                    switch (cellMode) { case 1 -> "rangedExposure"; case 2 -> "distance"; default -> "off"; });
         }
     }
 
@@ -160,7 +160,7 @@ public final class CommanderDebugRenderer {
             if (!cell.walkable()) {
                 r = g = b = 0.35f;
             } else if (cellMode == 1) {
-                double e = Math.max(0, Math.min(1, cell.exposure()));
+                double e = Math.max(0, Math.min(1, cell.rangedExposure()));
                 r = (float) e; g = (float) (1.0 - e); b = 0.1f;
             } else {
                 double d = cell.distEnemy() < 0 ? 32 : Math.min(32, cell.distEnemy());

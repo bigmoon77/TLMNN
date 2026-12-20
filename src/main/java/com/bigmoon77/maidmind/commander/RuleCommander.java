@@ -86,7 +86,8 @@ public final class RuleCommander {
                 CommanderFeatures.compute(level, scope, maids, enemies);
 
         StringBuilder record = new StringBuilder();
-        record.append("{\"scope\":").append(scope == null ? "null" : "\"" + scope.id() + "\"")
+        record.append("{\"schemaVersion\":2,\"scope\":")
+                .append(scope == null ? "null" : "\"" + scope.id() + "\"")
                 .append(",\"decision\":").append(decisionIndex)
                 .append(",\"tick\":").append(now)
                 .append(",\"dimension\":\"").append(level.dimension().location()).append('"')

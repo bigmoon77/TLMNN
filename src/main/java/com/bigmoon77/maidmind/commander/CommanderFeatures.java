@@ -46,6 +46,7 @@ public final class CommanderFeatures {
     /** Last computed arena cell grid, for client debug rendering. */
     public record CellView(double centerX, double centerY, double centerZ,
                            boolean walkable, double exposure,
+                           double rangedExposure, double meleeThreat,
                            double distEnemy, boolean losToTarget) {}
     public static volatile java.util.List<CellView> lastCells = java.util.List.of();
     public static final double CELL_SIZE_PUBLIC = 3.0;
@@ -53,6 +54,14 @@ public final class CommanderFeatures {
     /** Rough walking speed used for path-time estimates (blocks per tick). */
     private static final double MAID_SPEED_BLOCKS_PER_TICK = 0.25;
     private static final double CANDIDATE_RADIUS = 9.0;
+    /** Fallback melee reach distance for non-arena scopes. */
+    private static final double MELEE_FALLBACK_RANGE = 32.0;
+    /**
+     * Minimum edge weight floor for the hidden-path search: transit ticks are
+     * scaled by (0.05 + rangedExposure of the entered cell), so fully hidden
+     * cells still cost 0.05 * transitTicks and shorter hidden routes win.
+     */
+    private static final double HIDDEN_PATH_BASE_COST = 0.05;
     private static final double INF = Double.POSITIVE_INFINITY;
     private static final int[][] ORTHOGONAL = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] EIGHT_DIRECTIONS = {
@@ -76,21 +85,36 @@ public final class CommanderFeatures {
     }
 
     /** Capability summary for one registered arena enemy. */
-    record EnemyFeature(UUID uuid, String type, boolean ranged, float maxHealth, double speed) {
+    record EnemyFeature(UUID uuid, String type, boolean ranged, float maxHealth,
+                        float health, double speed, double distSquadCentroid) {
         String toJson() {
             return "{\"uuid\":\"" + uuid + "\""
                     + ",\"type\":\"" + type + "\""
                     + ",\"ranged\":" + ranged
                     + ",\"maxHealth\":" + maxHealth
-                    + ",\"speed\":" + speed + "}";
+                    + ",\"health\":" + health
+                    + ",\"speed\":" + speed
+                    + ",\"distSquadCentroid\":" + distSquadCentroid + "}";
         }
     }
 
-    /** One destination candidate plus its grid-path cost from the maid. */
+    /**
+     * One destination candidate plus its grid-path cost from the maid.
+     *
+     * <p>Existing fields describe the shortest path: {@code pathTime},
+     * {@code pathExposure} (all-enemy 見られ度 weighted by transit ticks) and
+     * {@code maxExposedRun}. The {@code hidden*} fields describe the
+     * minimum-見られ度 path where only ranged enemies contribute
+     * {@code rangedExposure}. {@code rangedExposure} is visible ranged enemies
+     * divided by all ranged enemies (0 when none); {@code meleeThreat} is the
+     * nearest melee enemy distance in blocks, or -1 when no melee enemy exists.
+     */
     record PathCandidate(int gridX, int gridZ, double centerX, double centerZ,
                          boolean reachable, double pathTime, double pathExposure,
-                         double maxExposedRun, double exposure, double distEnemy,
-                         boolean losToTarget) {
+                         double maxExposedRun, double exposure, double rangedExposure,
+                         double meleeThreat, double distEnemy, boolean losToTarget,
+                         double hiddenPathTime, double hiddenPathExposure,
+                         double hiddenMaxExposedRun) {
         String toJson() {
             return "{\"cell\":[" + centerX + "," + centerZ + "]"
                     + ",\"reachable\":" + reachable
@@ -98,8 +122,13 @@ public final class CommanderFeatures {
                     + ",\"pathExposure\":" + pathExposure
                     + ",\"maxExposedRun\":" + maxExposedRun
                     + ",\"exposure\":" + exposure
+                    + ",\"rangedExposure\":" + rangedExposure
+                    + ",\"meleeThreat\":" + meleeThreat
                     + ",\"distEnemy\":" + distEnemy
-                    + ",\"losToTarget\":" + losToTarget + "}";
+                    + ",\"losToTarget\":" + losToTarget
+                    + ",\"hiddenPathTime\":" + hiddenPathTime
+                    + ",\"hiddenPathExposure\":" + hiddenPathExposure
+                    + ",\"hiddenMaxExposedRun\":" + hiddenMaxExposedRun + "}";
         }
     }
 
@@ -151,13 +180,15 @@ public final class CommanderFeatures {
         List<LivingEntity> enemies = arena
                 ? registeredEnemies(level, scope)
                 : scannedEnemies;
-        List<EnemyFeature> enemyFeatures = arena ? buildEnemyFeatures(enemies) : List.of();
+        Vec3 squadCentroid = squadCentroid(maids);
+        List<EnemyFeature> enemyFeatures = arena
+                ? buildEnemyFeatures(enemies, squadCentroid) : List.of();
         CellGrid grid = arena ? CellGrid.build(level, scope, enemies) : null;
         if (grid != null) lastCells = grid.views();
 
         Map<UUID, MaidFeature> perMaid = new LinkedHashMap<>();
         for (EntityMaid maid : maids) {
-            ActionMask mask = actionMask(maid, enemies);
+            ActionMask mask = actionMask(level, maid, enemies, grid);
             List<PathCandidate> candidates = grid == null
                     ? List.of()
                     : grid.candidatesFor(maid);
@@ -166,15 +197,55 @@ public final class CommanderFeatures {
         return new DecisionFeatures(perMaid, enemyFeatures, arena);
     }
 
-    private static ActionMask actionMask(EntityMaid maid, List<LivingEntity> enemies) {
+    private static Vec3 squadCentroid(List<EntityMaid> maids) {
+        if (maids.isEmpty()) return Vec3.ZERO;
+        Vec3 sum = Vec3.ZERO;
+        for (EntityMaid maid : maids) sum = sum.add(maid.position());
+        return sum.scale(1.0 / maids.size());
+    }
+
+    private static ActionMask actionMask(ServerLevel level, EntityMaid maid,
+                                         List<LivingEntity> enemies, CellGrid grid) {
         boolean canHeal = maid.getHealth() < maid.getMaxHealth()
                 && hasItem(maid, ItemStack::isEdible);
         boolean hasShield = hasItem(maid, CommanderFeatures::isShield);
         boolean hasBow = hasItem(maid, CommanderFeatures::isBow);
         boolean hasArrows = hasItem(maid, stack -> stack.getItem() instanceof ArrowItem);
-        boolean enemyAlive = !enemies.isEmpty();
-        return new ActionMask(canHeal, hasShield, hasBow && hasArrows, enemyAlive,
-                true, true, true);
+        // Ranged requires the bow/arrows plus an enemy the maid can actually
+        // see (見通し) from her eye position.
+        boolean canRanged = hasBow && hasArrows && hasVisibleEnemy(level, maid, enemies);
+        // Melee needs an enemy that can be reached: in arena scope this is
+        // approximated by enemy cell reachability on the cell graph; outside
+        // arena scope by plain distance below 32 blocks.
+        boolean canMelee = hasReachableEnemy(maid, enemies, grid);
+        // Guard is valid when the post cell is walkable and reachable in arena
+        // scope; global scope has no cell graph, so it stays true.
+        boolean canGuard = grid == null || grid.postReachable(maid);
+        // Move and hold have no item or target precondition and the executor
+        // always accepts them; unreachable destinations expire normally, so
+        // the mask leaves both true.
+        return new ActionMask(canHeal, hasShield, canRanged, canMelee,
+                canGuard, true, true);
+    }
+
+    private static boolean hasVisibleEnemy(ServerLevel level, EntityMaid maid,
+                                           List<LivingEntity> enemies) {
+        Vec3 maidEye = maid.getEyePosition();
+        for (LivingEntity enemy : enemies) {
+            if (hasLineOfSight(level, enemy, maidEye)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasReachableEnemy(EntityMaid maid, List<LivingEntity> enemies,
+                                             CellGrid grid) {
+        if (enemies.isEmpty()) return false;
+        if (grid != null) return grid.enemyReachable(maid, enemies);
+        double maxDistanceSqr = MELEE_FALLBACK_RANGE * MELEE_FALLBACK_RANGE;
+        for (LivingEntity enemy : enemies) {
+            if (maid.distanceToSqr(enemy) < maxDistanceSqr) return true;
+        }
+        return false;
     }
 
     /**
@@ -221,17 +292,23 @@ public final class CommanderFeatures {
                 || entity.getType().getCategory() == MobCategory.MONSTER;
     }
 
-    private static List<EnemyFeature> buildEnemyFeatures(List<LivingEntity> enemies) {
+    private static List<EnemyFeature> buildEnemyFeatures(List<LivingEntity> enemies,
+                                                         Vec3 squadCentroid) {
         List<EnemyFeature> features = new ArrayList<>(enemies.size());
         for (LivingEntity enemy : enemies) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType());
             AttributeInstance speed = enemy.getAttribute(Attributes.MOVEMENT_SPEED);
+            double dx = enemy.getX() - squadCentroid.x;
+            double dy = enemy.getY() - squadCentroid.y;
+            double dz = enemy.getZ() - squadCentroid.z;
             features.add(new EnemyFeature(
                     enemy.getUUID(),
                     id == null ? "unknown" : id.toString(),
                     isRangedType(id),
                     enemy.getMaxHealth(),
-                    speed == null ? 0.0 : speed.getValue()));
+                    enemy.getHealth(),
+                    speed == null ? 0.0 : speed.getValue(),
+                    Math.sqrt(dx * dx + dy * dy + dz * dz)));
         }
         return features;
     }
@@ -249,10 +326,23 @@ public final class CommanderFeatures {
         };
     }
 
+    private static boolean isRangedEnemy(LivingEntity enemy) {
+        return isRangedType(ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType()));
+    }
+
+    /** True when no block collision blocks the straight path (見通し) to target. */
+    private static boolean hasLineOfSight(ServerLevel level, LivingEntity observer,
+                                          Vec3 target) {
+        BlockHitResult hit = level.clip(new ClipContext(
+                observer.getEyePosition(), target,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer));
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
     /** One sampled arena cell. */
     private record Cell(int gridX, int gridZ, double centerX, double centerZ,
-                        boolean walkable, double exposure, double distEnemy,
-                        boolean losToTarget) {}
+                        boolean walkable, double exposure, double rangedExposure,
+                        double meleeThreat, double distEnemy, boolean losToTarget) {}
 
     /**
      * Arena cell graph over a 3-block grid. Cell centers sit one block above
@@ -299,29 +389,43 @@ public final class CommanderFeatures {
                     double centerZ = originZ + (gz + 0.5) * CELL_SIZE;
                     boolean walkable = isWalkable(level, centerX, centerY, centerZ);
                     double exposure = 0.0;
+                    double rangedExposure = 0.0;
+                    double meleeThreat = -1.0;
                     double distEnemy = -1.0;
                     boolean losToTarget = false;
                     if (walkable) {
                         Vec3 cellCenter = new Vec3(centerX, centerY, centerZ);
                         int visible = 0;
+                        int rangedTotal = 0;
+                        int visibleRanged = 0;
                         double nearest = INF;
+                        double nearestMelee = INF;
                         for (LivingEntity enemy : enemies) {
-                            BlockHitResult hit = level.clip(new ClipContext(
-                                    enemy.getEyePosition(), cellCenter,
-                                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
-                                    enemy));
-                            if (hit.getType() == HitResult.Type.MISS) visible++;
-                            nearest = Math.min(nearest,
-                                    Math.sqrt(enemy.distanceToSqr(cellCenter)));
+                            boolean visibleFromEnemy = hasLineOfSight(level, enemy, cellCenter);
+                            double distance = Math.sqrt(enemy.distanceToSqr(cellCenter));
+                            if (visibleFromEnemy) visible++;
+                            nearest = Math.min(nearest, distance);
+                            if (isRangedEnemy(enemy)) {
+                                rangedTotal++;
+                                if (visibleFromEnemy) visibleRanged++;
+                            } else {
+                                nearestMelee = Math.min(nearestMelee, distance);
+                            }
                         }
                         if (!enemies.isEmpty()) {
                             exposure = visible / (double) enemies.size();
                         }
+                        if (rangedTotal > 0) {
+                            rangedExposure = visibleRanged / (double) rangedTotal;
+                        }
+                        // Nearest melee enemy distance in blocks; -1 when none.
+                        meleeThreat = nearestMelee == INF ? -1.0 : nearestMelee;
                         losToTarget = visible > 0;
                         distEnemy = nearest == INF ? -1.0 : nearest;
                     }
                     cells[gz * countX + gx] = new Cell(gx, gz, centerX, centerZ,
-                            walkable, exposure, distEnemy, losToTarget);
+                            walkable, exposure, rangedExposure, meleeThreat,
+                            distEnemy, losToTarget);
                 }
             }
             return new CellGrid(countX, countZ, originX, originZ, centerY, cells);
@@ -343,7 +447,8 @@ public final class CommanderFeatures {
             java.util.List<CellView> out = new java.util.ArrayList<>(cells.length);
             for (Cell c : cells) {
                 out.add(new CellView(c.centerX(), centerY, c.centerZ(),
-                        c.walkable(), c.exposure(), c.distEnemy(), c.losToTarget()));
+                        c.walkable(), c.exposure(), c.rangedExposure(),
+                        c.meleeThreat(), c.distEnemy(), c.losToTarget()));
             }
             return out;
         }
@@ -371,11 +476,61 @@ public final class CommanderFeatures {
             return best;
         }
 
-        private List<PathCandidate> candidatesFor(EntityMaid maid) {
+        private Cell startCell(EntityMaid maid) {
             Cell current = cellAt(maid.getX(), maid.getZ());
-            Cell start = current != null && current.walkable()
+            return current != null && current.walkable()
                     ? current
                     : nearestWalkable(maid.getX(), maid.getZ());
+        }
+
+        /** Walkable cells reachable from start over 4-neighbour edges. */
+        private boolean[] reachableFrom(Cell start) {
+            boolean[] reachable = new boolean[cells.length];
+            if (start == null) return reachable;
+            java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+            int startIndex = index(start);
+            reachable[startIndex] = true;
+            queue.add(startIndex);
+            while (!queue.isEmpty()) {
+                Cell cell = cells[queue.poll()];
+                for (int[] offset : ORTHOGONAL) {
+                    int nx = cell.gridX() + offset[0];
+                    int nz = cell.gridZ() + offset[1];
+                    if (nx < 0 || nx >= countX || nz < 0 || nz >= countZ) continue;
+                    int neighborIndex = nz * countX + nx;
+                    if (reachable[neighborIndex] || !cells[neighborIndex].walkable()) continue;
+                    reachable[neighborIndex] = true;
+                    queue.add(neighborIndex);
+                }
+            }
+            return reachable;
+        }
+
+        /** True when an enemy's cell is reachable from the maid's cell. */
+        boolean enemyReachable(EntityMaid maid, List<LivingEntity> enemies) {
+            Cell start = startCell(maid);
+            if (start == null) return false;
+            boolean[] reachable = reachableFrom(start);
+            for (LivingEntity enemy : enemies) {
+                Cell enemyCell = cellAt(enemy.getX(), enemy.getZ());
+                if (enemyCell != null && reachable[index(enemyCell)]) return true;
+            }
+            return false;
+        }
+
+        /**
+         * Guard post precondition in arena scope: the maid's current (post)
+         * cell must be walkable and reachable from her start cell.
+         */
+        boolean postReachable(EntityMaid maid) {
+            Cell start = startCell(maid);
+            Cell current = cellAt(maid.getX(), maid.getZ());
+            if (start == null || current == null || !current.walkable()) return false;
+            return reachableFrom(start)[index(current)];
+        }
+
+        private List<PathCandidate> candidatesFor(EntityMaid maid) {
+            Cell start = startCell(maid);
             if (start == null) return List.of();
 
             List<Cell> targets = new ArrayList<>();
@@ -392,9 +547,10 @@ public final class CommanderFeatures {
             }
 
             DijkstraResult shortest = dijkstra(start);
+            HiddenDijkstraResult hidden = dijkstraHidden(start);
             List<PathCandidate> candidates = new ArrayList<>(targets.size());
             for (Cell target : targets) {
-                candidates.add(shortest.toCandidate(target));
+                candidates.add(shortest.toCandidate(target, hidden));
             }
             return candidates;
         }
@@ -433,6 +589,48 @@ public final class CommanderFeatures {
             return new DijkstraResult(distance, previous);
         }
 
+        /**
+         * Minimum-見られ度 path search: edge cost is
+         * transitTicks * (0.05 + rangedExposure of the entered cell), so a
+         * hidden detour is preferred while shorter hidden routes still win.
+         */
+        private HiddenDijkstraResult dijkstraHidden(Cell start) {
+            double[] cost = new double[cells.length];
+            int[] previous = new int[cells.length];
+            java.util.Arrays.fill(cost, INF);
+            java.util.Arrays.fill(previous, -1);
+            double transitTicks = CELL_SIZE / MAID_SPEED_BLOCKS_PER_TICK;
+
+            int startIndex = index(start);
+            cost[startIndex] = 0.0;
+            PriorityQueue<Node> queue = new PriorityQueue<>();
+            queue.add(new Node(startIndex, 0.0));
+            boolean[] settled = new boolean[cells.length];
+            while (!queue.isEmpty()) {
+                Node node = queue.poll();
+                if (settled[node.index()]) continue;
+                settled[node.index()] = true;
+                Cell cell = cells[node.index()];
+                for (int[] offset : ORTHOGONAL) {
+                    int nx = cell.gridX() + offset[0];
+                    int nz = cell.gridZ() + offset[1];
+                    if (nx < 0 || nx >= countX || nz < 0 || nz >= countZ) continue;
+                    int neighborIndex = nz * countX + nx;
+                    Cell neighbor = cells[neighborIndex];
+                    if (!neighbor.walkable() || settled[neighborIndex]) continue;
+                    double edgeCost = transitTicks
+                            * (HIDDEN_PATH_BASE_COST + neighbor.rangedExposure());
+                    double nextCost = cost[node.index()] + edgeCost;
+                    if (nextCost < cost[neighborIndex]) {
+                        cost[neighborIndex] = nextCost;
+                        previous[neighborIndex] = node.index();
+                        queue.add(new Node(neighborIndex, nextCost));
+                    }
+                }
+            }
+            return new HiddenDijkstraResult(cost, previous);
+        }
+
         private int index(Cell cell) {
             return cell.gridZ() * countX + cell.gridX();
         }
@@ -455,21 +653,19 @@ public final class CommanderFeatures {
                 this.previous = previous;
             }
 
-            private PathCandidate toCandidate(Cell target) {
+            private PathCandidate toCandidate(Cell target, HiddenDijkstraResult hidden) {
                 int targetIndex = index(target);
                 double targetDistance = distance[targetIndex];
                 if (targetDistance == INF) {
                     return new PathCandidate(target.gridX(), target.gridZ(),
                             target.centerX(), target.centerZ(), false,
-                            0.0, 0.0, 0.0, target.exposure(), target.distEnemy(),
-                            target.losToTarget());
+                            0.0, 0.0, 0.0, target.exposure(),
+                            target.rangedExposure(), target.meleeThreat(),
+                            target.distEnemy(), target.losToTarget(),
+                            0.0, 0.0, 0.0);
                 }
 
-                List<Cell> path = new ArrayList<>();
-                for (int cursor = targetIndex; cursor >= 0; cursor = previous[cursor]) {
-                    path.add(cells[cursor]);
-                }
-
+                List<Cell> path = reconstruct(targetIndex);
                 double pathExposure = 0.0;
                 double maxExposedRun = 0.0;
                 double currentRun = 0.0;
@@ -482,11 +678,58 @@ public final class CommanderFeatures {
                         currentRun = 0.0;
                     }
                 }
+
+                double hiddenTime = 0.0;
+                double hiddenExposure = 0.0;
+                double hiddenMaxRun = 0.0;
+                List<Cell> hiddenPath = hidden.reconstruct(targetIndex);
+                if (hiddenPath != null) {
+                    hiddenTime = Math.max(0, hiddenPath.size() - 1) * transitTicks;
+                    double hiddenRun = 0.0;
+                    for (Cell cell : hiddenPath) {
+                        hiddenExposure += cell.rangedExposure() * transitTicks;
+                        if (cell.rangedExposure() > 0.0) {
+                            hiddenRun += transitTicks;
+                            hiddenMaxRun = Math.max(hiddenMaxRun, hiddenRun);
+                        } else {
+                            hiddenRun = 0.0;
+                        }
+                    }
+                }
                 return new PathCandidate(target.gridX(), target.gridZ(),
                         target.centerX(), target.centerZ(), true,
                         targetDistance / MAID_SPEED_BLOCKS_PER_TICK,
                         pathExposure, maxExposedRun,
-                        target.exposure(), target.distEnemy(), target.losToTarget());
+                        target.exposure(), target.rangedExposure(), target.meleeThreat(),
+                        target.distEnemy(), target.losToTarget(),
+                        hiddenTime, hiddenExposure, hiddenMaxRun);
+            }
+
+            private List<Cell> reconstruct(int targetIndex) {
+                List<Cell> path = new ArrayList<>();
+                for (int cursor = targetIndex; cursor >= 0; cursor = previous[cursor]) {
+                    path.add(cells[cursor]);
+                }
+                return path;
+            }
+        }
+
+        private final class HiddenDijkstraResult {
+            private final double[] cost;
+            private final int[] previous;
+
+            private HiddenDijkstraResult(double[] cost, int[] previous) {
+                this.cost = cost;
+                this.previous = previous;
+            }
+
+            private List<Cell> reconstruct(int targetIndex) {
+                if (cost[targetIndex] == INF) return null;
+                List<Cell> path = new ArrayList<>();
+                for (int cursor = targetIndex; cursor >= 0; cursor = previous[cursor]) {
+                    path.add(cells[cursor]);
+                }
+                return path;
             }
         }
     }
