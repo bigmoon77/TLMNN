@@ -96,6 +96,8 @@ public final class CommanderController {
         double arriveDist = Math.max(1.0, command.closeEnoughDist() + 0.5);
         if (command.targetMode() == CommanderCommand.TargetMode.FIXED
                 && maid.position().distanceTo(destination) <= arriveDist) {
+            MaidMind.LOGGER.info("[Commander] order completed: maid={} pos={} dest={} dist={}",
+                    maid.getUUID(), maid.position(), destination, maid.position().distanceTo(destination));
             releaseOwnedWalkTarget(maid);
             orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
             return;
