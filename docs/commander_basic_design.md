@@ -44,3 +44,19 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   that is existing TLM behaviour, not commander interference.
 - Not yet verified: combat interruption behaviour with a real hostile,
   FOLLOW mode, multiple maids under simultaneous orders, client visuals.
+
+## Phase 1/2 progress (2026-12-20, MSI dedicated server)
+
+- Multi-maid simultaneous orders verified with 3 maids.
+- RuleCommander (teacher): 40-tick decisions, engage ring around nearest
+  hostile, retreat below 35% health, rally formation otherwise. Debug
+  toggle `/maidmind commander auto on|off`. Verified against 2 zombies:
+  all maids received engage MOVE orders, interruptions recorded.
+- Trajectory JSONL written to `run/commander_trajectory.jsonl`
+  (20 decisions captured; sample kept in tools/commander/).
+- Imitation prototype `tools/commander/imitation_prototype.py`: numpy MLP
+  learns role (99.5% held-out) and destination offset (mean error
+  2.2 blocks, p95 7.4) from synthetic teacher data replicating the rule
+  commander. Destination regression is the weak point, mainly the
+  retreat discontinuity; a pointer/offset-structured head is the next
+  design step before wiring NN output into the game.
