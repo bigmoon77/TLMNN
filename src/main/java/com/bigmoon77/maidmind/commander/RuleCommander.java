@@ -106,9 +106,9 @@ public final class RuleCommander {
                 if (ranged) {
                     // Commander assigns an approximate firing position:
                     // ring of 12 blocks around the target, spread by slot.
-                    double angle = 2.0 * Math.PI * i / maids.size();
+                    double firingAngle = 2.0 * Math.PI * i / maids.size();
                     Vec3 firingPos = target.position().add(
-                            Math.cos(angle) * 12.0, 0, Math.sin(angle) * 12.0);
+                            Math.cos(firingAngle) * 12.0, 0, Math.sin(firingAngle) * 12.0);
                     command = CommanderCommand.attackRanged(maid.getUUID(), target.getUUID(),
                             firingPos, now, ORDER_DURATION_TICKS);
                     role = "engage-ranged";
