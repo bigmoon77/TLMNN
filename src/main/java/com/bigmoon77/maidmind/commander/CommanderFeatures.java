@@ -42,7 +42,7 @@ import java.util.function.Predicate;
  * cells and registered enemies look like, and how costly/exposed the paths to
  * a few nearby cells are. Nothing here issues orders or changes rewards.</p>
  */
-final class CommanderFeatures {
+public final class CommanderFeatures {
     private static final int CELL_SIZE = 3;
     /** Rough walking speed used for path-time estimates (blocks per tick). */
     private static final double MAID_SPEED_BLOCKS_PER_TICK = 0.25;
