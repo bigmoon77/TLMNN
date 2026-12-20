@@ -77,8 +77,8 @@ public final class CommanderDebugCommand {
         maid.setPersistenceRequired();
         maid.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
-        maid.getInventory().add(new ItemStack(Items.BOW));
-        maid.getInventory().add(new ItemStack(Items.ARROW, 64));
+        maid.getMaidInv().insertItem(0, new ItemStack(Items.BOW), false);
+        maid.getMaidInv().insertItem(1, new ItemStack(Items.ARROW, 64), false);
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         source.sendSuccess(() -> Component.literal("[Commander] spawned maid=" + maid.getUUID()

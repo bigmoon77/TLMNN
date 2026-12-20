@@ -189,12 +189,13 @@ public final class CommanderController {
         var wanted = ranged ? net.minecraft.world.item.Items.BOW
                 : net.minecraft.world.item.Items.IRON_SWORD;
         if (maid.getMainHandItem().is(wanted)) return;
-        for (int i = 0; i < maid.getInventory().getContainerSize(); i++) {
-            var stack = maid.getInventory().getItem(i);
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            var stack = inv.getStackInSlot(i);
             if (stack.is(wanted)) {
                 var current = maid.getMainHandItem();
                 maid.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, stack);
-                maid.getInventory().setItem(i, current);
+                inv.setStackInSlot(i, current);
                 return;
             }
         }
