@@ -40,6 +40,13 @@ public final class ArenaController {
     private static final int HALF = 10;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
+    /**
+     * Extra horizontal/vertical blocks around the arena box in which a maid
+     * still counts as arena-owned. Maids can be knocked slightly outside the
+     * glass walls, and teleport suppression must not lapse while they are
+     * recovering back inside.
+     */
+    private static final double TELEPORT_GUARD_MARGIN = 32.0;
 
     private final List<Arena> arenas = new ArrayList<>();
     private int nextArenaId = 1;
@@ -70,6 +77,25 @@ public final class ArenaController {
     /** auto on/off from debug commands drives every arena's commander. */
     public void setCommandersEnabled(boolean enabled) {
         for (Arena arena : arenas) arena.commander.setEnabled(enabled);
+    }
+
+    /**
+     * True while the maid belongs to a running arena episode loop.
+     *
+     * <p>Arena commanders are scoped {@link RuleCommander} instances, so the
+     * global {@code RuleCommander.INSTANCE}/{@code NeuralCommander.INSTANCE}
+     * enabled flags stay false during arena runs. Maids also have no order
+     * during the up-to-40-tick window between an episode respawn and the next
+     * commander decision, and their order becomes terminal when a target dies
+     * or a move completes. Checking arena membership instead of order state
+     * keeps teleport suppression continuous across those gaps.</p>
+     */
+    public boolean isUnderArenaControl(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return false;
+        for (Arena arena : arenas) {
+            if (arena.ownsForTeleportGuard(maid)) return true;
+        }
+        return false;
     }
 
     public void tick(MinecraftServer server) {
@@ -107,6 +133,12 @@ public final class ArenaController {
 
         private AABB arenaBox() {
             return new AABB(center).inflate(HALF + 2, 8, HALF + 2);
+        }
+
+        /** Arena membership for teleport suppression, tolerant of knockback. */
+        private boolean ownsForTeleportGuard(EntityMaid maid) {
+            return maid.level().dimension().equals(dimension)
+                    && arenaBox().inflate(TELEPORT_GUARD_MARGIN).contains(maid.position());
         }
 
         private void tick(MinecraftServer server) {

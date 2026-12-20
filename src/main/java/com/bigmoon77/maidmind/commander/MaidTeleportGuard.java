@@ -7,9 +7,13 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
  * Shared predicate for TLM automatic teleports that must yield while MaidMind
  * owns a maid's movement.
  *
- * <p>Commander control covers both globally enabled commanders and any
- * non-terminal order for the specific maid. Unified policy execution is
- * included so legacy policy runs retain the same teleport suppression.</p>
+ * <p>Commander control covers globally enabled commanders, any non-terminal
+ * order for the specific maid, and maids owned by a running arena episode.
+ * Arenas use scoped commander instances the global enabled flags never
+ * report, and their maids spend up to one decision interval after each
+ * respawn without an order, so arena membership is checked directly. Unified
+ * policy execution is included so legacy policy runs retain the same teleport
+ * suppression.</p>
  */
 public final class MaidTeleportGuard {
     private MaidTeleportGuard() {
@@ -21,6 +25,7 @@ public final class MaidTeleportGuard {
         }
         boolean commanderControlled = RuleCommander.INSTANCE.isEnabled()
                 || NeuralCommander.INSTANCE.isEnabled()
+                || ArenaController.INSTANCE.isUnderArenaControl(maid)
                 || CommanderController.INSTANCE.state(maid.getUUID())
                         .map(state -> state.status() == CommanderController.Status.EXECUTING
                                 || state.status() == CommanderController.Status.ACCEPTED
