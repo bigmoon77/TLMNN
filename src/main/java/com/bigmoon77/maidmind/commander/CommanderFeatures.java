@@ -43,6 +43,12 @@ import java.util.function.Predicate;
  * a few nearby cells are. Nothing here issues orders or changes rewards.</p>
  */
 public final class CommanderFeatures {
+    /** Last computed arena cell grid, for client debug rendering. */
+    public record CellView(double centerX, double centerY, double centerZ,
+                           boolean walkable, double exposure,
+                           double distEnemy, boolean losToTarget) {}
+    public static volatile java.util.List<CellView> lastCells = java.util.List.of();
+    public static final double CELL_SIZE_PUBLIC = 3.0;
     private static final int CELL_SIZE = 3;
     /** Rough walking speed used for path-time estimates (blocks per tick). */
     private static final double MAID_SPEED_BLOCKS_PER_TICK = 0.25;
