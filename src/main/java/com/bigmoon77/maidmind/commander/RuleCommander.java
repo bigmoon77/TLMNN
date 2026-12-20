@@ -66,11 +66,12 @@ public final class RuleCommander {
         Vec3 centroid = Vec3.ZERO;
         for (EntityMaid maid : maids) centroid = centroid.add(maid.position());
         centroid = centroid.scale(1.0 / maids.size());
+        final Vec3 squadCentroid = centroid;
 
         List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
                 e -> e instanceof Enemy && e.isAlive() && !e.isRemoved());
-        enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(centroid)));
+        enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
         StringBuilder record = new StringBuilder();
