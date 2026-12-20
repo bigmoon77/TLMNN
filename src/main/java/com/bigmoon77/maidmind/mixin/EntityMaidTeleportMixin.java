@@ -1,10 +1,7 @@
 package com.bigmoon77.maidmind.mixin;
 
 import com.bigmoon77.maidmind.MaidMind;
-import com.bigmoon77.maidmind.commander.CommanderController;
-import com.bigmoon77.maidmind.commander.NeuralCommander;
-import com.bigmoon77.maidmind.commander.RuleCommander;
-import com.bigmoon77.maidmind.integration.tlm.UnifiedCombatSequenceExecutor;
+import com.bigmoon77.maidmind.commander.MaidTeleportGuard;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,16 +23,7 @@ public abstract class EntityMaidTeleportMixin {
             CallbackInfoReturnable<Boolean> callback
     ) {
         EntityMaid maid = (EntityMaid) (Object) this;
-        boolean commanderControlled = RuleCommander.INSTANCE.isEnabled()
-                || NeuralCommander.INSTANCE.isEnabled()
-                || CommanderController.INSTANCE.state(maid.getUUID())
-                        .map(s -> s.status() == CommanderController.Status.EXECUTING
-                                || s.status() == CommanderController.Status.ACCEPTED
-                                || s.status() == CommanderController.Status.INTERRUPTED)
-                        .orElse(false);
-        if (maid.level().isClientSide
-                || (!UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maid.getUUID())
-                        && !commanderControlled)) {
+        if (!MaidTeleportGuard.suppressesAutoTeleport(maid)) {
             return;
         }
 

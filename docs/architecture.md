@@ -584,10 +584,10 @@ During each active `MOVE_TO_CELL` action, the executor samples horizontal distan
 ## Owner-follow distance reward and teleport policy
 
 - During an active unified NN action sequence, the executor retains its owner-follow restriction handling and cancels movement timeouts without teleporting the maid to its owner.
-- Touhou Little Maid 1.20.1 also directly calls `EntityMaid.teleportToOwner(LivingEntity)` from both `MaidFollowOwnerTask` and `PersistentEntitySectionManagerMixin`. Changing the maid's follow restriction alone cannot stop these direct calls.
-- MaidMind registers `maidmind.mixins.json` through the jar manifest. MixinGradle generates `maidmind.refmap.json`, and `EntityMaidTeleportMixin` injects at the head of the shared TLM method.
-- When `UnifiedCombatSequenceExecutor.isExecuting(maid.getUUID())` is true on the logical server, the injection cancels the teleport method and returns false. This blocks both TLM call paths without modifying Touhou Little Maid itself.
-- Outside an active NN sequence, the original TLM teleport method runs unchanged.
+- Touhou Little Maid 1.20.1 also directly calls `EntityMaid.teleportToOwner(LivingEntity)` from both `MaidFollowOwnerTask` and `PersistentEntitySectionManagerMixin`, and its `SchedulePos#tick` periodically teleports home-mode maids to the schedule/home restriction center through `SchedulePos#teleport` -> `TeleportHelper.teleportToRestrictCenter` -> `EntityMaid.randomTeleport`. Changing the maid's follow restriction alone cannot stop these calls.
+- MaidMind registers `maidmind.mixins.json` through the jar manifest. MixinGradle generates `maidmind.refmap.json`. `EntityMaidTeleportMixin` injects at the head of `teleportToOwner`, and `SchedulePosTeleportMixin` injects at the head of `SchedulePos#teleport`.
+- Both injections use `MaidTeleportGuard.suppressesAutoTeleport(maid)`: on the logical server, teleports are cancelled while either unified policy execution is active for that maid or commander control is active (RuleCommander/NeuralCommander enabled, or the maid has an ACCEPTED/EXECUTING/INTERRUPTED commander order). This blocks owner-follow, chunk-unload, and schedule/home auto-warps without modifying Touhou Little Maid itself.
+- Outside commander control and active NN sequences, the original TLM teleport methods run unchanged.
 - Once per second, an active sequence receives an owner-distance penalty when the owner is alive and in the same dimension and no hostile entity is within the 64-block combat-perception radius.
 - The penalty starts beyond `reward_owner_distance_start` and grows as `weight * (exp(exponent * excessDistance) - 1)`, capped by `reward_owner_distance_max_per_second`.
 - The four distance parameters are server-configurable. This reward is accumulated by the existing active sequence window; idle time is ignored and no observation/action schema change is required.
