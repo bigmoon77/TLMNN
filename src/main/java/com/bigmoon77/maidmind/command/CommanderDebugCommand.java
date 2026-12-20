@@ -25,6 +25,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /** Phase 0 debug entry point: fixed orders to the nearest maid, no NN. */
 public final class CommanderDebugCommand {
@@ -72,6 +75,10 @@ public final class CommanderDebugCommand {
         maid.setOwnerUUID(UUID.fromString("00000000-0000-0000-0000-000000000001"));
         maid.setHomeModeEnable(true);
         maid.setPersistenceRequired();
+        maid.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        maid.getInventory().add(new ItemStack(Items.BOW));
+        maid.getInventory().add(new ItemStack(Items.ARROW, 64));
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         source.sendSuccess(() -> Component.literal("[Commander] spawned maid=" + maid.getUUID()

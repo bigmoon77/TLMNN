@@ -100,8 +100,11 @@ public final class RuleCommander {
                 double angle = 2.0 * Math.PI * i / maids.size();
                 Vec3 dest = target.position().add(
                         Math.cos(angle) * ENGAGE_RING_RADIUS, 0, Math.sin(angle) * ENGAGE_RING_RADIUS);
+                boolean dangerous = target instanceof net.minecraft.world.entity.monster.Creeper
+                        || target.getMaxHealth() >= 100.0F;
+                boolean ranged = dangerous || healthFraction < 0.6F;
                 command = CommanderCommand.attack(maid.getUUID(), target.getUUID(), now, ORDER_DURATION_TICKS);
-                role = "engage";
+                role = ranged ? "engage-ranged" : "engage";
             } else {
                 double angle = 2.0 * Math.PI * i / maids.size();
                 Vec3 dest = centroid.add(Math.cos(angle) * 2.0, 0, Math.sin(angle) * 2.0);

@@ -100,6 +100,32 @@ public final class CommanderController {
             TaskManager.findTask(new ResourceLocation("touhou_little_maid", "attack"))
                     .ifPresent(maid::setTask);
             maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+            boolean ranged = "engage-ranged".equals(command.role());
+            equipWeapon(maid, ranged);
+            if (ranged) {
+                double dist = maid.distanceTo(target);
+                maid.getLookControl().setLookAt(target);
+                if (dist < 9.0) {
+                    Vec3 away = maid.position().subtract(target.position());
+                    away = new Vec3(away.x, 0, away.z).normalize().scale(6.0);
+                    if (now % 10 == 0 || maid.getNavigation().isDone()) {
+                        maid.getNavigation().moveTo(maid.position().add(away).x,
+                                maid.position().y, maid.position().add(away).z,
+                                command.speedModifier());
+                    }
+                } else if (dist > 16.0) {
+                    if (now % 10 == 0 || maid.getNavigation().isDone()) {
+                        maid.getNavigation().moveTo(target, command.speedModifier());
+                    }
+                } else {
+                    maid.getNavigation().stop();
+                }
+                if (now % 25 == 0 && maid.hasLineOfSight(target)) {
+                    shootArrow(maid, target);
+                }
+                orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
+                return;
+            }
             // TLM attack task alone does not close distance reliably for
             // debug-spawned maids (schedule/home behaviours compete), so
             // the execution layer drives pursuit and strikes directly.
@@ -157,6 +183,33 @@ public final class CommanderController {
                     command.speedModifier());
         }
         orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now, state.interruptions()));
+    }
+
+    private static void equipWeapon(EntityMaid maid, boolean ranged) {
+        var wanted = ranged ? net.minecraft.world.item.Items.BOW
+                : net.minecraft.world.item.Items.IRON_SWORD;
+        if (maid.getMainHandItem().is(wanted)) return;
+        for (int i = 0; i < maid.getInventory().getContainerSize(); i++) {
+            var stack = maid.getInventory().getItem(i);
+            if (stack.is(wanted)) {
+                var current = maid.getMainHandItem();
+                maid.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, stack);
+                maid.getInventory().setItem(i, current);
+                return;
+            }
+        }
+    }
+
+    private static void shootArrow(EntityMaid maid, LivingEntity target) {
+        var arrow = new net.minecraft.world.entity.projectile.Arrow(
+                maid.level(), maid);
+        double dx = target.getX() - maid.getX();
+        double dy = target.getY(0.5) - arrow.getY();
+        double dz = target.getZ() - maid.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        arrow.shoot(dx, dy + horizontal * 0.12, dz, 1.8F, 2.0F);
+        maid.level().addFreshEntity(arrow);
+        maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
     }
 
     private Vec3 resolveDestination(EntityMaid maid, CommanderCommand command) {
