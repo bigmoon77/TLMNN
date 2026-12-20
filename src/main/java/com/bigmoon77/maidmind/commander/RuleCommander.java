@@ -81,6 +81,10 @@ public final class RuleCommander {
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
+        // Observation-only judgment materials; decisions below are unchanged.
+        CommanderFeatures.DecisionFeatures features =
+                CommanderFeatures.compute(level, scope, maids, enemies);
+
         StringBuilder record = new StringBuilder();
         record.append("{\"scope\":").append(scope == null ? "null" : "\"" + scope.id() + "\"")
                 .append(",\"decision\":").append(decisionIndex)
@@ -141,9 +145,18 @@ public final class RuleCommander {
                     .append(",\"role\":\"").append(role).append('"')
                     .append(",\"order\":\"").append(command.type()).append('"')
                     .append(",\"dest\":").append(command.destination() == null ? "null" : vec(command.destination()))
-                    .append(",\"status\":\"").append(status).append("\"}");
+                    .append(",\"status\":\"").append(status).append('"')
+                    .append(",\"mask\":").append(features.maskJson(maid.getUUID()));
+            if (features.arena()) {
+                record.append(",\"candidates\":").append(features.candidatesJson(maid.getUUID()));
+            }
+            record.append('}');
         }
-        record.append("]}");
+        record.append(']');
+        if (features.arena()) {
+            record.append(",\"enemyFeatures\":").append(features.enemyFeaturesJson());
+        }
+        record.append('}');
         decisionIndex++;
         appendTrajectory(record.toString());
     }
