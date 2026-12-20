@@ -4,6 +4,7 @@ import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.command.LearningModeCommand;
 import com.bigmoon77.maidmind.command.CommanderDebugCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
+import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.CommanderController;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.RuleCommander;
@@ -213,6 +214,7 @@ public final class MaidMindTlmEvents {
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
             LearningTrainingManager.INSTANCE.tick(event.getServer());
             UnifiedCombatInferenceRuntime.INSTANCE.tick(event.getServer());
+            ArenaController.INSTANCE.tick(event.getServer());
             RuleCommander.INSTANCE.tick(event.getServer());
             NeuralCommander.INSTANCE.tick(event.getServer());
             CommanderController.INSTANCE.tick();
