@@ -60,7 +60,10 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   (`rangedExposure`) counts only ranged enemies; `meleeThreat` is the
   nearest melee enemy distance (-1 if none). Candidates record both the
   shortest path and a minimum-見られ度 path (`hiddenPathTime`,
-  `hiddenPathExposure`, `hiddenMaxExposedRun`). See `docs/architecture.md`.
+  `hiddenPathExposure`, `hiddenMaxExposedRun`). Candidates also record
+  per-cell 逃げ道 features (`escapeExists`, `escapeTime`, `escapeExposure`
+  via one multi-source hidden-path Dijkstra from zero-exposure cells, and
+  `exits` walkable orthogonal neighbours). See `docs/architecture.md`.
 - Imitation prototype `tools/commander/imitation_prototype.py`: numpy MLP
   learns role (99.5% held-out) and destination offset (mean error
   2.2 blocks, p95 7.4) from synthetic teacher data replicating the rule

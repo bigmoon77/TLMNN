@@ -62,6 +62,8 @@ public final class CommanderFeatures {
      * cells still cost 0.05 * transitTicks and shorter hidden routes win.
      */
     private static final double HIDDEN_PATH_BASE_COST = 0.05;
+    /** Ticks to cross one 3-block cell at the rough walking speed. */
+    private static final double TRANSIT_TICKS = CELL_SIZE / MAID_SPEED_BLOCKS_PER_TICK;
     private static final double INF = Double.POSITIVE_INFINITY;
     private static final int[][] ORTHOGONAL = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] EIGHT_DIRECTIONS = {
@@ -108,13 +110,23 @@ public final class CommanderFeatures {
      * {@code rangedExposure}. {@code rangedExposure} is visible ranged enemies
      * divided by all ranged enemies (0 when none); {@code meleeThreat} is the
      * nearest melee enemy distance in blocks, or -1 when no melee enemy exists.
+     * The 逃げ道 (escape route) fields describe, from the candidate cell, the
+     * minimum-見られ度 route to a walkable cell with {@code rangedExposure == 0}
+     * (or the lowest available ranged 見られ度 when no walkable cell is fully
+     * hidden). {@code escapeExists} is true when such a route is reachable,
+     * {@code escapeTime} is its length in ticks and {@code escapeExposure} is
+     * the ranged 見られ度 integral (entered cells weighted by transit ticks)
+     * along it; both are 0 when no escape exists. {@code exits} is the number
+     * of walkable orthogonal neighbour cells (0-4), a dead-end indicator.
      */
     record PathCandidate(int gridX, int gridZ, double centerX, double centerZ,
                          boolean reachable, double pathTime, double pathExposure,
                          double maxExposedRun, double exposure, double rangedExposure,
                          double meleeThreat, double distEnemy, boolean losToTarget,
                          double hiddenPathTime, double hiddenPathExposure,
-                         double hiddenMaxExposedRun) {
+                         double hiddenMaxExposedRun,
+                         boolean escapeExists, double escapeTime,
+                         double escapeExposure, int exits) {
         String toJson() {
             return "{\"cell\":[" + centerX + "," + centerZ + "]"
                     + ",\"reachable\":" + reachable
@@ -128,7 +140,11 @@ public final class CommanderFeatures {
                     + ",\"losToTarget\":" + losToTarget
                     + ",\"hiddenPathTime\":" + hiddenPathTime
                     + ",\"hiddenPathExposure\":" + hiddenPathExposure
-                    + ",\"hiddenMaxExposedRun\":" + hiddenMaxExposedRun + "}";
+                    + ",\"hiddenMaxExposedRun\":" + hiddenMaxExposedRun
+                    + ",\"escapeExists\":" + escapeExists
+                    + ",\"escapeTime\":" + escapeTime
+                    + ",\"escapeExposure\":" + escapeExposure
+                    + ",\"exits\":" + exits + "}";
         }
     }
 
@@ -169,14 +185,14 @@ public final class CommanderFeatures {
     }
 
     /**
-     * Derive all recordable features for a decision. Arena scopes (non-empty
-     * memberIds) additionally get the cell grid, path candidates, and enemy
+     * Derive all recordable features for a decision. Arena scopes (non-null
+     * scope) additionally get the cell grid, path candidates, and enemy
      * capability list; a global commander records masks only.
      */
     static DecisionFeatures compute(ServerLevel level, CommanderScope scope,
                                     List<EntityMaid> maids,
                                     List<LivingEntity> scannedEnemies) {
-        boolean arena = scope != null && !scope.memberIds().isEmpty();
+        boolean arena = scope != null;
         List<LivingEntity> enemies = arena
                 ? registeredEnemies(level, scope)
                 : scannedEnemies;
@@ -278,7 +294,8 @@ public final class CommanderFeatures {
             Entity entity = level.getEntity(id);
             if (entity instanceof LivingEntity living
                     && living.isAlive() && !living.isRemoved()
-                    && isEnemy(living)) {
+                    && isEnemy(living)
+                    && scope.contains(level, living)) {
                 enemies.add(living);
             }
         }
@@ -356,6 +373,8 @@ public final class CommanderFeatures {
         private final double originZ;
         private final double centerY;
         private final Cell[] cells;
+        /** Lazily computed once per grid: one multi-source search for all candidates. */
+        private EscapeRouteResult escapeRoutes;
 
         private CellGrid(int countX, int countZ, double originX, double originZ,
                          double centerY, Cell[] cells) {
@@ -548,11 +567,97 @@ public final class CommanderFeatures {
 
             DijkstraResult shortest = dijkstra(start);
             HiddenDijkstraResult hidden = dijkstraHidden(start);
+            EscapeRouteResult escape = escapeRoutes();
             List<PathCandidate> candidates = new ArrayList<>(targets.size());
             for (Cell target : targets) {
-                candidates.add(shortest.toCandidate(target, hidden));
+                candidates.add(shortest.toCandidate(target, hidden, escape));
             }
             return candidates;
+        }
+
+        private EscapeRouteResult escapeRoutes() {
+            if (escapeRoutes == null) escapeRoutes = computeEscapeRoutes();
+            return escapeRoutes;
+        }
+
+        /**
+         * Multi-source reverse Dijkstra for 逃げ道 search. Sources are all
+         * walkable cells with {@code rangedExposure == 0}; if none exists, all
+         * walkable cells sharing the lowest available ranged 見られ度. Each step
+         * has the same hidden-path cost as {@link #dijkstraHidden}: transit
+         * ticks * (0.05 + rangedExposure of the entered cell). Running the
+         * search backwards from the sources gives every cell's minimum-見られ度
+         * route to a hidden (or least-exposed) destination in one pass.
+         */
+        private EscapeRouteResult computeEscapeRoutes() {
+            double[] cost = new double[cells.length];
+            double[] ticks = new double[cells.length];
+            double[] exposure = new double[cells.length];
+            java.util.Arrays.fill(cost, INF);
+            java.util.Arrays.fill(ticks, 0.0);
+            java.util.Arrays.fill(exposure, 0.0);
+
+            double minRangedExposure = INF;
+            for (Cell cell : cells) {
+                if (cell.walkable()) {
+                    minRangedExposure = Math.min(minRangedExposure, cell.rangedExposure());
+                }
+            }
+            PriorityQueue<EscapeNode> queue = new PriorityQueue<>();
+            if (minRangedExposure != INF) {
+                for (int i = 0; i < cells.length; i++) {
+                    Cell cell = cells[i];
+                    if (!cell.walkable()) continue;
+                    if (cell.rangedExposure() == minRangedExposure) {
+                        cost[i] = 0.0;
+                        queue.add(new EscapeNode(i, 0.0, 0.0));
+                    }
+                }
+            }
+
+            boolean[] settled = new boolean[cells.length];
+            while (!queue.isEmpty()) {
+                EscapeNode node = queue.poll();
+                if (settled[node.index()]) continue;
+                settled[node.index()] = true;
+                Cell cell = cells[node.index()];
+                // Forward step is neighbour -> cell, entering cell.
+                double edgeCost = TRANSIT_TICKS
+                        * (HIDDEN_PATH_BASE_COST + cell.rangedExposure());
+                double nextCost = cost[node.index()] + edgeCost;
+                double nextTicks = ticks[node.index()] + TRANSIT_TICKS;
+                double nextExposure = exposure[node.index()]
+                        + cell.rangedExposure() * TRANSIT_TICKS;
+                for (int[] offset : ORTHOGONAL) {
+                    int nx = cell.gridX() + offset[0];
+                    int nz = cell.gridZ() + offset[1];
+                    if (nx < 0 || nx >= countX || nz < 0 || nz >= countZ) continue;
+                    int neighborIndex = nz * countX + nx;
+                    if (!cells[neighborIndex].walkable() || settled[neighborIndex]) continue;
+                    boolean better = nextCost < cost[neighborIndex]
+                            || (nextCost == cost[neighborIndex]
+                                    && nextTicks < ticks[neighborIndex]);
+                    if (better) {
+                        cost[neighborIndex] = nextCost;
+                        ticks[neighborIndex] = nextTicks;
+                        exposure[neighborIndex] = nextExposure;
+                        queue.add(new EscapeNode(neighborIndex, nextCost, nextTicks));
+                    }
+                }
+            }
+            return new EscapeRouteResult(cost, ticks, exposure);
+        }
+
+        /** Number of walkable orthogonal neighbour cells (0-4). */
+        private int exitCount(Cell cell) {
+            int exits = 0;
+            for (int[] offset : ORTHOGONAL) {
+                int nx = cell.gridX() + offset[0];
+                int nz = cell.gridZ() + offset[1];
+                if (nx < 0 || nx >= countX || nz < 0 || nz >= countZ) continue;
+                if (cells[nz * countX + nx].walkable()) exits++;
+            }
+            return exits;
         }
 
         private DijkstraResult dijkstra(Cell start) {
@@ -642,6 +747,41 @@ public final class CommanderFeatures {
             }
         }
 
+        private record EscapeNode(int index, double cost, double ticks)
+                implements Comparable<EscapeNode> {
+            @Override
+            public int compareTo(EscapeNode other) {
+                int byCost = Double.compare(cost, other.cost);
+                if (byCost != 0) return byCost;
+                int byTicks = Double.compare(ticks, other.ticks);
+                return byTicks != 0 ? byTicks : Integer.compare(index, other.index);
+            }
+        }
+
+        private final class EscapeRouteResult {
+            private final double[] cost;
+            private final double[] ticks;
+            private final double[] exposure;
+
+            private EscapeRouteResult(double[] cost, double[] ticks, double[] exposure) {
+                this.cost = cost;
+                this.ticks = ticks;
+                this.exposure = exposure;
+            }
+
+            private boolean exists(int cellIndex) {
+                return cost[cellIndex] != INF;
+            }
+
+            private double ticks(int cellIndex) {
+                return exists(cellIndex) ? ticks[cellIndex] : 0.0;
+            }
+
+            private double exposure(int cellIndex) {
+                return exists(cellIndex) ? exposure[cellIndex] : 0.0;
+            }
+        }
+
         private final class DijkstraResult {
             private final double[] distance;
             private final int[] previous;
@@ -653,8 +793,13 @@ public final class CommanderFeatures {
                 this.previous = previous;
             }
 
-            private PathCandidate toCandidate(Cell target, HiddenDijkstraResult hidden) {
+            private PathCandidate toCandidate(Cell target, HiddenDijkstraResult hidden,
+                                              EscapeRouteResult escape) {
                 int targetIndex = index(target);
+                int exits = exitCount(target);
+                boolean escapeExists = escape.exists(targetIndex);
+                double escapeTime = escape.ticks(targetIndex);
+                double escapeExposure = escape.exposure(targetIndex);
                 double targetDistance = distance[targetIndex];
                 if (targetDistance == INF) {
                     return new PathCandidate(target.gridX(), target.gridZ(),
@@ -662,7 +807,8 @@ public final class CommanderFeatures {
                             0.0, 0.0, 0.0, target.exposure(),
                             target.rangedExposure(), target.meleeThreat(),
                             target.distEnemy(), target.losToTarget(),
-                            0.0, 0.0, 0.0);
+                            0.0, 0.0, 0.0,
+                            escapeExists, escapeTime, escapeExposure, exits);
                 }
 
                 List<Cell> path = reconstruct(targetIndex);
@@ -702,7 +848,8 @@ public final class CommanderFeatures {
                         pathExposure, maxExposedRun,
                         target.exposure(), target.rangedExposure(), target.meleeThreat(),
                         target.distEnemy(), target.losToTarget(),
-                        hiddenTime, hiddenExposure, hiddenMaxRun);
+                        hiddenTime, hiddenExposure, hiddenMaxRun,
+                        escapeExists, escapeTime, escapeExposure, exits);
             }
 
             private List<Cell> reconstruct(int targetIndex) {

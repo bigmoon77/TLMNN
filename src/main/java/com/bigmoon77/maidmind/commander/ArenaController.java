@@ -32,26 +32,24 @@ import java.util.UUID;
 /**
  * Episode loops for enclosed commander arenas. Each arena owns a scoped
  * RuleCommander (see CommanderScope): the AI stays generic, the arena hands
- * it an observation box so outside hostiles and neighbouring arenas never
- * leak into decisions. When all enemies (or all maids) in an arena die, the
- * combatants are discarded and a fresh episode respawns — maids
- * re-initialized, enemies resupplied.
+ * it a scope so its commander sees only combatants registered by UUID at
+ * spawn, never box/range scans of nearby entities. When all registered enemies
+ * (or all registered maids) die, the combatants are discarded and a fresh
+ * episode respawns — maids re-initialized, enemies resupplied. On restore and
+ * episode reset, unregistered maids/enemies left inside the arena box are
+ * discarded, without touching anything outside the box.
  */
 public final class ArenaController {
     public static final ArenaController INSTANCE = new ArenaController();
     public static final int HALF = 20;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
-    /**
-     * Extra horizontal/vertical blocks around the arena box in which a maid
-     * still counts as arena-owned. Maids can be knocked slightly outside the
-     * glass walls, and teleport suppression must not lapse while they are
-     * recovering back inside.
-     */
-    private static final double TELEPORT_GUARD_MARGIN = 32.0;
 
     private final List<Arena> arenas = new ArrayList<>();
     private int nextArenaId = 1;
+    private boolean restored;
+    private static final java.nio.file.Path SAVE_FILE =
+            java.nio.file.Path.of("commander_arenas.json");
 
     private ArenaController() {}
 
@@ -68,39 +66,130 @@ public final class ArenaController {
                 enemyTypeId, enemyCount, maidCount);
         arenas.add(arena);
         arena.resetEpisode(level, "start");
+        save();
         return arena;
     }
 
     public void stop() {
         for (Arena arena : arenas) arena.commander.setEnabled(false);
         arenas.clear();
+        save();
     }
 
     /** auto on/off from debug commands drives every arena's commander. */
     public void setCommandersEnabled(boolean enabled) {
         for (Arena arena : arenas) arena.commander.setEnabled(enabled);
+        save();
+    }
+
+    /** Persist arena definitions so a server restart restores the loops. */
+    private void save() {
+        StringBuilder json = new StringBuilder("{\"nextArenaId\":").append(nextArenaId)
+                .append(",\"arenas\":[");
+        for (int i = 0; i < arenas.size(); i++) {
+            Arena a = arenas.get(i);
+            if (i > 0) json.append(',');
+            json.append("{\"id\":\"").append(a.id).append("\"")
+                    .append(",\"dimension\":\"").append(a.dimension.location()).append("\"")
+                    .append(",\"center\":[").append(a.center.getX()).append(',')
+                    .append(a.center.getY()).append(',').append(a.center.getZ()).append(']')
+                    .append(",\"enemyType\":\"").append(a.enemyTypeId).append("\"")
+                    .append(",\"enemyCount\":").append(a.enemyCount)
+                    .append(",\"maidCount\":").append(a.maidCount)
+                    .append(",\"episode\":").append(a.episode)
+                    .append(",\"commanderEnabled\":").append(a.commander.isEnabled())
+                    .append('}');
+        }
+        json.append("]}");
+        try {
+            java.nio.file.Files.writeString(SAVE_FILE, json.toString());
+        } catch (java.io.IOException e) {
+            MaidMind.LOGGER.warn("[Arena] failed to save arena definitions", e);
+        }
+    }
+
+    /** Restore saved arenas once, on the first server tick after startup. */
+    private void restore(MinecraftServer server) {
+        restored = true;
+        if (!java.nio.file.Files.exists(SAVE_FILE)) return;
+        try {
+            String text = java.nio.file.Files.readString(SAVE_FILE);
+            var root = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+            nextArenaId = root.has("nextArenaId") ? root.get("nextArenaId").getAsInt() : 1;
+            for (var element : root.getAsJsonArray("arenas")) {
+                var obj = element.getAsJsonObject();
+                ResourceKey<Level> dimension = ResourceKey.create(
+                        net.minecraft.core.registries.Registries.DIMENSION,
+                        new ResourceLocation(obj.get("dimension").getAsString()));
+                ServerLevel level = server.getLevel(dimension);
+                if (level == null) continue;
+                var c = obj.getAsJsonArray("center");
+                BlockPos center = new BlockPos(c.get(0).getAsInt(),
+                        c.get(1).getAsInt(), c.get(2).getAsInt());
+                Arena arena = new Arena(obj.get("id").getAsString(), dimension, center,
+                        new ResourceLocation(obj.get("enemyType").getAsString()),
+                        obj.get("enemyCount").getAsInt(),
+                        obj.get("maidCount").getAsInt());
+                arena.episode = obj.has("episode") ? obj.get("episode").getAsInt() : 0;
+                arenas.add(arena);
+                arena.resetEpisode(level, "restore");
+                if (obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
+                    arena.commander.setEnabled(true);
+                }
+                MaidMind.LOGGER.info("[Arena {}] restored center={} enemy={}x{} episode={}",
+                        arena.id, center, arena.enemyTypeId, arena.enemyCount, arena.episode);
+            }
+        } catch (Exception e) {
+            MaidMind.LOGGER.warn("[Arena] failed to restore arena definitions", e);
+        }
     }
 
     /**
-     * True while the maid belongs to a running arena episode loop.
+     * True while the maid is a registered combatant of a running arena
+     * episode loop (membership is checked by UUID, not position).
      *
      * <p>Arena commanders are scoped {@link RuleCommander} instances, so the
      * global {@code RuleCommander.INSTANCE}/{@code NeuralCommander.INSTANCE}
      * enabled flags stay false during arena runs. Maids also have no order
      * during the up-to-40-tick window between an episode respawn and the next
      * commander decision, and their order becomes terminal when a target dies
-     * or a move completes. Checking arena membership instead of order state
-     * keeps teleport suppression continuous across those gaps.</p>
+     * or a move completes. Checking registered arena membership instead of
+     * order state keeps teleport suppression continuous across those gaps.</p>
      */
     public boolean isUnderArenaControl(EntityMaid maid) {
         if (maid == null || maid.level().isClientSide) return false;
         for (Arena arena : arenas) {
-            if (arena.ownsForTeleportGuard(maid)) return true;
+            if (arena.ownsMaid(maid)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * True when {@code target} may be targeted for a commander order on
+     * {@code maid}. For an arena-registered maid only that arena's registered
+     * enemies qualify; global maids are unrestricted.
+     */
+    public boolean isRegisteredTargetFor(EntityMaid maid, Entity target) {
+        if (maid == null || target == null) return false;
+        boolean arenaOwned = false;
+        for (Arena arena : arenas) {
+            if (!arena.ownsMaid(maid)) continue;
+            arenaOwned = true;
+            if (arena.enemyIds.contains(target.getUUID())) return true;
+        }
+        return !arenaOwned;
+    }
+
+    /** True when the UUID is registered to any running arena. */
+    private boolean isRegisteredCombatant(UUID id) {
+        for (Arena arena : arenas) {
+            if (arena.memberIds.contains(id)) return true;
         }
         return false;
     }
 
     public void tick(MinecraftServer server) {
+        if (!restored) restore(server);
         for (Arena arena : List.copyOf(arenas)) {
             arena.commander.tick(server);
             arena.tick(server);
@@ -140,10 +229,10 @@ public final class ArenaController {
             return new AABB(center).inflate(HALF + 2, 8, HALF + 2);
         }
 
-        /** Arena membership for teleport suppression, tolerant of knockback. */
-        private boolean ownsForTeleportGuard(EntityMaid maid) {
+        /** Arena membership for control and teleport suppression, by UUID registration. */
+        private boolean ownsMaid(EntityMaid maid) {
             return maid.level().dimension().equals(dimension)
-                    && arenaBox().inflate(TELEPORT_GUARD_MARGIN).contains(maid.position());
+                    && maidIds.contains(maid.getUUID());
         }
 
         private void tick(MinecraftServer server) {
@@ -191,6 +280,14 @@ public final class ArenaController {
             level.getEntitiesOfClass(
                     com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone.class,
                     box).forEach(Entity::discard);
+            // Remove unregistered maids/enemies left inside this box from
+            // earlier sessions (or otherwise unregistered). Entities registered
+            // to another running arena and anything outside the box are untouched.
+            level.getEntitiesOfClass(EntityMaid.class, box,
+                    m -> !isRegisteredCombatant(m.getUUID())).forEach(Entity::discard);
+            level.getEntitiesOfClass(LivingEntity.class, box,
+                    e -> isEnemy(e) && !isRegisteredCombatant(e.getUUID()))
+                    .forEach(Entity::discard);
             for (int i = 0; i < maidCount; i++) {
                 EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - 12.5, floorY + 1,
                         center.getZ() + (i - (maidCount - 1) / 2.0) * 3.5));

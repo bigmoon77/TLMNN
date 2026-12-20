@@ -93,7 +93,8 @@ public final class CommanderController {
         if (command.type() == CommanderCommand.Type.ATTACK) {
             Entity targetEntity = maid.level() instanceof ServerLevel level
                     ? level.getEntity(command.followTargetUuid()) : null;
-            if (!(targetEntity instanceof LivingEntity target) || !target.isAlive()) {
+            if (!(targetEntity instanceof LivingEntity target) || !target.isAlive()
+                    || !ArenaController.INSTANCE.isRegisteredTargetFor(maid, target)) {
                 orders.put(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
                 return;
             }
@@ -238,7 +239,8 @@ public final class CommanderController {
         if (command.followTargetUuid() != null
                 && maid.level() instanceof ServerLevel level
                 && level.getEntity(command.followTargetUuid()) instanceof LivingEntity target
-                && target.isAlive()) {
+                && target.isAlive()
+                && ArenaController.INSTANCE.isRegisteredTargetFor(maid, target)) {
             return target;
         }
         return nearestEnemy(maid, maid.position(), 16.0);
@@ -250,7 +252,8 @@ public final class CommanderController {
                         e -> (e instanceof net.minecraft.world.entity.monster.Enemy
                                 || e.getType().getCategory()
                                         == net.minecraft.world.entity.MobCategory.MONSTER)
-                                && e.isAlive() && !e.isRemoved())
+                                && e.isAlive() && !e.isRemoved()
+                                && ArenaController.INSTANCE.isRegisteredTargetFor(maid, e))
                 .stream().min(java.util.Comparator.comparingDouble(
                         e -> e.distanceToSqr(center))).orElse(null);
     }
@@ -302,7 +305,9 @@ public final class CommanderController {
         if (command.targetMode() == CommanderCommand.TargetMode.FIXED) return command.destination();
         if (!(maid.level() instanceof ServerLevel level)) return null;
         Entity target = level.getEntity(command.followTargetUuid());
-        return target != null && target.isAlive() ? target.position() : null;
+        return target != null && target.isAlive()
+                && ArenaController.INSTANCE.isRegisteredTargetFor(maid, target)
+                ? target.position() : null;
     }
 
     private void releaseOwnedWalkTarget(EntityMaid maid) {

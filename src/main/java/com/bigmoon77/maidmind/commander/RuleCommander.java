@@ -4,6 +4,7 @@ import com.bigmoon77.maidmind.MaidMind;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.phys.AABB;
@@ -17,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Phase 2 rule-based commander: the teacher whose decisions the learned
@@ -62,11 +64,27 @@ public final class RuleCommander {
 
     private void decide(ServerLevel level, long now) {
         if (scope != null && !scope.appliesTo(level)) return;
-        AABB scanBox = scope != null ? scope.box()
-                : new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64);
-        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class, scanBox,
-                maid -> maid.isAlive() && !maid.isRemoved()
-                        && (scope == null || scope.contains(level, maid)));
+        List<EntityMaid> maids = new ArrayList<>();
+        List<LivingEntity> registeredEnemies = new ArrayList<>();
+        if (scope != null) {
+            // Arena scope: only combatants registered by UUID at spawn.
+            for (UUID id : scope.memberIds()) {
+                Entity entity = level.getEntity(id);
+                if (entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved()) {
+                    maids.add(maid);
+                }
+                if (entity instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                        && (living instanceof Enemy
+                                || living.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER)) {
+                    registeredEnemies.add(living);
+                }
+            }
+        } else {
+            AABB scanBox = new AABB(-64, level.getMinBuildHeight(), -64, 64,
+                    level.getMaxBuildHeight(), 64);
+            maids = level.getEntitiesOfClass(EntityMaid.class, scanBox,
+                    maid -> maid.isAlive() && !maid.isRemoved());
+        }
         if (maids.isEmpty()) return;
         maids.sort(Comparator.comparing(maid -> maid.getUUID().toString()));
         Vec3 centroid = Vec3.ZERO;
@@ -74,10 +92,13 @@ public final class RuleCommander {
         centroid = centroid.scale(1.0 / maids.size());
         final Vec3 squadCentroid = centroid;
 
-        List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
-                new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
-                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved()
-                        && (scope == null || scope.contains(level, e)));
+        List<LivingEntity> enemies = scope != null
+                ? registeredEnemies
+                : level.getEntitiesOfClass(LivingEntity.class,
+                        new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
+                        e -> (e instanceof Enemy
+                                || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER)
+                                && e.isAlive() && !e.isRemoved());
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
