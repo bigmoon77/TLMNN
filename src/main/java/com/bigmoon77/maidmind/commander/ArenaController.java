@@ -25,7 +25,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.List;
 import java.util.UUID;
@@ -51,6 +53,12 @@ public final class ArenaController {
     private static final int ARM_AMMO_STACKS = 4;
 
     private final List<Arena> arenas = new ArrayList<>();
+    /**
+     * Reference counts for forced arena chunks per dimension. Adjacent row
+     * arenas can share a boundary chunk, so a chunk is only unforced when no
+     * active arena still owns it.
+     */
+    private final Map<ResourceKey<Level>, Map<Long, Integer>> forcedChunkRefs = new HashMap<>();
     private int nextArenaId = 1;
     private boolean restored;
     private static final java.nio.file.Path SAVE_FILE =
@@ -75,19 +83,41 @@ public final class ArenaController {
     public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
                        int enemyCount, int maidCount, ResourceLocation armWeaponId) {
         // Re-creating an arena at the same center replaces the old one.
-        arenas.removeIf(a -> a.dimension.equals(level.dimension())
-                && a.center.equals(center));
+        List<Arena> replaced = new ArrayList<>();
+        arenas.removeIf(a -> {
+            if (a.dimension.equals(level.dimension()) && a.center.equals(center)) {
+                replaced.add(a);
+                return true;
+            }
+            return false;
+        });
         Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
                 enemyTypeId, enemyCount, maidCount, armWeaponId);
         arenas.add(arena);
+        // Force-load the arena footprint before spawning combatants. Keep the
+        // replacement's chunks loaded until after the new arena has claimed
+        // its own references.
+        arena.forceLoadChunks(level);
         arena.resetEpisode(level, "start");
+        for (Arena old : replaced) {
+            old.commander.setEnabled(false);
+            old.releaseChunks(level);
+        }
         save();
         return arena;
     }
 
     public void stop() {
-        for (Arena arena : arenas) arena.commander.setEnabled(false);
+        MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        for (Arena arena : arenas) {
+            arena.commander.setEnabled(false);
+            ServerLevel level = server == null ? null : server.getLevel(arena.dimension);
+            if (level != null) {
+                arena.releaseChunks(level);
+            }
+        }
         arenas.clear();
+        forcedChunkRefs.clear();
         save();
         CommanderOutcomeStats.INSTANCE.onArenasStopped();
     }
@@ -159,6 +189,7 @@ public final class ArenaController {
                         obj.get("maidCount").getAsInt(), armWeaponId);
                 arena.episode = obj.has("episode") ? obj.get("episode").getAsInt() : 0;
                 arenas.add(arena);
+                arena.forceLoadChunks(level);
                 arena.resetEpisode(level, "restore");
                 if (obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
                     arena.commander.setEnabled(true);
@@ -292,6 +323,7 @@ public final class ArenaController {
         private final Set<UUID> maidIds = new HashSet<>();
         private final Set<UUID> enemyIds = new HashSet<>();
         private final Set<UUID> memberIds = new HashSet<>();
+        private final Set<net.minecraft.world.level.ChunkPos> forcedChunks = new HashSet<>();
         private int episode;
         private int lastSpawnedEnemies;
         private long episodeStartTick;
@@ -319,6 +351,66 @@ public final class ArenaController {
             return new AABB(center).inflate(HALF + 2, WALL_HEIGHT + 2, HALF + 2);
         }
 
+        /**
+         * Keep every chunk covering the arena footprint force-loaded and
+         * entity-ticking for the lifetime of this arena. Bounded to at most
+         * 6x6 chunks around the 81x81 footprint; overlapping requests between
+         * row arenas are reference-counted by the controller.
+         */
+        private void forceLoadChunks(ServerLevel level) {
+            int minChunkX = (center.getX() - HALF) >> 4;
+            int maxChunkX = (center.getX() + HALF) >> 4;
+            int minChunkZ = (center.getZ() - HALF) >> 4;
+            int maxChunkZ = (center.getZ() + HALF) >> 4;
+            Map<Long, Integer> refs = forcedChunkRefs.computeIfAbsent(
+                    level.dimension(), ignored -> new HashMap<>());
+            int added = 0;
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                    net.minecraft.world.level.ChunkPos chunkPos =
+                            new net.minecraft.world.level.ChunkPos(chunkX, chunkZ);
+                    if (!forcedChunks.add(chunkPos)) continue;
+                    long key = chunkPos.toLong();
+                    int previous = refs.getOrDefault(key, 0);
+                    refs.put(key, previous + 1);
+                    if (previous == 0) {
+                        level.setChunkForced(chunkX, chunkZ, true);
+                        added++;
+                    }
+                    // Also load chunks that were already present in saved forced data.
+                    level.getChunk(chunkX, chunkZ);
+                }
+            }
+            MaidMind.LOGGER.info(
+                    "[Arena {}] force-loaded {} chunks x={}..{} z={}..{} (newly forced={})",
+                    id, forcedChunks.size(), minChunkX, maxChunkX, minChunkZ, maxChunkZ, added);
+        }
+
+        /** Release this arena's chunk references, unforcing chunks no arena still needs. */
+        private void releaseChunks(ServerLevel level) {
+            Map<Long, Integer> refs = forcedChunkRefs.get(level.dimension());
+            if (refs == null) {
+                forcedChunks.clear();
+                return;
+            }
+            int released = 0;
+            for (net.minecraft.world.level.ChunkPos chunkPos : forcedChunks) {
+                long key = chunkPos.toLong();
+                Integer count = refs.get(key);
+                if (count == null) continue;
+                if (count <= 1) {
+                    refs.remove(key);
+                    level.setChunkForced(chunkPos.x, chunkPos.z, false);
+                } else {
+                    refs.put(key, count - 1);
+                }
+                released++;
+            }
+            forcedChunks.clear();
+            if (refs.isEmpty()) forcedChunkRefs.remove(level.dimension());
+            MaidMind.LOGGER.info("[Arena {}] released {} chunk references", id, released);
+        }
+
         /** Arena membership for control and teleport suppression, by UUID registration. */
         private boolean ownsMaid(EntityMaid maid) {
             return maid.level().dimension().equals(dimension)
@@ -329,6 +421,11 @@ public final class ArenaController {
             ServerLevel level = server.getLevel(dimension);
             if (level == null) return;
             long now = level.getGameTime();
+            if (now % 20 == 0) {
+                // Force-loaded chunks can surface legacy unloaded combatants a
+                // tick or two after an episode reset; keep the arena clean.
+                discardUnregisteredCombatants(level, arenaBox());
+            }
             if (resetAtTick >= 0) {
                 if (now >= resetAtTick) {
                     resetAtTick = -1;
@@ -356,6 +453,15 @@ public final class ArenaController {
                         now - episodeStartTick, enemies == 0 && maids > 0);
                 resetAtTick = now + RESET_DELAY_TICKS;
             }
+        }
+
+        /** Discard maids/enemies inside the arena box that no running arena owns. */
+        private void discardUnregisteredCombatants(ServerLevel level, AABB box) {
+            level.getEntitiesOfClass(EntityMaid.class, box,
+                    m -> !isRegisteredCombatant(m.getUUID())).forEach(Entity::discard);
+            level.getEntitiesOfClass(LivingEntity.class, box,
+                    e -> isEnemy(e) && !isRegisteredCombatant(e.getUUID()))
+                    .forEach(Entity::discard);
         }
 
         /** Summed current health of the registered maids still alive in this arena. */
@@ -390,11 +496,7 @@ public final class ArenaController {
             // Remove unregistered maids/enemies left inside this box from
             // earlier sessions (or otherwise unregistered). Entities registered
             // to another running arena and anything outside the box are untouched.
-            level.getEntitiesOfClass(EntityMaid.class, box,
-                    m -> !isRegisteredCombatant(m.getUUID())).forEach(Entity::discard);
-            level.getEntitiesOfClass(LivingEntity.class, box,
-                    e -> isEnemy(e) && !isRegisteredCombatant(e.getUUID()))
-                    .forEach(Entity::discard);
+            discardUnregisteredCombatants(level, box);
             double spawnOffset = HALF * 0.625;
             double spawnSpacing = 3.5 * (HALF / 20.0);
             for (int i = 0; i < maidCount; i++) {
