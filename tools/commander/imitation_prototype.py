@@ -51,11 +51,11 @@ class MLP:
     def __init__(self, din=8, hidden=128, seed=0):
         rng = np.random.default_rng(seed)
         self.W1 = rng.normal(0, 0.3, (din, hidden)); self.b1 = np.zeros(hidden)
-        self.W2 = rng.normal(0, 0.3, (hidden, 2)); self.b2 = np.zeros(2)
+        self.W2 = rng.normal(0, 0.3, (hidden, 6)); self.b2 = np.zeros(6)  # one dest head per role
         self.Wr = rng.normal(0, 0.3, (hidden, 3)); self.br = np.zeros(3)
     def forward(self, X):
         H = np.tanh(X @ self.W1 + self.b1)
-        return H, H @ self.W2 + self.b2, H @ self.Wr + self.br
+        return H, (H @ self.W2 + self.b2).reshape(-1, 3, 2), H @ self.Wr + self.br
     def train(self, X, Y, R, epochs=60, lr=0.02, batch=256, seed=1):
         rng = np.random.default_rng(seed)
         params = [self.W1, self.b1, self.W2, self.b2, self.Wr, self.br]
@@ -67,13 +67,14 @@ class MLP:
                 idx = perm[i:i + batch]; xb, yb, rb = X[idx], Y[idx], R[idx]
                 H, pred, logits = self.forward(xb)
                 n = len(idx)
-                dpred = 2 * (pred - yb) / n
+                dpred = np.zeros_like(pred)
+                dpred[np.arange(n), rb] = 2 * (pred[np.arange(n), rb] - yb) / n
                 probs = np.exp(logits - logits.max(1, keepdims=True))
                 probs /= probs.sum(1, keepdims=True)
                 dlogits = probs.copy(); dlogits[np.arange(n), rb] -= 1; dlogits /= n
-                dH = dpred @ self.W2.T + dlogits @ self.Wr.T
+                dH = dpred.reshape(n, 6) @ self.W2.T + dlogits @ self.Wr.T
                 dZ = dH * (1 - H ** 2)
-                grads = [xb.T @ dZ, dZ.sum(0), H.T @ dpred, dpred.sum(0),
+                grads = [xb.T @ dZ, dZ.sum(0), H.T @ dpred.reshape(n, 6), dpred.reshape(n, 6).sum(0),
                          H.T @ dlogits, dlogits.sum(0)]
                 step += 1
                 for j, (p, g) in enumerate(zip(params, grads)):
@@ -83,7 +84,8 @@ class MLP:
         return self
     def evaluate(self, X, Y, R):
         _, pred, logits = self.forward(X)
-        dest_err = np.linalg.norm((pred - Y) * 16.0, axis=1)
+        chosen = pred[np.arange(len(X)), logits.argmax(1)]
+        dest_err = np.linalg.norm((chosen - Y) * 16.0, axis=1)
         role_acc = float((logits.argmax(1) == R).mean())
         return float(dest_err.mean()), float(np.percentile(dest_err, 95)), role_acc
 
@@ -101,3 +103,8 @@ if __name__ == "__main__":
     model = MLP().train(X[:split], Y[:split], R[:split])
     mean_err, p95_err, role_acc = model.evaluate(X[split:], Y[split:], R[split:])
     print(f"dest_err_mean={mean_err:.3f} blocks dest_err_p95={p95_err:.3f} role_acc={role_acc:.3f}")
+
+def export_weights(model, path):
+    data = {k: getattr(model, k).tolist() for k in ["W1", "b1", "W2", "b2", "Wr", "br"]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)

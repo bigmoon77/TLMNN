@@ -2,6 +2,7 @@ package com.bigmoon77.maidmind.command;
 
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -49,6 +50,7 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
+                                .then(Commands.literal("nn").executes(ctx -> autoNn(ctx.getSource())))
                                 .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
     }
 
@@ -72,7 +74,17 @@ public final class CommanderDebugCommand {
         return 1;
     }
 
+    private static int autoNn(CommandSourceStack source) {
+        RuleCommander.INSTANCE.setEnabled(false);
+        boolean ok = NeuralCommander.INSTANCE.setEnabled(true);
+        source.sendSuccess(() -> Component.literal(
+                "[NeuralCommander] enabled=" + ok
+                        + " decisions=" + NeuralCommander.INSTANCE.decisionIndex()), false);
+        return ok ? 1 : 0;
+    }
+
     private static int auto(CommandSourceStack source, boolean enabled) {
+        if (enabled) NeuralCommander.INSTANCE.setEnabled(false);
         RuleCommander.INSTANCE.setEnabled(enabled);
         source.sendSuccess(() -> Component.literal(
                 "[RuleCommander] enabled=" + enabled
