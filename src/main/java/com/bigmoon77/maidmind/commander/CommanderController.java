@@ -8,6 +8,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -85,6 +88,22 @@ public final class CommanderController {
             // Do not fight the existing AI every tick; HOLD only released our
             // own walk target at issue time. Survival behaviour may override.
             orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
+            return;
+        }
+        if (command.type() == CommanderCommand.Type.ATTACK) {
+            Entity targetEntity = maid.level() instanceof ServerLevel level
+                    ? level.getEntity(command.followTargetUuid()) : null;
+            if (!(targetEntity instanceof LivingEntity target) || !target.isAlive()) {
+                orders.put(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
+                return;
+            }
+            TaskManager.findTask(new ResourceLocation("touhou_little_maid", "attack"))
+                    .ifPresent(maid::setTask);
+            maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+            if (maid.getNavigation().isDone() && maid.distanceTo(target) > 2.0) {
+                maid.getNavigation().moveTo(target, command.speedModifier());
+            }
+            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
             return;
         }
         Vec3 destination = resolveDestination(maid, command);

@@ -8,12 +8,14 @@ public record CommanderCommand(
         Vec3 destination, TargetMode targetMode, UUID followTargetUuid,
         long issuedTick, long expiresTick, float speedModifier, int closeEnoughDist) {
     public static final int SCHEMA_VERSION = 1;
-    public enum Type { MOVE, HOLD, CLEAR }
+    public enum Type { MOVE, HOLD, CLEAR, ATTACK }
     public enum TargetMode { FIXED, FOLLOW }
     public CommanderCommand {
         if (schemaVersion != SCHEMA_VERSION) throw new IllegalArgumentException("unsupported schemaVersion: " + schemaVersion);
         if (commandId == null || maidUuid == null || type == null) throw new IllegalArgumentException("commandId, maidUuid, type required");
         if (expiresTick <= issuedTick) throw new IllegalArgumentException("expiresTick must be after issuedTick");
+        if (type == Type.ATTACK && followTargetUuid == null)
+            throw new IllegalArgumentException("followTargetUuid required for ATTACK");
         if (type == Type.MOVE) {
             if (targetMode == null) throw new IllegalArgumentException("targetMode required for MOVE");
             if (targetMode == TargetMode.FIXED && destination == null) throw new IllegalArgumentException("destination required for FIXED MOVE");
@@ -25,6 +27,10 @@ public record CommanderCommand(
     public static CommanderCommand moveFixed(UUID maidUuid, Vec3 destination, long issuedTick, long durationTicks) {
         return new CommanderCommand(SCHEMA_VERSION, UUID.randomUUID(), maidUuid, Type.MOVE,
                 destination, TargetMode.FIXED, null, issuedTick, issuedTick + durationTicks, 1.0F, 1);
+    }
+    public static CommanderCommand attack(UUID maidUuid, UUID targetUuid, long issuedTick, long durationTicks) {
+        return new CommanderCommand(SCHEMA_VERSION, UUID.randomUUID(), maidUuid, Type.ATTACK,
+                null, TargetMode.FOLLOW, targetUuid, issuedTick, issuedTick + durationTicks, 1.0F, 1);
     }
     public static CommanderCommand hold(UUID maidUuid, long issuedTick, long durationTicks) {
         return new CommanderCommand(SCHEMA_VERSION, UUID.randomUUID(), maidUuid, Type.HOLD,

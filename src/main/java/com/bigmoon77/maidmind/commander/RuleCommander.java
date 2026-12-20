@@ -100,7 +100,7 @@ public final class RuleCommander {
                 double angle = 2.0 * Math.PI * i / maids.size();
                 Vec3 dest = target.position().add(
                         Math.cos(angle) * ENGAGE_RING_RADIUS, 0, Math.sin(angle) * ENGAGE_RING_RADIUS);
-                command = CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
+                command = CommanderCommand.attack(maid.getUUID(), target.getUUID(), now, ORDER_DURATION_TICKS);
                 role = "engage";
             } else {
                 double angle = 2.0 * Math.PI * i / maids.size();
