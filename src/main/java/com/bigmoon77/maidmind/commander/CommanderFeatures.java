@@ -279,11 +279,11 @@ final class CommanderFeatures {
             int countZ = Math.max(1, (int) Math.floor(depth / CELL_SIZE));
             double originX = box.minX + (width - countX * CELL_SIZE) * 0.5;
             double originZ = box.minZ + (depth - countZ * CELL_SIZE) * 0.5;
-            // ArenaController builds the box from the center block, so the
-            // box center Y is the floor block's Y + 1 (maid spawn Y). Shift to
-            // the middle of that block so rays do not land exactly on the
-            // floor's top face.
-            double centerY = box.getCenter().y + 0.5;
+            // Arena box is AABB(centerBlock).inflate(..): its center Y is
+            // centerBlockY + 0.5, i.e. the middle of the maid spawn block
+            // (feet block), one above the floor. Using it directly puts
+            // feet in the spawn block and ground on the floor block.
+            double centerY = box.getCenter().y;
 
             Cell[] cells = new Cell[countX * countZ];
             for (int gz = 0; gz < countZ; gz++) {
