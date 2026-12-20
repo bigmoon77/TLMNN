@@ -1,35 +1,94 @@
 # Commander コマンド機能表
 
-前提: 権限レベル2。対象メイド指定が無いコマンドは、実行位置から64ブロック以内の最寄りメイドが対象。
-描画トグルはJキー（既定ON）。
+前提: 権限レベル2（`/maidmind` 配下の Commander 系コマンドすべて）。
+メイドを対象にするコマンドは、実行者から64ブロック以内にいる生存中（削除済みでない）の最寄りメイドを対象にする。該当がいない場合は失敗メッセージ「近くにメイドがいない」を返す。
+`spawn` / `arena` / `status` / `auto` / `holdfire` など対象メイドを明示しないものは下記の個別説明を参照。
 
-| コマンド | 機能 | 備考 |
-|---|---|---|
-| `/maidmind commander move <dx> <dy> <dz> [durationTicks]` | 最寄りメイドへ相対座標のMOVE命令 | 既定200ティック。目的地は発行時点で絶対座標に固定 |
-| `/maidmind commander hold` | 最寄りメイドへHOLD命令 | 自分の所有する移動目標だけ解除しnavigation停止。既存AIの生存判断は止めない |
-| `/maidmind commander clear` | 最寄りメイドの命令を解除 | 状態はCLEARED |
-| `/maidmind commander status` | 全命令の状態表示 | 種別・状態・期限・中断回数。状態: ACCEPTED/EXECUTING/COMPLETED/EXPIRED/CLEARED/INTERRUPTED/TARGET_LOST/MAID_UNAVAILABLE |
-| `/maidmind commander spawn` | 実行位置にデバッグ用メイドを生成 | 固定オーナーUUID・ホームモードON・永続化・MaidWorldData登録 |
-| `/maidmind commander arena` | 囲いアリーナ初期化 | 81x81石床＋高さ60ガラス壁・ガラス天井、メイド3体vsゾンビ2体、夜に設定 |
-| `/maidmind commander arena row [weaponItemId]` | TF敵種別ごとのアリーナ行を作成 (+X方向に90ブロック間隔) | tm11/tm18/tm26a/tm26b/tm26c の5種、各メイド3体vs敵2体、個別の指揮官・エピソードループ・永続化。`auto on`で全件有効、`arena stop`で全停止 |
-| `/maidmind commander auto on` | ルール指揮官を開始 | 40ティックごとに判断。敵32ブロック以内でATTACK、体力35%未満は退避、敵なしはrally隊形。判断はrun/commander_trajectory.jsonlへ記録 |
-| `/maidmind commander auto nn` | NN指揮官を開始 | run/commander_weights.jsonの重みで推論。現状は移動指示のみ（ATTACKは出せない） |
-| `/maidmind commander auto off` | 自動指揮を停止 | ルール／NN両方止まる |
+## コマンド一覧
 
-## 命令の種類（内部）
+| コマンド | 構文・引数 | 既定値 | 効果 | 例 |
+|---|---|---|---|---|
+| spawn | `/maidmind commander spawn` | 引数なし | 実行者位置の X/Z +0.5 にデバッグ用メイドを1体生成する。固定オーナーUUID（`00000000-0000-0000-0000-000000000001`）、ホームモードON、永続化、MaidWorldData登録。装備はメインハンドに鉄の剣、オフハンドに盾、インベントリに弓・矢64・金のリンゴ4。生成したメイドのUUIDと位置を表示する。 | `/maidmind commander spawn` |
+| move | `/maidmind commander move <dx> <dy> <dz> [durationTicks]` | `durationTicks` = 200 | 最寄りメイドへ、現在位置からの相対座標 `(dx, dy, dz)` を目的地とする MOVE 命令を出す。目的地は発行時点の絶対座標に固定。`durationTicks` は 1〜72000 の整数。速度倍率1.0、到達判定距離1.0。 | `/maidmind commander move 5 0 0 100` |
+| hold | `/maidmind commander hold` | 期限200ティック | 最寄りメイドへ HOLD 命令を出す。このコマンドが設定した移動目標だけを解除して Navigation を停止する。既存AIの生存判断は止めず、後から既存AIが移動を書き込む場合はそのまま動く。 | `/maidmind commander hold` |
+| defend | `/maidmind commander defend` | 期限200ティック | 最寄りメイドへ DEFEND 命令を出す。移動を止め、指定対象（なければ16ブロック以内の最寄り敵）の方を向き、鉄の剣を持って盾を使用状態にする。 | `/maidmind commander defend` |
+| guard | `/maidmind commander guard` | 期限1200ティック | 最寄りメイドへ GUARD 命令を出す。発行時点のメイド位置を「持ち場」として固定する。持ち場から10ブロック以内に敵が入ると近づいて近接攻撃し、敵がいなくなったら持ち場へ戻る（持ち場から1.5ブロック超で移動）。 | `/maidmind commander guard` |
+| heal | `/maidmind commander heal` | 期限600ティック | 最寄りメイドへ HEAL 命令を出す。移動を止め、インベントリの食べ物をメインハンドへ移して使用する。体力が満タンになるか、食べ物がなくなると COMPLETED になる。 | `/maidmind commander heal` |
+| holdfire on | `/maidmind commander holdfire on` | 有効 | 最寄りメイドに現在の命令がある場合、その命令を「手を出さない」状態に複製して出し直す。ATTACK は対象への接近・照準・移動を続けるが攻撃しない。GUARD は敵へ近づくが攻撃しない。DEFEND / HEAL / MOVE / HOLD の動作自体は変えない。命令がなければ「命令がない」で失敗する。 | `/maidmind commander holdfire on` |
+| holdfire off | `/maidmind commander holdfire off` | 無効 | 同じく現在の命令の「手を出さない」状態を解除する。 | `/maidmind commander holdfire off` |
+| clear | `/maidmind commander clear` | 引数なし | 最寄りメイドの命令を CLEAR で置き換える。所有している移動目標を解除し、状態は CLEARED になる。 | `/maidmind commander clear` |
+| status | `/maidmind commander status` | 引数なし | CommanderController が保持している全メイドの命令状態を1行ずつ表示する。メイドUUID、命令種別、状態、期限ティック（`expires`）、既存AIに移動目標を上書きされた回数（`interruptions`）。終了済み（COMPLETED/CLEARED/EXPIRED/TARGET_LOST/MAID_UNAVAILABLE）も保持されている限り表示される。無ければ `[Commander] orders: none`。 | `/maidmind commander status` |
+| auto on | `/maidmind commander auto on` | 引数なし | NN自動命令を切り止め、ルール自動命令を開始する。アリーナが動作中なら全アリーナの個別ルール命令を有効化し、アリーナが無ければグローバルな RuleCommander を有効化する。40ティックごとに判断し、命令の期限は80ティック。 | `/maidmind commander auto on` |
+| auto off | `/maidmind commander auto off` | 引数なし | ルール自動命令を停止する。アリーナ動作中なら全アリーナの個別ルール命令を、無ければグローバルな RuleCommander を無効化する。NN自動命令はこのコマンドでは止まらず、`auto on` 実行時に無効化される。 | `/maidmind commander auto off` |
+| auto nn | `/maidmind commander auto nn` | 引数なし | グローバルなルール自動命令を無効化し、NeuralCommander を有効化する。サーバー作業ディレクトリの `commander_weights.json` を読み込む。読み込み失敗時は有効化されず失敗を返す。40ティックごとに判断し、命令の期限は80ティック。 | `/maidmind commander auto nn` |
+| arena | `/maidmind commander arena [enemy] [count] [weaponItemId]` | `enemy` = `minecraft:zombie`、`count` = 2、`weaponItemId` = なし（弓） | 実行者位置を中心に1つのアリーナを建設・開始する。`enemy` は `resource:path` 形式（`minecraft:` 省略可）、登録済みエンティティ種別のみ。`count` は 1〜16。`weaponItemId` は登録済みアイテムID（`minecraft:` 省略可、省略時は弓）。同一天体・同座標に既存アリーナがあれば置き換える。夜（時刻13000）に設定。 | `/maidmind commander arena minecraft:zombie 4 minecraft:bow` |
+| arena stop | `/maidmind commander arena stop` | 引数なし | 全アリーナのエピソードループと各アリーナの命令を停止し、強制読み込みチャンクを解放してアリーナ一覧を空にし、保存ファイル `commander_arenas.json` を更新する。停止時の合計エピソード数を表示する。 | `/maidmind commander arena stop` |
+| arena row | `/maidmind commander arena row [weaponItemId]` | 武器省略時は弓 | TF敵5種 `resurrecttf:tm11` / `tm18` / `tm26a` / `tm26b` / `tm26c` それぞれのアリーナを実行者位置から +X 方向へ並べて作成する。各アリーナは一辺81の外壁、間隔9ブロック（中心間ストライド90ブロック）、メイド3体対敵2体、個別のルール自動命令・エピソードループ・保存対象を持つ。登録欠落やスポーン不足は失敗一覧として報告する。武器IDを指定すると全アリーナのメイドに同じ武器を装備させる。 | `/maidmind commander arena row minecraft:bow` |
+
+補足: `/maidmind commander attack` というサブコマンドは存在しない。ATTACK 命令はルール自動命令（`auto on`）が内部で発行するもので、`defend` / `guard` / `heal` / `holdfire` は手動コマンドとして存在する。
+
+## アリーナの詳細
+
+- サイズ: 一辺81ブロック（中心から半径40）、壁と天井の高さ60ブロック。石の床、ガラス壁・天井、中央対称の石レンガの物陰（壁と柱）。内部の空気を除去して建設する。
+- エピソード: アリーナごとにメイド3体と敵 `count` 体をスポーンする。アリーナ登録メイドは鉄の剣、盾、弓（または指定武器）、矢64（または武器用弾薬4スタックまで）、金のリンゴ4を持つ。登録外のメイド・敵・矢・墓石はアリーナ範囲内から除去される。
+- エピソード終了: 最低100ティック経過後、20ティックごとの確認で登録メイドまたは登録敵が0になると終了し、60ティック後に新しいエピソードを開始する。メイド・敵は毎回新しくスポーンし直す。
+- 保存: アリーナ定義は `commander_arenas.json` に保存され、サーバー起動後の最初のティックで復元される。武器ID、エピソード番号、命令有効状態も保存される。
+- 武器（weaponItemId）: 省略時は弓。指定時はインベントリ先頭の弓を指定武器に置き換え、TF銃などで必要なら対応弾薬を最大4スタックずつ、空きスロットに金のリンゴ4を追加する。ルール自動命令は指定武器を装備して射撃する。武器IDが未登録なら失敗する。
+
+## 自動命令の判断内容
+
+### ルール自動命令（`auto on`）
+
+- 対象はグローバルではメイド全体、アリーナではそのアリーナに登録されたメイドと敵のみ。
+- 40ティックごとに、メイド重心から32ブロック以内の最寄り敵（または登録敵）を対象に判断し、命令は80ティックで期限切れ。判断内容はサーバー作業ディレクトリの `commander_trajectory.jsonl` に追記される（`schemaVersion=2`、各メイドの命令、目的地、状態、判定用のマスクと候補セル、アリーナ時は敵特徴量を含む）。
+- 敵がいて体力が最大値の35%未満: 敵から水平に10ブロック離れる方向へ MOVE（role `retreat`、表示色オレンジ）。
+- 敵がいて後退条件に当たらない: ATTACK（role `engage`）。ただしクリーパー、最大体力100以上の敵、体力60%未満、またはアリーナで武器指定ありの場合は、敵から12ブロックの輪上の射撃位置へ移動して射撃する ATTACK（role `engage-ranged`）。それ以外は近接攻撃の ATTACK（role `engage`）。
+- 敵がいない: メイド重心の周囲2ブロックの輪へ整列する MOVE、既に1.5ブロック以内なら HOLD（role `rally`、表示色緑）。
+
+### NN自動命令（`auto nn`）
+
+- `commander_weights.json` の重みを使い、40ティックごとに判断して80ティック期限の命令を出す。
+- 出力は MOVE または HOLD のみで、role は `rally` / `engage` / `retreat` のいずれか。ATTACK 命令そのものは発行しない。
+- 目的地はメイド重心からの相対オフセットで決まり、整列（rally）で既に目的地から1.5ブロック以内なら HOLD、それ以外は MOVE。
+- モデル重みの読み込みに失敗した場合は有効化されない。
+
+## 命令の種類と状態
 
 | 種別 | 意味 | 実行層の処理 |
 |---|---|---|
-| MOVE | 目的地へ移動 | WALK_TARGET橋渡し＋navigation直接駆動。既存AI上書き時は中断記録して再主張 |
-| ATTACK | 指定対象を攻撃 | TLM attackタスク＋ATTACK_TARGET設定、追跡移動と打撃を直接駆動 |
-| HOLD | その場で待機 | 所有分の移動目標解除＋navigation停止 |
-| CLEAR | 命令解除 | 所有分のみ解除 |
+| MOVE | 目的地へ移動 | 発行時に絶対座標へ固定、または追跡対象の現在位置を毎ティック解決。WALK_TARGETを橋渡ししつつ Navigation を直接駆動。到達（1.5ブロック以内）で COMPLETED |
+| ATTACK | 敵を攻撃 | TLMのattackタスクと ATTACK_TARGET を設定。近接は2ブロックまで追跡し15ティックごとに攻撃、射撃は射撃位置へ移動し見通しがある20ブロック以内で射撃（TF銃は武器の間隔、弓は25ティック）。`holdfire` 中は攻撃・射撃を止める |
+| DEFEND | 盾を構えて相手を向く | 移動停止、最寄りまたは指定対象を向き、盾を使用 |
+| GUARD | 持ち場を守る | 持ち場10ブロック以内の敵へ近接、いなければ持ち場へ帰還。`holdfire` 中は攻撃しない |
+| HEAL | 食べ物で回復 | 移動停止、インベントリの食べ物を使用。満タンまたは食料切れで COMPLETED |
+| HOLD | その場で待機 | 所有分の移動目標を解除して Navigation 停止。既存AIの移動は妨げない |
+| CLEAR | 命令解除 | 所有分の移動目標を解除し状態を CLEARED にする |
 
-## 役割（role、描画色に使用）
+状態: `ACCEPTED` / `EXECUTING` / `COMPLETED` / `EXPIRED` / `CLEARED` / `INTERRUPTED`（既存AIによる WALK_TARGET 上書きを検出して再主張した回数を記録）/ `TARGET_LOST` / `MAID_UNAVAILABLE`。
+
+## role と描画色（Jキー）
+
+Jキーのコマンド表示がONのとき、終了済み（COMPLETED / CLEARED / EXPIRED）以外の命令を描画する。
 
 | role | 意味 | 描画 |
 |---|---|---|
-| engage | 交戦 | 目標と担当メイドを同色枠＋ray |
+| engage / engage-ranged | 敵への攻撃 | 対象ごとの色でメイドと敵を枠表示し、線で接続。射撃時は射撃位置の枠・ビーム・メイドからの線も表示 |
 | retreat | 後退 | メイドと目的地をオレンジ |
 | rally | 集合 | 目的地マーカー緑 |
-| manual | 手動命令 | 白 |
+| manual | 手動命令 | MOVE目的地は白 |
+| defend | 盾構え | メイドを水色の枠 |
+| heal | 回復 | メイドを薄緑の枠 |
+| guard | 持ち場 | メイドと持ち場を黄色の枠・ビーム・線 |
+
+単一プレイヤー（統合サーバー）では CommanderController を直接読む。専用サーバーでの同期は未実装。
+
+## キーバインド
+
+| キー | 機能 | 既定 | 補足 |
+|---|---|---|---|
+| J | Commander 命令オーバーレイの表示切替 | ON | 上記の命令描画と、Nキーで選んだセル表示を切り替える。ログに `Commander order rendering enabled/disabled` |
+| N | セルオーバーレイの表示モード切替 | 1（見られ度） | `1: rangedExposure（見られ度）` → `2: distance（敵との距離）` → `0: off` の順に循環。見られ度は低いほど緑、高いほど赤。敵距離は近いほど赤、32ブロックで青。歩行不可セルは灰色＋斜線。セルの元データは直近のルール自動命令の判断材料 |
+| K | 地形グリッドのデバッグ表示切替 | OFF | プレイヤー周囲32ブロックのメイドについて10ティックごとに地形セルを再取得し、地面・物陰/遮蔽・水・溶岩・高低差などを色分け表示。ログにも集計を出力 |
+| L | 視線（見通し）デバッグログ切替 | OFF | メイドと16ブロック以内の生存エンティティ間の見通し判定を10ティックごとに更新し、遮蔽ブロックと座標をログ出力 |
+
+キーはMinecraftの「操作設定」で変更可能（カテゴリ: その他）。
