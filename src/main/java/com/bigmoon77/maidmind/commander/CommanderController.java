@@ -100,8 +100,18 @@ public final class CommanderController {
             TaskManager.findTask(new ResourceLocation("touhou_little_maid", "attack"))
                     .ifPresent(maid::setTask);
             maid.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
-            if (maid.getNavigation().isDone() && maid.distanceTo(target) > 2.0) {
-                maid.getNavigation().moveTo(target, command.speedModifier());
+            // TLM attack task alone does not close distance reliably for
+            // debug-spawned maids (schedule/home behaviours compete), so
+            // the execution layer drives pursuit and strikes directly.
+            double dist = maid.distanceTo(target);
+            if (dist > 2.0) {
+                if (now % 10 == 0 || maid.getNavigation().isDone()) {
+                    maid.getNavigation().moveTo(target, command.speedModifier());
+                }
+            } else if (now % 15 == 0) {
+                maid.getLookControl().setLookAt(target);
+                maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                maid.doHurtTarget(target);
             }
             orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
             return;
