@@ -82,6 +82,16 @@ mixin {
 repositories {
     mavenCentral()
 
+    // Local repo for the optional ResurrectTF jar (see dependencies).
+    // fg.deobf only remaps Maven artifacts, not plain files.
+    maven {
+        name = 'Local Libs'
+        url = uri('libs-repo')
+        content {
+            includeGroup 'com.bigmoon77'
+        }
+    }
+
     maven {
         name = 'Curse Maven'
         url = 'https://www.cursemaven.com'
@@ -102,11 +112,11 @@ dependencies {
     runtimeOnly fg.deobf('curse.maven:patchouli-306770:7731017')
 
     // Optional ResurrectTF (Tactical Frame port) for commander combat tests.
-    // Drop resurrecttf-1.0.0.jar into libs/ (not committed); fg.deobf remaps
+    // Place resurrecttf-1.0.0.jar at libs-repo/com/bigmoon77/resurrecttf/1.0.0/ with a minimal POM (not committed); fg.deobf remaps
     // the production SRG names to the dev runtime's official mappings.
-    def resurrectTfJar = file('libs/resurrecttf-1.0.0.jar')
+    def resurrectTfJar = file('libs-repo/com/bigmoon77/resurrecttf/1.0.0/resurrecttf-1.0.0.jar')
     if (resurrectTfJar.exists()) {
-        runtimeOnly fg.deobf(files(resurrectTfJar))
+        runtimeOnly fg.deobf('com.bigmoon77:resurrecttf:1.0.0')
     }
 
     // Forge supplies the Mixin runtime; MixinGradle generates the remapped refmap.
