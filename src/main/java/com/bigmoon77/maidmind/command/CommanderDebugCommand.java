@@ -49,6 +49,12 @@ public final class CommanderDebugCommand {
                                                                         DoubleArgumentType.getDouble(ctx, "dz"),
                                                                         LongArgumentType.getLong(ctx, "durationTicks"))))))))
                         .then(Commands.literal("hold").executes(ctx -> hold(ctx.getSource())))
+                        .then(Commands.literal("defend").executes(ctx -> simple(ctx.getSource(), "defend")))
+                        .then(Commands.literal("guard").executes(ctx -> simple(ctx.getSource(), "guard")))
+                        .then(Commands.literal("heal").executes(ctx -> simple(ctx.getSource(), "heal")))
+                        .then(Commands.literal("holdfire")
+                                .then(Commands.literal("on").executes(ctx -> holdFire(ctx.getSource(), true)))
+                                .then(Commands.literal("off").executes(ctx -> holdFire(ctx.getSource(), false))))
                         .then(Commands.literal("clear").executes(ctx -> clear(ctx.getSource())))
                         .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                         .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))
@@ -155,6 +161,32 @@ public final class CommanderDebugCommand {
                 CommanderCommand.moveFixed(maid.getUUID(), destination, now, duration));
         source.sendSuccess(() -> Component.literal("[Commander] MOVE maid=" + maid.getUUID()
                 + " dest=" + destination + " status=" + status), false);
+        return 1;
+    }
+
+    private static int simple(CommandSourceStack source, String kind) {
+        EntityMaid maid = nearestMaid(source);
+        if (maid == null) { source.sendFailure(Component.literal("近くにメイドがいない")); return 0; }
+        long now = source.getLevel().getGameTime();
+        CommanderCommand command = switch (kind) {
+            case "defend" -> CommanderCommand.defend(maid.getUUID(), null, now, 200);
+            case "guard" -> CommanderCommand.guard(maid.getUUID(), maid.position(), now, 1200);
+            default -> CommanderCommand.heal(maid.getUUID(), now, 600);
+        };
+        CommanderController.Status status = CommanderController.INSTANCE.issue(maid, command);
+        source.sendSuccess(() -> Component.literal("[Commander] " + kind.toUpperCase()
+                + " maid=" + maid.getUUID() + " status=" + status), false);
+        return 1;
+    }
+
+    private static int holdFire(CommandSourceStack source, boolean value) {
+        EntityMaid maid = nearestMaid(source);
+        if (maid == null) { source.sendFailure(Component.literal("近くにメイドがいない")); return 0; }
+        var state = CommanderController.INSTANCE.state(maid.getUUID());
+        if (state.isEmpty()) { source.sendFailure(Component.literal("命令がない")); return 0; }
+        CommanderController.INSTANCE.issue(maid, state.get().command().withHoldFire(value));
+        source.sendSuccess(() -> Component.literal("[Commander] holdFire=" + value
+                + " maid=" + maid.getUUID()), false);
         return 1;
     }
 

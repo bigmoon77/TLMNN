@@ -113,7 +113,7 @@ public final class CommanderController {
                 } else {
                     maid.getNavigation().stop();
                 }
-                if (now % 25 == 0 && maid.distanceTo(target) <= 20.0
+                if (!command.holdFire() && now % 25 == 0 && maid.distanceTo(target) <= 20.0
                         && maid.hasLineOfSight(target)) {
                     shootArrow(maid, target);
                 }
@@ -128,12 +128,67 @@ public final class CommanderController {
                 if (now % 10 == 0 || maid.getNavigation().isDone()) {
                     maid.getNavigation().moveTo(target, command.speedModifier());
                 }
-            } else if (now % 15 == 0) {
+            } else if (!command.holdFire() && now % 15 == 0) {
                 maid.getLookControl().setLookAt(target);
                 maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 maid.doHurtTarget(target);
             }
             orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
+            return;
+        }
+        if (command.type() == CommanderCommand.Type.DEFEND) {
+            maid.getNavigation().stop();
+            LivingEntity threat = resolveThreat(maid, command);
+            if (threat != null) maid.getLookControl().setLookAt(threat);
+            equipWeapon(maid, false);
+            if (maid.getOffhandItem().is(net.minecraft.world.item.Items.SHIELD)
+                    && !maid.isUsingItem()) {
+                maid.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
+            }
+            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING,
+                    threat != null ? threat.position() : null, now, state.interruptions()));
+            return;
+        }
+        if (command.type() == CommanderCommand.Type.GUARD) {
+            Vec3 post = command.destination();
+            LivingEntity intruder = nearestEnemy(maid, post, 10.0);
+            if (intruder != null) {
+                equipWeapon(maid, false);
+                if (maid.distanceTo(intruder) > 2.0) {
+                    if (now % 10 == 0 || maid.getNavigation().isDone()) {
+                        maid.getNavigation().moveTo(intruder, command.speedModifier());
+                    }
+                } else if (!command.holdFire() && now % 15 == 0) {
+                    maid.getLookControl().setLookAt(intruder);
+                    maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                    maid.doHurtTarget(intruder);
+                }
+            } else if (maid.position().distanceTo(post) > 1.5) {
+                if (now % 10 == 0 || maid.getNavigation().isDone()) {
+                    maid.getNavigation().moveTo(post.x, post.y, post.z, command.speedModifier());
+                }
+            } else {
+                maid.getNavigation().stop();
+            }
+            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, post, now, state.interruptions()));
+            return;
+        }
+        if (command.type() == CommanderCommand.Type.HEAL) {
+            if (maid.getHealth() >= maid.getMaxHealth() && !maid.isUsingItem()) {
+                equipWeapon(maid, false);
+                orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
+                return;
+            }
+            maid.getNavigation().stop();
+            if (!maid.isUsingItem()) {
+                if (!equipFood(maid)) {
+                    equipWeapon(maid, false);
+                    orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
+                    return;
+                }
+                maid.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
+            }
+            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
             return;
         }
         Vec3 destination = resolveDestination(maid, command);
@@ -177,6 +232,42 @@ public final class CommanderController {
                     command.speedModifier());
         }
         orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now, state.interruptions()));
+    }
+
+    private LivingEntity resolveThreat(EntityMaid maid, CommanderCommand command) {
+        if (command.followTargetUuid() != null
+                && maid.level() instanceof ServerLevel level
+                && level.getEntity(command.followTargetUuid()) instanceof LivingEntity target
+                && target.isAlive()) {
+            return target;
+        }
+        return nearestEnemy(maid, maid.position(), 16.0);
+    }
+
+    private static LivingEntity nearestEnemy(EntityMaid maid, Vec3 center, double radius) {
+        return maid.level().getEntitiesOfClass(LivingEntity.class,
+                        new net.minecraft.world.phys.AABB(center, center).inflate(radius),
+                        e -> (e instanceof net.minecraft.world.entity.monster.Enemy
+                                || e.getType().getCategory()
+                                        == net.minecraft.world.entity.MobCategory.MONSTER)
+                                && e.isAlive() && !e.isRemoved())
+                .stream().min(java.util.Comparator.comparingDouble(
+                        e -> e.distanceToSqr(center))).orElse(null);
+    }
+
+    private static boolean equipFood(EntityMaid maid) {
+        if (maid.getMainHandItem().isEdible()) return true;
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            var stack = inv.getStackInSlot(i);
+            if (stack.isEdible()) {
+                var current = maid.getMainHandItem();
+                maid.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, stack);
+                inv.setStackInSlot(i, current);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void equipWeapon(EntityMaid maid, boolean ranged) {

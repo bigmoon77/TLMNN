@@ -148,6 +148,7 @@ public final class ArenaController {
         maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
         maid.getMaidInv().insertItem(0, new ItemStack(Items.BOW), false);
         maid.getMaidInv().insertItem(1, new ItemStack(Items.ARROW, 64), false);
+        maid.getMaidInv().insertItem(2, new ItemStack(Items.GOLDEN_APPLE, 4), false);
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         return maid;

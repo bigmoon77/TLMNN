@@ -93,6 +93,19 @@ public final class CommanderDebugRenderer {
                     line(lines, matrix, fp.add(0, 0.4, 0), fp.add(0, 3.4, 0), c);
                     line(lines, matrix, maidPos, fp.add(0, 0.4, 0), c);
                 }
+            } else if (cmd.type() == CommanderCommand.Type.DEFEND) {
+                box(pose, lines, maid.getBoundingBox().inflate(0.12),
+                        new float[]{0.0F, 0.9F, 1.0F});
+            } else if (cmd.type() == CommanderCommand.Type.HEAL) {
+                box(pose, lines, maid.getBoundingBox().inflate(0.12),
+                        new float[]{0.3F, 1.0F, 0.5F});
+            } else if (cmd.type() == CommanderCommand.Type.GUARD && cmd.destination() != null) {
+                float[] c = new float[]{1.0F, 0.9F, 0.0F};
+                box(pose, lines, maid.getBoundingBox().inflate(0.08), c);
+                Vec3 d = cmd.destination();
+                box(pose, lines, new AABB(d.x - 0.4, d.y, d.z - 0.4, d.x + 0.4, d.y + 0.8, d.z + 0.4), c);
+                line(lines, matrix, d.add(0, 0.4, 0), d.add(0, 3.4, 0), c);
+                line(lines, matrix, maidPos, d.add(0, 0.4, 0), c);
             } else if (cmd.type() == CommanderCommand.Type.MOVE && cmd.destination() != null) {
                 boolean retreat = "retreat".equals(cmd.role());
                 float[] c = retreat ? new float[]{1.0F, 0.45F, 0.0F}
