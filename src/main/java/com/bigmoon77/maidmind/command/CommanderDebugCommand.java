@@ -106,6 +106,9 @@ public final class CommanderDebugCommand {
             }
         }
         level.setDayTime(13000);
+        AABB arenaBox = new AABB(center).inflate(half + 2, 8, half + 2);
+        level.getEntitiesOfClass(EntityMaid.class, arenaBox).forEach(m -> m.discard());
+        level.getEntitiesOfClass(Zombie.class, arenaBox).forEach(z -> z.discard());
         for (int i = 0; i < 3; i++) {
             CommandSourceStack at = source.withPosition(new Vec3(
                     center.getX() - 5.5, floorY + 1, center.getZ() + (i - 1) * 2.5));
