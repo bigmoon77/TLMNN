@@ -12,6 +12,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraftforge.registries.ForgeRegistries;
+import com.github.tartaricacid.touhoulittlemaid.world.data.MaidWorldData;
+import java.util.UUID;
 
 import java.util.Comparator;
 
@@ -39,7 +44,28 @@ public final class CommanderDebugCommand {
                                                                         LongArgumentType.getLong(ctx, "durationTicks"))))))))
                         .then(Commands.literal("hold").executes(ctx -> hold(ctx.getSource())))
                         .then(Commands.literal("clear").executes(ctx -> clear(ctx.getSource())))
-                        .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))));
+                        .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                        .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int spawn(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
+                new ResourceLocation("touhou_little_maid", "maid"));
+        if (type == null) { source.sendFailure(Component.literal("maid entity type not found")); return 0; }
+        EntityMaid maid = (EntityMaid) type.create(level);
+        if (maid == null) { source.sendFailure(Component.literal("maid creation failed")); return 0; }
+        Vec3 pos = source.getPosition();
+        maid.setPos(pos.x + 0.5, pos.y, pos.z + 0.5);
+        maid.setOwnerUUID(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        maid.setHomeModeEnable(true);
+        maid.setPersistenceRequired();
+        level.addFreshEntity(maid);
+        MaidWorldData.get(level).addInfo(maid);
+        source.sendSuccess(() -> Component.literal("[Commander] spawned maid=" + maid.getUUID()
+                + " pos=" + maid.position()), false);
+        return 1;
     }
 
     private static EntityMaid nearestMaid(CommandSourceStack source) {
