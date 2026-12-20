@@ -10,6 +10,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Entity.class)
 public abstract class EntityDiscardDebugMixin {
+    @Inject(method = "remove", at = @At("HEAD"))
+    private void maidmind$logMaidRemove(Entity.RemovalReason reason, CallbackInfo ci) {
+        if ((Object) this instanceof EntityMaid maid) {
+            MaidMind.LOGGER.warn("[CommanderDebug] maid remove called: uuid={} reason={} pos={}",
+                    maid.getUUID(), reason, maid.position(), new Exception("remove stack"));
+        }
+    }
+
     @Inject(method = "discard", at = @At("HEAD"))
     private void maidmind$logMaidDiscard(CallbackInfo ci) {
         if ((Object) this instanceof EntityMaid maid) {
