@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "maidmind.refmap.json",
   "mixins": [
-    "EntityMaidTeleportMixin",
-    "EntityDiscardDebugMixin"
+    "EntityMaidTeleportMixin"
   ],
   "injectors": {
     "defaultRequire": 1

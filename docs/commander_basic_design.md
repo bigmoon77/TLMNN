@@ -22,3 +22,25 @@ ACCEPTED / EXECUTING / COMPLETED（到達）/ EXPIRED / CLEARED / INTERRUPTED（
 ## Phase 0
 NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [durationTicks]`（最寄りメイド、相対指定）、`hold`、`clear`、`status` で実機確認する。
 合格条件: MOVEで移動、HOLDで停止、CLEAR／期限切れで解除、既存戦闘AIが壊れない、競合が状態として見える。
+
+
+## Phase 0 server verification (2026-12-20, MSI dedicated server)
+
+- Environment: portable Temurin JDK 17 at `C:\code\jdk17`, tree
+  `C:\code\TLMNN-commander`, ForgeGradle `runServer` (no client needed).
+- Server properties must keep `spawn-animals=true`: EntityMaid extends
+  TamableAnimal, and vanilla `shouldDiscardEntity` discards Animal
+  entities when animal spawning is off. This was the root cause of maids
+  vanishing immediately after summon; difficulty was not the cause.
+- Debug `spawn` subcommand creates a maid with a fixed owner UUID, home
+  mode on, persistence required, and registers MaidWorldData info.
+- MOVE initially reached INTERRUPTED because existing TLM behaviours
+  overwrite WALK_TARGET. Fix: record interruption count, reassert the
+  order, and drive `getNavigation().moveTo` directly when navigation is
+  done. After that MOVE completed at the destination
+  (dist 1.25 at completion), and HOLD / CLEAR / expiry (40-tick MOVE ->
+  EXPIRED) all transitioned as designed.
+- After completion the maid returns toward her schedule/home position;
+  that is existing TLM behaviour, not commander interference.
+- Not yet verified: combat interruption behaviour with a real hostile,
+  FOLLOW mode, multiple maids under simultaneous orders, client visuals.
