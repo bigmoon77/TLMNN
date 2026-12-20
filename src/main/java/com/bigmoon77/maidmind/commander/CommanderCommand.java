@@ -37,6 +37,12 @@ public record CommanderCommand(
                 targetMode, followTargetUuid, issuedTick, expiresTick, speedModifier,
                 closeEnoughDist, newRole);
     }
+    public static CommanderCommand attackRanged(UUID maidUuid, UUID targetUuid, Vec3 firingPos,
+                                                long issuedTick, long durationTicks) {
+        return new CommanderCommand(SCHEMA_VERSION, UUID.randomUUID(), maidUuid, Type.ATTACK,
+                firingPos, TargetMode.FOLLOW, targetUuid, issuedTick, issuedTick + durationTicks,
+                1.0F, 1, "engage-ranged");
+    }
     public static CommanderCommand hold(UUID maidUuid, long issuedTick, long durationTicks) {
         return new CommanderCommand(SCHEMA_VERSION, UUID.randomUUID(), maidUuid, Type.HOLD,
                 null, null, null, issuedTick, issuedTick + durationTicks, 1.0F, 1, "rally");

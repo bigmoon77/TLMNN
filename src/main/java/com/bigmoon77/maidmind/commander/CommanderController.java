@@ -103,27 +103,21 @@ public final class CommanderController {
             boolean ranged = "engage-ranged".equals(command.role());
             equipWeapon(maid, ranged);
             if (ranged) {
-                double dist = maid.distanceTo(target);
                 maid.getLookControl().setLookAt(target);
-                if (dist < 9.0) {
-                    Vec3 away = maid.position().subtract(target.position());
-                    away = new Vec3(away.x, 0, away.z).normalize().scale(6.0);
+                Vec3 firingPos = command.destination();
+                if (firingPos != null && maid.position().distanceTo(firingPos) > 2.0) {
                     if (now % 10 == 0 || maid.getNavigation().isDone()) {
-                        maid.getNavigation().moveTo(maid.position().add(away).x,
-                                maid.position().y, maid.position().add(away).z,
+                        maid.getNavigation().moveTo(firingPos.x, firingPos.y, firingPos.z,
                                 command.speedModifier());
-                    }
-                } else if (dist > 16.0) {
-                    if (now % 10 == 0 || maid.getNavigation().isDone()) {
-                        maid.getNavigation().moveTo(target, command.speedModifier());
                     }
                 } else {
                     maid.getNavigation().stop();
                 }
-                if (now % 25 == 0 && maid.hasLineOfSight(target)) {
+                if (now % 25 == 0 && maid.distanceTo(target) <= 20.0
+                        && maid.hasLineOfSight(target)) {
                     shootArrow(maid, target);
                 }
-                orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
+                orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, firingPos, now, state.interruptions()));
                 return;
             }
             // TLM attack task alone does not close distance reliably for

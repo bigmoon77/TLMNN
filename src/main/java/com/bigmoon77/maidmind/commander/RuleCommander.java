@@ -103,8 +103,19 @@ public final class RuleCommander {
                 boolean dangerous = target instanceof net.minecraft.world.entity.monster.Creeper
                         || target.getMaxHealth() >= 100.0F;
                 boolean ranged = dangerous || healthFraction < 0.6F;
-                command = CommanderCommand.attack(maid.getUUID(), target.getUUID(), now, ORDER_DURATION_TICKS);
-                role = ranged ? "engage-ranged" : "engage";
+                if (ranged) {
+                    // Commander assigns an approximate firing position:
+                    // ring of 12 blocks around the target, spread by slot.
+                    double angle = 2.0 * Math.PI * i / maids.size();
+                    Vec3 firingPos = target.position().add(
+                            Math.cos(angle) * 12.0, 0, Math.sin(angle) * 12.0);
+                    command = CommanderCommand.attackRanged(maid.getUUID(), target.getUUID(),
+                            firingPos, now, ORDER_DURATION_TICKS);
+                    role = "engage-ranged";
+                } else {
+                    command = CommanderCommand.attack(maid.getUUID(), target.getUUID(), now, ORDER_DURATION_TICKS);
+                    role = "engage";
+                }
             } else {
                 double angle = 2.0 * Math.PI * i / maids.size();
                 Vec3 dest = centroid.add(Math.cos(angle) * 2.0, 0, Math.sin(angle) * 2.0);

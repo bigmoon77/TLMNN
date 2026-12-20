@@ -86,6 +86,13 @@ public final class CommanderDebugRenderer {
                     Vec3 tp = target.position().add(0, target.getBbHeight() * 0.7, 0);
                     line(lines, matrix, maidPos, tp, c);
                 }
+                if (cmd.destination() != null) {
+                    Vec3 fp = cmd.destination();
+                    box(pose, lines, new AABB(fp.x - 0.4, fp.y, fp.z - 0.4,
+                            fp.x + 0.4, fp.y + 0.8, fp.z + 0.4), c);
+                    line(lines, matrix, fp.add(0, 0.4, 0), fp.add(0, 3.4, 0), c);
+                    line(lines, matrix, maidPos, fp.add(0, 0.4, 0), c);
+                }
             } else if (cmd.type() == CommanderCommand.Type.MOVE && cmd.destination() != null) {
                 boolean retreat = "retreat".equals(cmd.role());
                 float[] c = retreat ? new float[]{1.0F, 0.45F, 0.0F}
