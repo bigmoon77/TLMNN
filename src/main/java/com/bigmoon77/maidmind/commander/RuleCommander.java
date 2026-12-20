@@ -70,7 +70,7 @@ public final class RuleCommander {
 
         List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
-                e -> e instanceof Enemy && e.isAlive() && !e.isRemoved());
+                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved());
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
