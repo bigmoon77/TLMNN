@@ -110,6 +110,7 @@ public final class RuleCommander {
                         : CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
                 role = "rally";
             }
+            command = command.withRole(role);
             CommanderController.Status status = CommanderController.INSTANCE.issue(maid, command);
             if (i > 0) record.append(',');
             record.append("{\"uuid\":\"").append(maid.getUUID()).append('"')

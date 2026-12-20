@@ -122,7 +122,8 @@ public final class NeuralCommander {
             CommanderCommand command = role == 0 && maid.position().distanceTo(dest) <= 1.5
                     ? CommanderCommand.hold(maid.getUUID(), now, ORDER_DURATION_TICKS)
                     : CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
-            CommanderController.INSTANCE.issue(maid, command);
+            CommanderController.INSTANCE.issue(maid, command.withRole(
+                    role == 0 ? "rally" : role == 1 ? "engage" : "retreat"));
         }
         decisionIndex++;
     }
