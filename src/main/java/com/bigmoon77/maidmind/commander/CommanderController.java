@@ -1,0 +1,153 @@
+package com.bigmoon77.maidmind.commander;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Owns commander orders independently of Brain memories. WALK_TARGET is only
+ * a bridge into the existing TLM rule-based AI; on release we erase it only
+ * when it still holds the value this controller wrote.
+ */
+public final class CommanderController {
+    public static final CommanderController INSTANCE = new CommanderController();
+
+    public enum Status { ACCEPTED, EXECUTING, COMPLETED, EXPIRED, CLEARED, INTERRUPTED, TARGET_LOST, MAID_UNAVAILABLE }
+
+    public record OrderState(CommanderCommand command, Status status, Vec3 lastWrittenTarget, long updatedTick) {}
+
+    private final Map<UUID, OrderState> orders = new HashMap<>();
+    private MinecraftServer server;
+
+    private CommanderController() {}
+
+    public void initialize(MinecraftServer server) { this.server = server; }
+    public void clear() { orders.clear(); server = null; }
+    public Optional<OrderState> state(UUID maidUuid) { return Optional.ofNullable(orders.get(maidUuid)); }
+    public Map<UUID, OrderState> states() { return Map.copyOf(orders); }
+
+    public Status issue(EntityMaid maid, CommanderCommand command) {
+        if (maid == null || !maid.isAlive() || maid.isRemoved()) return Status.MAID_UNAVAILABLE;
+        if (!maid.getUUID().equals(command.maidUuid())) throw new IllegalArgumentException("command maidUuid mismatch");
+        releaseOwnedWalkTarget(maid);
+        if (command.type() == CommanderCommand.Type.CLEAR) {
+            orders.put(maid.getUUID(), new OrderState(command, Status.CLEARED, null, command.issuedTick()));
+            return Status.CLEARED;
+        }
+        if (command.type() == CommanderCommand.Type.HOLD) {
+            maid.getNavigation().stop();
+        }
+        orders.put(maid.getUUID(), new OrderState(command, Status.ACCEPTED, null, command.issuedTick()));
+        apply(maid, command.issuedTick());
+        return orders.get(maid.getUUID()).status();
+    }
+
+    public void onMaidRemoved(UUID maidUuid) { orders.remove(maidUuid); }
+
+    public void tick() {
+        if (server == null || orders.isEmpty()) return;
+        long now = server.overworld().getGameTime();
+        Iterator<Map.Entry<UUID, OrderState>> it = orders.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, OrderState> entry = it.next();
+            OrderState state = entry.getValue();
+            if (isTerminal(state.status())) continue;
+            EntityMaid maid = findMaid(entry.getKey());
+            if (maid == null) {
+                entry.setValue(new OrderState(state.command(), Status.MAID_UNAVAILABLE, state.lastWrittenTarget(), now));
+                continue;
+            }
+            if (now >= state.command().expiresTick()) {
+                releaseOwnedWalkTarget(maid);
+                entry.setValue(new OrderState(state.command(), Status.EXPIRED, null, now));
+                continue;
+            }
+            apply(maid, now);
+        }
+    }
+
+    private void apply(EntityMaid maid, long now) {
+        OrderState state = orders.get(maid.getUUID());
+        if (state == null || isTerminal(state.status())) return;
+        CommanderCommand command = state.command();
+        if (command.type() == CommanderCommand.Type.HOLD) {
+            // Do not fight the existing AI every tick; HOLD only released our
+            // own walk target at issue time. Survival behaviour may override.
+            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now));
+            return;
+        }
+        Vec3 destination = resolveDestination(maid, command);
+        if (destination == null) {
+            releaseOwnedWalkTarget(maid);
+            orders.put(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now));
+            return;
+        }
+        double arriveDist = Math.max(1.0, command.closeEnoughDist() + 0.5);
+        if (command.targetMode() == CommanderCommand.TargetMode.FIXED
+                && maid.position().distanceTo(destination) <= arriveDist) {
+            releaseOwnedWalkTarget(maid);
+            orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now));
+            return;
+        }
+        Optional<WalkTarget> current = maid.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
+        if (state.lastWrittenTarget() != null && current.isPresent()
+                && !sameTarget(current.get(), state.lastWrittenTarget())) {
+            // Existing TLM AI overwrote our bridge value: record the
+            // interruption instead of silently fighting it this tick.
+            orders.put(maid.getUUID(), new OrderState(command, Status.INTERRUPTED, state.lastWrittenTarget(), now));
+            MaidMind.LOGGER.info("[Commander] order interrupted by existing AI: maid={} command={}",
+                    maid.getUUID(), command.commandId());
+            return;
+        }
+        maid.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
+                new WalkTarget(destination, command.speedModifier(), command.closeEnoughDist()));
+        orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now));
+    }
+
+    private Vec3 resolveDestination(EntityMaid maid, CommanderCommand command) {
+        if (command.targetMode() == CommanderCommand.TargetMode.FIXED) return command.destination();
+        if (!(maid.level() instanceof ServerLevel level)) return null;
+        Entity target = level.getEntity(command.followTargetUuid());
+        return target != null && target.isAlive() ? target.position() : null;
+    }
+
+    private void releaseOwnedWalkTarget(EntityMaid maid) {
+        OrderState state = orders.get(maid.getUUID());
+        if (state == null || state.lastWrittenTarget() == null) return;
+        Optional<WalkTarget> current = maid.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
+        if (current.isPresent() && sameTarget(current.get(), state.lastWrittenTarget())) {
+            maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        }
+    }
+
+    private static boolean sameTarget(WalkTarget walkTarget, Vec3 expected) {
+        Vec3 pos = walkTarget.getTarget().currentPosition();
+        return pos.distanceToSqr(expected) < 0.01;
+    }
+
+    private EntityMaid findMaid(UUID maidUuid) {
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity entity = level.getEntity(maidUuid);
+            if (entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved()) return maid;
+        }
+        return null;
+    }
+
+    private static boolean isTerminal(Status status) {
+        return switch (status) {
+            case COMPLETED, EXPIRED, CLEARED, INTERRUPTED, TARGET_LOST, MAID_UNAVAILABLE -> true;
+            case ACCEPTED, EXECUTING -> false;
+        };
+    }
+}

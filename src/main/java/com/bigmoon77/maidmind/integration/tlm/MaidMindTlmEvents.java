@@ -2,7 +2,9 @@ package com.bigmoon77.maidmind.integration.tlm;
 
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.command.LearningModeCommand;
+import com.bigmoon77.maidmind.command.CommanderDebugCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
+import com.bigmoon77.maidmind.commander.CommanderController;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,6 +24,7 @@ public final class MaidMindTlmEvents {
     public void onRegisterCommands(RegisterCommandsEvent event) {
         LearningModeCommand.register(event);
         MaidRespawnCommand.register(event);
+        CommanderDebugCommand.register(event);
     }
 
     @SubscribeEvent
@@ -34,6 +37,7 @@ public final class MaidMindTlmEvents {
         LearningTrainingManager.INSTANCE.initialize(event.getServer());
         ServerTickPerformanceMonitor.INSTANCE.initialize(event.getServer());
         UnifiedCombatInferenceRuntime.INSTANCE.start(event.getServer());
+        CommanderController.INSTANCE.initialize(event.getServer());
     }
 
     @SubscribeEvent
@@ -47,6 +51,7 @@ public final class MaidMindTlmEvents {
         CombatSequenceDemonstrationRecorder.INSTANCE.clear();
         CombatExperienceStorage.close();
         CombatSequenceExperienceStorage.close();
+        CommanderController.INSTANCE.clear();
     }
 
     @SubscribeEvent
@@ -85,6 +90,7 @@ public final class MaidMindTlmEvents {
         CombatExperienceRecorder.INSTANCE.cancel(maid.getUUID());
         CombatSequenceDemonstrationRecorder.INSTANCE.cancel(maid);
         MaidObservationManager.INSTANCE.onMaidUnloaded(maid);
+        CommanderController.INSTANCE.onMaidRemoved(maid.getUUID());
     }
 
     @SubscribeEvent
@@ -205,6 +211,7 @@ public final class MaidMindTlmEvents {
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
             LearningTrainingManager.INSTANCE.tick(event.getServer());
             UnifiedCombatInferenceRuntime.INSTANCE.tick(event.getServer());
+            CommanderController.INSTANCE.tick();
             ServerTickPerformanceMonitor.INSTANCE.onTickEnd(event.getServer());
         }
     }
