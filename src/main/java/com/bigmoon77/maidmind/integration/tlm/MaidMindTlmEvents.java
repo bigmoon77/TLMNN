@@ -5,6 +5,7 @@ import com.bigmoon77.maidmind.command.LearningModeCommand;
 import com.bigmoon77.maidmind.command.CommanderDebugCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
@@ -211,6 +212,7 @@ public final class MaidMindTlmEvents {
             CombatSequenceDemonstrationRecorder.INSTANCE.tick();
             LearningTrainingManager.INSTANCE.tick(event.getServer());
             UnifiedCombatInferenceRuntime.INSTANCE.tick(event.getServer());
+            RuleCommander.INSTANCE.tick(event.getServer());
             CommanderController.INSTANCE.tick();
             ServerTickPerformanceMonitor.INSTANCE.onTickEnd(event.getServer());
         }

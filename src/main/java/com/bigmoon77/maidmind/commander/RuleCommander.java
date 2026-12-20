@@ -1,0 +1,146 @@
+package com.bigmoon77.maidmind.commander;
+
+import com.bigmoon77.maidmind.MaidMind;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Phase 2 rule-based commander: the teacher whose decisions the learned
+ * commander will imitate. Every decision interval it observes the squad
+ * and nearby hostiles, then issues one structured order per maid through
+ * CommanderController. Decisions are appended as JSONL trajectory records
+ * (observation summary + issued orders) for later imitation learning.
+ */
+public final class RuleCommander {
+    public static final RuleCommander INSTANCE = new RuleCommander();
+    private static final int DECISION_INTERVAL_TICKS = 40;
+    private static final long ORDER_DURATION_TICKS = 80;
+    private static final double ENEMY_SCAN_RADIUS = 32.0;
+    private static final double ENGAGE_RING_RADIUS = 4.0;
+    private static final double RETREAT_HEALTH_FRACTION = 0.35;
+    private static final double RETREAT_DISTANCE = 10.0;
+
+    private boolean enabled;
+    private long nextDecisionTick;
+    private long decisionIndex;
+
+    private RuleCommander() {}
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+        MaidMind.LOGGER.info("[RuleCommander] enabled={}", enabled);
+    }
+    public boolean isEnabled() { return enabled; }
+    public long decisionIndex() { return decisionIndex; }
+
+    public void tick(MinecraftServer server) {
+        if (!enabled || server == null) return;
+        long now = server.overworld().getGameTime();
+        if (now < nextDecisionTick) return;
+        nextDecisionTick = now + DECISION_INTERVAL_TICKS;
+        for (ServerLevel level : server.getAllLevels()) {
+            decide(level, now);
+        }
+    }
+
+    private void decide(ServerLevel level, long now) {
+        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class,
+                new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64),
+                maid -> maid.isAlive() && !maid.isRemoved());
+        if (maids.isEmpty()) return;
+        maids.sort(Comparator.comparing(maid -> maid.getUUID().toString()));
+        Vec3 centroid = Vec3.ZERO;
+        for (EntityMaid maid : maids) centroid = centroid.add(maid.position());
+        centroid = centroid.scale(1.0 / maids.size());
+
+        List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
+                new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
+                e -> e instanceof Enemy && e.isAlive() && !e.isRemoved());
+        enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(centroid)));
+        LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
+
+        StringBuilder record = new StringBuilder();
+        record.append("{\"decision\":").append(decisionIndex)
+                .append(",\"tick\":").append(now)
+                .append(",\"dimension\":\"").append(level.dimension().location()).append('"')
+                .append(",\"centroid\":").append(vec(centroid))
+                .append(",\"enemies\":").append(enemies.size())
+                .append(",\"target\":").append(target == null ? "null"
+                        : "\"" + target.getUUID() + "\"")
+                .append(",\"maids\":[");
+
+        for (int i = 0; i < maids.size(); i++) {
+            EntityMaid maid = maids.get(i);
+            CommanderCommand command;
+            String role;
+            float healthFraction = maid.getHealth() / Math.max(1.0F, maid.getMaxHealth());
+            if (target != null && healthFraction < RETREAT_HEALTH_FRACTION) {
+                Vec3 away = maid.position().subtract(target.position());
+                away = new Vec3(away.x, 0, away.z);
+                if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
+                Vec3 dest = maid.position().add(away.normalize().scale(RETREAT_DISTANCE));
+                command = CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
+                role = "retreat";
+            } else if (target != null) {
+                double angle = 2.0 * Math.PI * i / maids.size();
+                Vec3 dest = target.position().add(
+                        Math.cos(angle) * ENGAGE_RING_RADIUS, 0, Math.sin(angle) * ENGAGE_RING_RADIUS);
+                command = CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
+                role = "engage";
+            } else {
+                double angle = 2.0 * Math.PI * i / maids.size();
+                Vec3 dest = centroid.add(Math.cos(angle) * 2.0, 0, Math.sin(angle) * 2.0);
+                command = maid.position().distanceTo(dest) <= 1.5
+                        ? CommanderCommand.hold(maid.getUUID(), now, ORDER_DURATION_TICKS)
+                        : CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
+                role = "rally";
+            }
+            CommanderController.Status status = CommanderController.INSTANCE.issue(maid, command);
+            if (i > 0) record.append(',');
+            record.append("{\"uuid\":\"").append(maid.getUUID()).append('"')
+                    .append(",\"pos\":").append(vec(maid.position()))
+                    .append(",\"health\":").append(maid.getHealth())
+                    .append(",\"role\":\"").append(role).append('"')
+                    .append(",\"order\":\"").append(command.type()).append('"')
+                    .append(",\"dest\":").append(command.destination() == null ? "null" : vec(command.destination()))
+                    .append(",\"status\":\"").append(status).append("\"}");
+        }
+        record.append("]}");
+        decisionIndex++;
+        appendTrajectory(record.toString());
+    }
+
+    private static String vec(Vec3 v) {
+        return "[" + v.x + "," + v.y + "," + v.z + "]";
+    }
+
+    private void appendTrajectory(String line) {
+        try {
+            Path path = Path.of("commander_trajectory.jsonl");
+            Files.writeString(path, line + System.lineSeparator(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            MaidMind.LOGGER.warn("[RuleCommander] trajectory write failed: {}", e.toString());
+        }
+    }
+
+    public List<String> summary() {
+        List<String> lines = new ArrayList<>();
+        lines.add("[RuleCommander] enabled=" + enabled + " decisions=" + decisionIndex);
+        return lines;
+    }
+}

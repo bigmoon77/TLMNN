@@ -2,6 +2,7 @@ package com.bigmoon77.maidmind.command;
 
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
@@ -45,7 +46,10 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("hold").executes(ctx -> hold(ctx.getSource())))
                         .then(Commands.literal("clear").executes(ctx -> clear(ctx.getSource())))
                         .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
-                        .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))));
+                        .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))
+                        .then(Commands.literal("auto")
+                                .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
+                                .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
     }
 
     @SuppressWarnings("unchecked")
@@ -65,6 +69,14 @@ public final class CommanderDebugCommand {
         MaidWorldData.get(level).addInfo(maid);
         source.sendSuccess(() -> Component.literal("[Commander] spawned maid=" + maid.getUUID()
                 + " pos=" + maid.position()), false);
+        return 1;
+    }
+
+    private static int auto(CommandSourceStack source, boolean enabled) {
+        RuleCommander.INSTANCE.setEnabled(enabled);
+        source.sendSuccess(() -> Component.literal(
+                "[RuleCommander] enabled=" + enabled
+                        + " decisions=" + RuleCommander.INSTANCE.decisionIndex()), false);
         return 1;
     }
 
