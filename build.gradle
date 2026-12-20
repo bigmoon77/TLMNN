@@ -101,6 +101,14 @@ dependencies {
     // Include it in the development runtime so the item registry can resolve the loot table.
     runtimeOnly fg.deobf('curse.maven:patchouli-306770:7731017')
 
+    // Optional ResurrectTF (Tactical Frame port) for commander combat tests.
+    // Drop resurrecttf-1.0.0.jar into libs/ (not committed); fg.deobf remaps
+    // the production SRG names to the dev runtime's official mappings.
+    def resurrectTfJar = file('libs/resurrecttf-1.0.0.jar')
+    if (resurrectTfJar.exists()) {
+        runtimeOnly fg.deobf(files(resurrectTfJar))
+    }
+
     // Forge supplies the Mixin runtime; MixinGradle generates the remapped refmap.
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
