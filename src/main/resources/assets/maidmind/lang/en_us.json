@@ -3,5 +3,7 @@
   "key.maidmind.toggle_line_of_sight_debug": "Toggle line-of-sight debug logging",
   "task.maidmind.reinforcement_combat": "Reinforcement Learning Combat",
   "task.maidmind.reinforcement_combat.desc": "Uses the unified neural policy for both movement and combat decisions.",
-  "task.maidmind.reinforcement_combat.enable_condition.policy_enabled": "Unified combat policy is enabled in the server config"
+  "task.maidmind.reinforcement_combat.enable_condition.policy_enabled": "Unified combat policy is enabled in the server config",
+  "key.maidmind.toggle_commander_debug": "Toggle commander order debug overlay",
+  "key.maidmind.cycle_cell_debug": "Cycle commander cell debug overlay"
 }

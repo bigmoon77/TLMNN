@@ -147,6 +147,7 @@ final class CommanderFeatures {
                 : scannedEnemies;
         List<EnemyFeature> enemyFeatures = arena ? buildEnemyFeatures(enemies) : List.of();
         CellGrid grid = arena ? CellGrid.build(level, scope, enemies) : null;
+        if (grid != null) lastCells = grid.views();
 
         Map<UUID, MaidFeature> perMaid = new LinkedHashMap<>();
         for (EntityMaid maid : maids) {
@@ -330,6 +331,15 @@ final class CommanderFeatures {
             if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()) return false;
             BlockPos head = feet.above();
             return level.getBlockState(head).getCollisionShape(level, head).isEmpty();
+        }
+
+        java.util.List<CellView> views() {
+            java.util.List<CellView> out = new java.util.ArrayList<>(cells.length);
+            for (Cell c : cells) {
+                out.add(new CellView(c.centerX(), centerY, c.centerZ(),
+                        c.walkable(), c.exposure(), c.distEnemy(), c.losToTarget()));
+            }
+            return out;
         }
 
         private Cell cellAt(double x, double z) {

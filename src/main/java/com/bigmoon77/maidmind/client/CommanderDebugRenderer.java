@@ -3,6 +3,7 @@ package com.bigmoon77.maidmind.client;
 import com.bigmoon77.maidmind.MaidMind;
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.CommanderFeatures;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -36,6 +37,8 @@ import java.util.UUID;
         bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class CommanderDebugRenderer {
     private static boolean enabled = true;
+    /** 0=off, 1=exposure, 2=enemy distance. Cycle with N. */
+    private static int cellMode = 1;
     private CommanderDebugRenderer() {}
 
     @SubscribeEvent
@@ -45,6 +48,11 @@ public final class CommanderDebugRenderer {
             enabled = !enabled;
             MaidMind.LOGGER.info("Commander order rendering {}.", enabled ? "enabled" : "disabled");
         }
+        while (TerrainDebugKeybinds.CYCLE_CELL_DEBUG.consumeClick()) {
+            cellMode = (cellMode + 1) % 3;
+            MaidMind.LOGGER.info("Commander cell rendering mode {}.",
+                    switch (cellMode) { case 1 -> "exposure"; case 2 -> "distance"; default -> "off"; });
+        }
     }
 
     @SubscribeEvent
@@ -53,7 +61,7 @@ public final class CommanderDebugRenderer {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
         var states = CommanderController.INSTANCE.states();
-        if (states.isEmpty()) return;
+        if (states.isEmpty() && (cellMode == 0 || CommanderFeatures.lastCells.isEmpty())) return;
 
         Map<UUID, Entity> entities = new HashMap<>();
         for (Entity e : minecraft.level.entitiesForRendering()) entities.put(e.getUUID(), e);
@@ -121,6 +129,7 @@ public final class CommanderDebugRenderer {
                         new float[]{0.3F, 0.6F, 1.0F});
             }
         }
+        if (cellMode != 0) drawCells(lines, matrix);
         pose.popPose();
         minecraft.renderBuffers().bufferSource().endBatch(RenderType.lines());
         RenderSystem.lineWidth(1.0F);
@@ -141,5 +150,43 @@ public final class CommanderDebugRenderer {
                 .color(c[0], c[1], c[2], 1.0F).normal((float) n.x, (float) n.y, (float) n.z).endVertex();
         lines.vertex(matrix, (float) b.x, (float) b.y, (float) b.z)
                 .color(c[0], c[1], c[2], 1.0F).normal((float) n.x, (float) n.y, (float) n.z).endVertex();
+    }
+
+    private static void drawCells(VertexConsumer lines, org.joml.Matrix4f matrix) {
+        double half = CommanderFeatures.CELL_SIZE_PUBLIC / 2.0 - 0.05;
+        for (CommanderFeatures.CellView cell : CommanderFeatures.lastCells) {
+            double y = cell.centerY() - 0.45;
+            float r, g, b;
+            if (!cell.walkable()) {
+                r = g = b = 0.35f;
+            } else if (cellMode == 1) {
+                double e = Math.max(0, Math.min(1, cell.exposure()));
+                r = (float) e; g = (float) (1.0 - e); b = 0.1f;
+            } else {
+                double d = cell.distEnemy() < 0 ? 32 : Math.min(32, cell.distEnemy());
+                float t = (float) (d / 32.0);
+                r = 1.0f - t; g = 0.3f; b = t;
+            }
+            double x0 = cell.centerX() - half, x1 = cell.centerX() + half;
+            double z0 = cell.centerZ() - half, z1 = cell.centerZ() + half;
+            line(lines, matrix, x0, y, z0, x1, y, z0, r, g, b);
+            line(lines, matrix, x1, y, z0, x1, y, z1, r, g, b);
+            line(lines, matrix, x1, y, z1, x0, y, z1, r, g, b);
+            line(lines, matrix, x0, y, z1, x0, y, z0, r, g, b);
+            if (!cell.walkable()) {
+                line(lines, matrix, x0, y, z0, x1, y, z1, r, g, b);
+                line(lines, matrix, x1, y, z0, x0, y, z1, r, g, b);
+            }
+        }
+    }
+
+    private static void line(VertexConsumer lines, org.joml.Matrix4f matrix,
+                             double x0, double y0, double z0,
+                             double x1, double y1, double z1,
+                             float r, float g, float b) {
+        lines.vertex(matrix, (float) x0, (float) y0, (float) z0)
+                .color(r, g, b, 1.0f).normal(0, 1, 0).endVertex();
+        lines.vertex(matrix, (float) x1, (float) y1, (float) z1)
+                .color(r, g, b, 1.0f).normal(0, 1, 0).endVertex();
     }
 }
