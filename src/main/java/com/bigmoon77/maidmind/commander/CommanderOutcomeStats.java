@@ -42,7 +42,6 @@ import java.util.UUID;
  * <p>Observation limits are documented in {@code docs/commander_outcome_stats.md}.
  */
 public final class CommanderOutcomeStats {
-    public static final CommanderOutcomeStats INSTANCE = new CommanderOutcomeStats();
     /** One raw per-decision sample out of every N decision intervals. */
     public static final int SAMPLE_EVERY = 50;
 
@@ -58,6 +57,14 @@ public final class CommanderOutcomeStats {
     private static final int VIS_HIDDEN = 0;
     private static final int VIS_SEEN = 1;
     private static final int KEY_COUNT = ROLES.length * ENEMY_KINDS.length * VISIBILITY.length;
+
+    /**
+     * Singleton must be declared after the key-table constants above:
+     * static fields initialize in textual order, and the constructor sizes
+     * {@link #buckets} from {@link #KEY_COUNT}. Declaring it first used to
+     * create a zero-length bucket array and crash the first arena order.
+     */
+    public static final CommanderOutcomeStats INSTANCE = new CommanderOutcomeStats();
 
     private static final Path EPISODE_FILE = Path.of("commander_episodes.jsonl");
     private static final Path STATS_FILE = Path.of("commander_stats.json");
@@ -207,11 +214,15 @@ public final class CommanderOutcomeStats {
      * decision keeps a raw per-maid breakdown; the aggregate path is unaffected.
      */
     public void beginDecision(String scopeId, long decisionIndex, long tick) {
-        sampling = decisionIndex % SAMPLE_EVERY == 0;
-        pendingScope = scopeId == null ? "global" : scopeId;
-        pendingDecision = decisionIndex;
-        pendingTick = tick;
-        pendingMaids.clear();
+        try {
+            sampling = decisionIndex % SAMPLE_EVERY == 0;
+            pendingScope = scopeId == null ? "global" : scopeId;
+            pendingDecision = decisionIndex;
+            pendingTick = tick;
+            pendingMaids.clear();
+        } catch (RuntimeException e) {
+            reportFailure("beginDecision", e);
+        }
     }
 
     /**
@@ -221,53 +232,63 @@ public final class CommanderOutcomeStats {
      * assignment and stops contributing.
      */
     public void onOrderIssued(EntityMaid maid, CommanderCommand command) {
-        if (maid == null || command == null || maid.level().isClientSide()) return;
-        String arenaId = ArenaController.INSTANCE.arenaIdFor(maid);
-        if (arenaId == null || !(maid.level() instanceof ServerLevel level)) {
-            assignments.remove(maid.getUUID());
-            return;
-        }
-        int[] classification = classify(level, maid);
-        int roleIndex = roleIndex(command.role());
-        int keyIndex = keyIndex(roleIndex, classification[0], classification[1]);
-        assignments.put(maid.getUUID(), new Assignment(arenaId, keyIndex));
-        Bucket bucket = buckets[keyIndex];
-        bucket.intervals++;
-        if (sampling) {
-            pendingMaids.add("{\"uuid\":\"" + maid.getUUID() + "\""
-                    + ",\"role\":\"" + ROLES[roleIndex] + "\""
-                    + ",\"enemyKind\":\"" + ENEMY_KINDS[classification[0]] + "\""
-                    + ",\"visibility\":\"" + VISIBILITY[classification[1]] + "\""
-                    + ",\"key\":\"" + keyLabel(roleIndex, classification[0], classification[1]) + "\""
-                    + ",\"bucketIntervals\":" + bucket.intervals
-                    + ",\"bucketTicks\":" + bucket.ticks
-                    + ",\"bucketDamageDealtSum\":" + bucket.damageDealt.sum()
-                    + ",\"bucketDamageTakenSum\":" + bucket.damageTaken.sum()
-                    + ",\"bucketKills\":" + bucket.kills
-                    + ",\"bucketMaidDeaths\":" + bucket.maidDeaths
-                    + '}');
+        try {
+            if (maid == null || command == null || maid.level().isClientSide()) return;
+            String arenaId = ArenaController.INSTANCE.arenaIdFor(maid);
+            if (arenaId == null || !(maid.level() instanceof ServerLevel level)) {
+                assignments.remove(maid.getUUID());
+                return;
+            }
+            int[] classification = classify(level, maid);
+            int roleIndex = roleIndex(command.role());
+            int keyIndex = keyIndex(roleIndex, classification[0], classification[1]);
+            if (keyIndex < 0 || keyIndex >= buckets.length) return;
+            assignments.put(maid.getUUID(), new Assignment(arenaId, keyIndex));
+            Bucket bucket = buckets[keyIndex];
+            bucket.intervals++;
+            if (sampling) {
+                pendingMaids.add("{\"uuid\":\"" + maid.getUUID() + "\""
+                        + ",\"role\":\"" + ROLES[roleIndex] + "\""
+                        + ",\"enemyKind\":\"" + ENEMY_KINDS[classification[0]] + "\""
+                        + ",\"visibility\":\"" + VISIBILITY[classification[1]] + "\""
+                        + ",\"key\":\"" + keyLabel(roleIndex, classification[0], classification[1]) + "\""
+                        + ",\"bucketIntervals\":" + bucket.intervals
+                        + ",\"bucketTicks\":" + bucket.ticks
+                        + ",\"bucketDamageDealtSum\":" + bucket.damageDealt.sum()
+                        + ",\"bucketDamageTakenSum\":" + bucket.damageTaken.sum()
+                        + ",\"bucketKills\":" + bucket.kills
+                        + ",\"bucketMaidDeaths\":" + bucket.maidDeaths
+                        + '}');
+            }
+        } catch (RuntimeException e) {
+            reportFailure("onOrderIssued", e);
         }
     }
 
     /** Flush the 1-in-50 raw decision sample, if this decision was sampled. */
     public void endDecision() {
-        if (!sampling || pendingMaids.isEmpty()) {
+        try {
+            if (!sampling || pendingMaids.isEmpty()) {
+                pendingMaids.clear();
+                return;
+            }
+            StringBuilder line = new StringBuilder();
+            line.append("{\"schemaVersion\":1,\"kind\":\"decisionSample\"")
+                    .append(",\"scope\":\"").append(pendingScope).append('"')
+                    .append(",\"decision\":").append(pendingDecision)
+                    .append(",\"tick\":").append(pendingTick)
+                    .append(",\"maids\":[");
+            for (int i = 0; i < pendingMaids.size(); i++) {
+                if (i > 0) line.append(',');
+                line.append(pendingMaids.get(i));
+            }
+            line.append("]}");
             pendingMaids.clear();
-            return;
+            append(SAMPLE_FILE, line.toString());
+        } catch (RuntimeException e) {
+            pendingMaids.clear();
+            reportFailure("endDecision", e);
         }
-        StringBuilder line = new StringBuilder();
-        line.append("{\"schemaVersion\":1,\"kind\":\"decisionSample\"")
-                .append(",\"scope\":\"").append(pendingScope).append('"')
-                .append(",\"decision\":").append(pendingDecision)
-                .append(",\"tick\":").append(pendingTick)
-                .append(",\"maids\":[");
-        for (int i = 0; i < pendingMaids.size(); i++) {
-            if (i > 0) line.append(',');
-            line.append(pendingMaids.get(i));
-        }
-        line.append("]}");
-        pendingMaids.clear();
-        append(SAMPLE_FILE, line.toString());
     }
 
     /**
@@ -296,12 +317,18 @@ public final class CommanderOutcomeStats {
 
     /** Count one tick for every arena maid still carrying a live order. */
     public void tick(MinecraftServer server) {
-        if (server == null) return;
-        lastTick = server.overworld().getGameTime();
-        if (assignments.isEmpty()) return;
-        for (Map.Entry<UUID, Assignment> entry : assignments.entrySet()) {
-            if (!CommanderController.INSTANCE.hasActiveOrder(entry.getKey())) continue;
-            buckets[entry.getValue().keyIndex()].ticks++;
+        try {
+            if (server == null) return;
+            lastTick = server.overworld().getGameTime();
+            if (assignments.isEmpty()) return;
+            for (Map.Entry<UUID, Assignment> entry : assignments.entrySet()) {
+                if (!CommanderController.INSTANCE.hasActiveOrder(entry.getKey())) continue;
+                int keyIndex = entry.getValue().keyIndex();
+                if (keyIndex < 0 || keyIndex >= buckets.length) continue;
+                buckets[keyIndex].ticks++;
+            }
+        } catch (RuntimeException e) {
+            reportFailure("tick", e);
         }
     }
 
@@ -309,73 +336,108 @@ public final class CommanderOutcomeStats {
 
     /** Damage this arena maid dealt to a registered arena 敵. */
     public void onDamageDealt(EntityMaid attacker, LivingEntity victim, float amount) {
-        if (amount <= 0.0F || attacker == null || victim == null) return;
-        Bucket bucket = bucketFor(attacker);
-        if (bucket == null || !ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) return;
-        bucket.damageDealt.add(amount);
-        EpisodeTotals totals = episodeTotals(attacker);
-        if (totals != null) totals.damageDealt += amount;
+        try {
+            if (amount <= 0.0F || attacker == null || victim == null) return;
+            Bucket bucket = bucketFor(attacker);
+            if (bucket == null || !ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) return;
+            bucket.damageDealt.add(amount);
+            EpisodeTotals totals = episodeTotals(attacker);
+            if (totals != null) totals.damageDealt += amount;
+        } catch (RuntimeException e) {
+            reportFailure("onDamageDealt", e);
+        }
     }
 
     /** Damage this arena maid received from any source. */
     public void onDamageTaken(EntityMaid maid, float amount) {
-        if (amount <= 0.0F || maid == null) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket == null) return;
-        bucket.damageTaken.add(amount);
-        EpisodeTotals totals = episodeTotals(maid);
-        if (totals != null) totals.damageTaken += amount;
+        try {
+            if (amount <= 0.0F || maid == null) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket == null) return;
+            bucket.damageTaken.add(amount);
+            EpisodeTotals totals = episodeTotals(maid);
+            if (totals != null) totals.damageTaken += amount;
+        } catch (RuntimeException e) {
+            reportFailure("onDamageTaken", e);
+        }
     }
 
     /** Registered arena 敵 defeated by this arena maid as the killing blow. */
     public void onKill(EntityMaid attacker) {
-        if (attacker == null) return;
-        Bucket bucket = bucketFor(attacker);
-        if (bucket == null) return;
-        bucket.kills++;
-        EpisodeTotals totals = episodeTotals(attacker);
-        if (totals != null) totals.kills++;
+        try {
+            if (attacker == null) return;
+            Bucket bucket = bucketFor(attacker);
+            if (bucket == null) return;
+            bucket.kills++;
+            EpisodeTotals totals = episodeTotals(attacker);
+            if (totals != null) totals.kills++;
+        } catch (RuntimeException e) {
+            reportFailure("onKill", e);
+        }
     }
 
     /** Registered arena maid died; her assignment ends with her. */
     public void onMaidDeath(EntityMaid maid) {
-        if (maid == null) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket != null) {
-            bucket.maidDeaths++;
-            EpisodeTotals totals = episodeTotals(maid);
-            if (totals != null) totals.maidDeaths++;
+        try {
+            if (maid == null) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) {
+                bucket.maidDeaths++;
+                EpisodeTotals totals = episodeTotals(maid);
+                if (totals != null) totals.maidDeaths++;
+            }
+            assignments.remove(maid.getUUID());
+        } catch (RuntimeException e) {
+            reportFailure("onMaidDeath", e);
         }
-        assignments.remove(maid.getUUID());
     }
 
     public void onShieldBlock(EntityMaid maid, float blockedDamage) {
-        if (maid == null || blockedDamage <= 0.0F) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket != null) bucket.shieldBlocked.add(blockedDamage);
+        try {
+            if (maid == null || blockedDamage <= 0.0F) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) bucket.shieldBlocked.add(blockedDamage);
+        } catch (RuntimeException e) {
+            reportFailure("onShieldBlock", e);
+        }
     }
 
     public void onShotFired(EntityMaid maid) {
-        if (maid == null) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket != null) bucket.shotsFired++;
+        try {
+            if (maid == null) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) bucket.shotsFired++;
+        } catch (RuntimeException e) {
+            reportFailure("onShotFired", e);
+        }
     }
 
     public void onShotHit(EntityMaid maid) {
-        if (maid == null) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket != null) bucket.shotsHit++;
+        try {
+            if (maid == null) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) bucket.shotsHit++;
+        } catch (RuntimeException e) {
+            reportFailure("onShotHit", e);
+        }
     }
 
     public void onFoodUsed(EntityMaid maid, ItemStack stack) {
-        if (maid == null || stack == null || !stack.isEdible()) return;
-        Bucket bucket = bucketFor(maid);
-        if (bucket != null) bucket.foodUsed++;
+        try {
+            if (maid == null || stack == null || !stack.isEdible()) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) bucket.foodUsed++;
+        } catch (RuntimeException e) {
+            reportFailure("onFoodUsed", e);
+        }
     }
 
     private Bucket bucketFor(EntityMaid maid) {
         Assignment assignment = assignments.get(maid.getUUID());
-        return assignment == null ? null : buckets[assignment.keyIndex()];
+        if (assignment == null) return null;
+        int index = assignment.keyIndex();
+        if (index < 0 || index >= buckets.length) return null;
+        return buckets[index];
     }
 
     private EpisodeTotals episodeTotals(EntityMaid maid) {
@@ -387,8 +449,12 @@ public final class CommanderOutcomeStats {
 
     /** Begin (or restart) the per-episode totals for one arena. */
     public void onEpisodeStart(String arenaId, int episode) {
-        if (arenaId == null) return;
-        episodes.put(arenaId, new EpisodeTotals(episode));
+        try {
+            if (arenaId == null) return;
+            episodes.put(arenaId, new EpisodeTotals(episode));
+        } catch (RuntimeException e) {
+            reportFailure("onEpisodeStart", e);
+        }
     }
 
     /**
@@ -398,70 +464,96 @@ public final class CommanderOutcomeStats {
     public void onEpisodeEnd(String arenaId, int episode, String enemyType, int enemyCount,
                              int maidsAlive, double totalMaidHealth, long durationTicks,
                              boolean win) {
-        EpisodeTotals totals = episodes.remove(arenaId);
-        if (totals == null) totals = new EpisodeTotals(episode);
-        StringBuilder line = new StringBuilder();
-        line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
-                .append(",\"episode\":").append(episode)
-                .append(",\"enemyType\":\"").append(enemyType).append('"')
-                .append(",\"enemyCount\":").append(enemyCount)
-                .append(",\"result\":\"").append(win ? "win" : "loss").append('"')
-                .append(",\"durationTicks\":").append(durationTicks)
-                .append(",\"maidsAlive\":").append(maidsAlive)
-                .append(",\"totalMaidHealth\":").append(totalMaidHealth)
-                .append(",\"damageDealt\":").append(totals.damageDealt)
-                .append(",\"damageTaken\":").append(totals.damageTaken)
-                .append(",\"kills\":").append(totals.kills)
-                .append(",\"maidDeaths\":").append(totals.maidDeaths)
-                .append(",\"tick\":").append(lastTick)
-                .append('}');
-        append(EPISODE_FILE, line.toString());
-        episodesCompleted++;
-        if (win) episodeWins++; else episodeLosses++;
-        writeSnapshot();
+        try {
+            EpisodeTotals totals = episodes.remove(arenaId);
+            if (totals == null) totals = new EpisodeTotals(episode);
+            StringBuilder line = new StringBuilder();
+            line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
+                    .append(",\"episode\":").append(episode)
+                    .append(",\"enemyType\":\"").append(enemyType).append('"')
+                    .append(",\"enemyCount\":").append(enemyCount)
+                    .append(",\"result\":\"").append(win ? "win" : "loss").append('"')
+                    .append(",\"durationTicks\":").append(durationTicks)
+                    .append(",\"maidsAlive\":").append(maidsAlive)
+                    .append(",\"totalMaidHealth\":").append(totalMaidHealth)
+                    .append(",\"damageDealt\":").append(totals.damageDealt)
+                    .append(",\"damageTaken\":").append(totals.damageTaken)
+                    .append(",\"kills\":").append(totals.kills)
+                    .append(",\"maidDeaths\":").append(totals.maidDeaths)
+                    .append(",\"tick\":").append(lastTick)
+                    .append('}');
+            append(EPISODE_FILE, line.toString());
+            episodesCompleted++;
+            if (win) episodeWins++; else episodeLosses++;
+            writeSnapshot();
+        } catch (RuntimeException e) {
+            reportFailure("onEpisodeEnd", e);
+        }
     }
 
     /** Arena stop: drop per-episode state, keep aggregates, refresh snapshot. */
     public void onArenasStopped() {
-        episodes.clear();
-        assignments.clear();
-        writeSnapshot();
+        try {
+            episodes.clear();
+            assignments.clear();
+            writeSnapshot();
+        } catch (RuntimeException e) {
+            reportFailure("onArenasStopped", e);
+        }
     }
 
     /** Server shutdown: persist what has accumulated, then forget live state. */
     public void clear() {
-        writeSnapshot();
-        episodes.clear();
-        assignments.clear();
-        pendingMaids.clear();
+        try {
+            writeSnapshot();
+            episodes.clear();
+            assignments.clear();
+            pendingMaids.clear();
+        } catch (RuntimeException e) {
+            reportFailure("clear", e);
+        }
     }
 
     // ------------------------------------------------------------ snapshots
 
     /** Overwrite {@code run/commander_stats.json} with the current 48-key table. */
     public void writeSnapshot() {
-        StringBuilder json = new StringBuilder();
-        json.append("{\"schemaVersion\":1")
-                .append(",\"generatedAtTick\":").append(lastTick)
-                .append(",\"scope\":\"arena-registeredMaidOrdersOnly\"")
-                .append(",\"keyCount\":").append(KEY_COUNT)
-                .append(",\"episodesCompleted\":").append(episodesCompleted)
-                .append(",\"episodeWins\":").append(episodeWins)
-                .append(",\"episodeLosses\":").append(episodeLosses)
-                .append(",\"keys\":[");
-        boolean first = true;
-        for (int roleIndex = 0; roleIndex < ROLES.length; roleIndex++) {
-            for (int kindIndex = 0; kindIndex < ENEMY_KINDS.length; kindIndex++) {
-                for (int visIndex = 0; visIndex < VISIBILITY.length; visIndex++) {
-                    int keyIndex = keyIndex(roleIndex, kindIndex, visIndex);
-                    if (!first) json.append(',');
-                    first = false;
-                    json.append(buckets[keyIndex].toJson(roleIndex, kindIndex, visIndex));
+        try {
+            StringBuilder json = new StringBuilder();
+            json.append("{\"schemaVersion\":1")
+                    .append(",\"generatedAtTick\":").append(lastTick)
+                    .append(",\"scope\":\"arena-registeredMaidOrdersOnly\"")
+                    .append(",\"keyCount\":").append(KEY_COUNT)
+                    .append(",\"episodesCompleted\":").append(episodesCompleted)
+                    .append(",\"episodeWins\":").append(episodeWins)
+                    .append(",\"episodeLosses\":").append(episodeLosses)
+                    .append(",\"keys\":[");
+            boolean first = true;
+            for (int roleIndex = 0; roleIndex < ROLES.length; roleIndex++) {
+                for (int kindIndex = 0; kindIndex < ENEMY_KINDS.length; kindIndex++) {
+                    for (int visIndex = 0; visIndex < VISIBILITY.length; visIndex++) {
+                        int keyIndex = keyIndex(roleIndex, kindIndex, visIndex);
+                        if (keyIndex < 0 || keyIndex >= buckets.length) continue;
+                        if (!first) json.append(',');
+                        first = false;
+                        json.append(buckets[keyIndex].toJson(roleIndex, kindIndex, visIndex));
+                    }
                 }
             }
+            json.append("]}");
+            overwrite(STATS_FILE, json.toString());
+        } catch (RuntimeException e) {
+            reportFailure("writeSnapshot", e);
         }
-        json.append("]}");
-        overwrite(STATS_FILE, json.toString());
+    }
+
+    /**
+     * Stats are observation-only analysis material: a failure here must never
+     * propagate into a commander decision, a server tick, or a gameplay event.
+     */
+    private static void reportFailure(String operation, Throwable throwable) {
+        MaidMind.LOGGER.warn("[CommanderStats] {} failed, ignoring stats update: {}",
+                operation, throwable.toString());
     }
 
     private static void append(Path path, String line) {
