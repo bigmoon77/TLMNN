@@ -51,6 +51,17 @@ public final class ArenaController {
     private static final long RESET_DELAY_TICKS = 60;
     /** Full ammo stacks given per required ammo item for an arena arm weapon. */
     private static final int ARM_AMMO_STACKS = 4;
+    /** Default ranged arm when no weapon argument is supplied. */
+    public static final ResourceLocation DEFAULT_ARM_WEAPON =
+            new ResourceLocation("resurrecttf", "beam_rifle");
+    /** Default TF melee weapon when the optional ResurrectTF jar is present. */
+    public static final ResourceLocation DEFAULT_MELEE_WEAPON =
+            new ResourceLocation("resurrecttf", "tempered_sword");
+    /** TF bandage item stocked for the commander heal action. */
+    public static final ResourceLocation DEFAULT_BANDAGE_ITEM =
+            new ResourceLocation("resurrecttf", "vantage");
+    /** Number of bandages stocked in each spawn/debug maid inventory. */
+    private static final int BANDAGE_STACK_COUNT = 8;
 
     private final List<Arena> arenas = new ArrayList<>();
     /**
@@ -338,7 +349,7 @@ public final class ArenaController {
             this.enemyTypeId = enemyTypeId;
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
-            this.armWeaponId = armWeaponId;
+            this.armWeaponId = resolveArmWeaponId(armWeaponId);
             this.commander = new RuleCommander(new CommanderScope(id, dimension, arenaBox(), memberIds));
         }
 
@@ -529,8 +540,7 @@ public final class ArenaController {
             }
             lastSpawnedEnemies = spawned;
             MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} weapon={}",
-                    id, episode, reason, maidCount, spawned, enemyTypeId,
-                    armWeaponId == null ? "bow" : armWeaponId);
+                    id, episode, reason, maidCount, spawned, enemyTypeId, armWeaponId);
         }
     }
 
@@ -538,15 +548,31 @@ public final class ArenaController {
         return e instanceof Enemy || e.getType().getCategory() == MobCategory.MONSTER;
     }
 
-    /** Fresh commander maid: fixed owner, home mode, sword/shield/bow/arrows/food. */
+    /** Resolve an optional requested arm id to the default TF gun when omitted. */
+    public static ResourceLocation resolveArmWeaponId(ResourceLocation requested) {
+        if (requested != null) return requested;
+        if (ForgeRegistries.ITEMS.getValue(DEFAULT_ARM_WEAPON) != null) {
+            return DEFAULT_ARM_WEAPON;
+        }
+        return new ResourceLocation("minecraft", "bow");
+    }
+
+    /** ITEM lookup helper for optional ResurrectTF items with a vanilla fallback. */
+    public static Item itemOrDefault(ResourceLocation id, Item fallback) {
+        Item item = ForgeRegistries.ITEMS.getValue(id);
+        return item != null ? item : fallback;
+    }
+
+    /** Fresh commander maid: fixed owner, home mode, TF loadout with safe fallbacks. */
     public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos) {
         return spawnMaid(level, pos, null);
     }
 
     /**
-     * Fresh commander maid with an optional arena ranged arm weapon. When an
-     * arm weapon is set it replaces the default bow in inventory slot 0 and
-     * the maid also receives generous ammo stacks for that weapon.
+     * Fresh commander maid with an optional arena ranged arm weapon. A null
+     * arm weapon selects the default ResurrectTF beam rifle (bow if the
+     * optional jar is unavailable). The maid also receives a TF melee weapon,
+     * vanilla shield, full TF army armor, bandages, ammo for the arm, and food.
      */
     public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos, ResourceLocation armWeaponId) {
         EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
@@ -558,35 +584,81 @@ public final class ArenaController {
         maid.setOwnerUUID(UUID.fromString("00000000-0000-0000-0000-000000000001"));
         maid.setHomeModeEnable(true);
         maid.setPersistenceRequired();
-        maid.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        Item meleeWeapon = itemOrDefault(DEFAULT_MELEE_WEAPON, Items.IRON_SWORD);
+        maid.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(meleeWeapon));
+        // ResurrectTF has no shield item id; keep the vanilla shield.
         maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
-        Item armWeapon = armWeaponId == null ? null : ForgeRegistries.ITEMS.getValue(armWeaponId);
+        List<String> armorIds = equipArmyArmor(maid);
+        ResourceLocation effectiveArm = resolveArmWeaponId(armWeaponId);
+        Item armWeapon = ForgeRegistries.ITEMS.getValue(effectiveArm);
+        var inv = maid.getMaidInv();
+        int appleSlot = Math.max(0, inv.getSlots() - 1);
+        int bandageSlot = Math.max(0, appleSlot - 1);
+        String armLogId;
+        StringBuilder ammoLog = new StringBuilder();
         if (armWeapon != null) {
+            armLogId = effectiveArm.toString();
             ItemStack weaponStack = new ItemStack(armWeapon);
-            var inv = maid.getMaidInv();
             inv.insertItem(0, weaponStack, false);
             int slot = 1;
-            int lastReserved = Math.max(1, inv.getSlots() - 1);
             List<Item> ammoItems = TfGunSupport.ammoItemsFor(weaponStack);
             for (Item ammo : ammoItems) {
-                for (int stackIndex = 0; stackIndex < ARM_AMMO_STACKS && slot < lastReserved;
+                for (int stackIndex = 0; stackIndex < ARM_AMMO_STACKS && slot < bandageSlot;
                      stackIndex++) {
                     int count = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
                     inv.insertItem(slot++, new ItemStack(ammo, count), false);
+                    if (ammoLog.length() > 0) ammoLog.append(',');
+                    ammoLog.append(ForgeRegistries.ITEMS.getKey(ammo)).append('x').append(count);
                 }
             }
-            inv.insertItem(lastReserved, new ItemStack(Items.GOLDEN_APPLE, 4), false);
         } else {
-            if (armWeaponId != null) {
-                MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
-                        armWeaponId);
-            }
-            maid.getMaidInv().insertItem(0, new ItemStack(Items.BOW), false);
-            maid.getMaidInv().insertItem(1, new ItemStack(Items.ARROW, 64), false);
-            maid.getMaidInv().insertItem(2, new ItemStack(Items.GOLDEN_APPLE, 4), false);
+            MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
+                    effectiveArm);
+            armLogId = "minecraft:bow";
+            inv.insertItem(0, new ItemStack(Items.BOW), false);
+            inv.insertItem(1, new ItemStack(Items.ARROW, 64), false);
+            ammoLog.append("minecraft:arrowx").append(64);
         }
+        String bandageLog = "none";
+        Item bandage = ForgeRegistries.ITEMS.getValue(DEFAULT_BANDAGE_ITEM);
+        if (bandage != null && bandageSlot > 0) {
+            int count = Math.min(BANDAGE_STACK_COUNT, Math.max(1, bandage.getMaxStackSize()));
+            inv.insertItem(bandageSlot, new ItemStack(bandage, count), false);
+            bandageLog = DEFAULT_BANDAGE_ITEM + "x" + count;
+        } else if (bandageSlot > 0) {
+            // Safe fallback if the optional ResurrectTF jar is absent.
+            inv.insertItem(bandageSlot, new ItemStack(Items.GOLDEN_APPLE, 8), false);
+            bandageLog = "minecraft:golden_applex8(fallback)";
+        }
+        inv.insertItem(appleSlot, new ItemStack(Items.GOLDEN_APPLE, 4), false);
+        MaidMind.LOGGER.info(
+                "[Arena] maid loadout melee={} offhand={} armor={} arm={} ammo=[{}] bandages={} food=minecraft:golden_applex4",
+                ForgeRegistries.ITEMS.getKey(meleeWeapon),
+                ForgeRegistries.ITEMS.getKey(Items.SHIELD),
+                armorIds, armLogId, ammoLog, bandageLog);
         level.addFreshEntity(maid);
         MaidWorldData.get(level).addInfo(maid);
         return maid;
+    }
+
+    /** Equip the full ResurrectTF army armor set when present; returns equipped ids. */
+    private static List<String> equipArmyArmor(EntityMaid maid) {
+        List<String> equipped = new ArrayList<>();
+        ResourceLocation[] ids = {
+                new ResourceLocation("resurrecttf", "army_helmet"),
+                new ResourceLocation("resurrecttf", "army_chestplate"),
+                new ResourceLocation("resurrecttf", "army_leggings"),
+                new ResourceLocation("resurrecttf", "army_boots")
+        };
+        EquipmentSlot[] slots = {
+                EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+        };
+        for (int i = 0; i < ids.length; i++) {
+            Item item = ForgeRegistries.ITEMS.getValue(ids[i]);
+            if (item == null) continue;
+            maid.setItemSlot(slots[i], new ItemStack(item));
+            equipped.add(ids[i].toString());
+        }
+        return equipped;
     }
 }

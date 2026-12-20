@@ -184,6 +184,7 @@ public final class CommanderOutcomeStats {
         long shotsFired;
         long shotsHit;
         long foodUsed;
+        long bandageUsed;
         final Aggregate damageDealt = new Aggregate();
         final Aggregate damageTaken = new Aggregate();
         final Aggregate shieldBlocked = new Aggregate();
@@ -200,6 +201,7 @@ public final class CommanderOutcomeStats {
                     + ",\"shotsFired\":" + shotsFired
                     + ",\"shotsHit\":" + shotsHit
                     + ",\"foodUsed\":" + foodUsed
+                    + ",\"bandageUsed\":" + bandageUsed
                     + ",\"damageDealt\":" + damageDealt.toJson()
                     + ",\"damageTaken\":" + damageTaken.toJson()
                     + ",\"shieldBlocked\":" + shieldBlocked.toJson()
@@ -510,6 +512,17 @@ public final class CommanderOutcomeStats {
             if (bucket != null) bucket.foodUsed++;
         } catch (RuntimeException e) {
             reportFailure("onFoodUsed", e);
+        }
+    }
+
+    /** A ResurrectTF bandage heal applied by the commander heal order. */
+    public void onBandageUsed(EntityMaid maid, ItemStack stack) {
+        try {
+            if (maid == null || stack == null || stack.isEmpty()) return;
+            Bucket bucket = bucketFor(maid);
+            if (bucket != null) bucket.bandageUsed++;
+        } catch (RuntimeException e) {
+            reportFailure("onBandageUsed", e);
         }
     }
 

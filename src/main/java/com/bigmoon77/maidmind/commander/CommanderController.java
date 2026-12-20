@@ -34,12 +34,15 @@ public final class CommanderController {
     public record OrderState(CommanderCommand command, Status status, Vec3 lastWrittenTarget, long updatedTick, int interruptions) {}
 
     private final Map<UUID, OrderState> orders = new HashMap<>();
+    /** Per-maid tick when the next TF bandage may finish its 14-tick use. */
+    private final Map<UUID, Long> bandageReadyAt = new HashMap<>();
+    private static final long BANDAGE_USE_TICKS = 14;
     private MinecraftServer server;
 
     private CommanderController() {}
 
     public void initialize(MinecraftServer server) { this.server = server; }
-    public void clear() { orders.clear(); server = null; }
+    public void clear() { orders.clear(); bandageReadyAt.clear(); server = null; }
     public Optional<OrderState> state(UUID maidUuid) { return Optional.ofNullable(orders.get(maidUuid)); }
     public Map<UUID, OrderState> states() { return Map.copyOf(orders); }
     /** True while the maid still has a non-terminal commander order. */
@@ -64,7 +67,7 @@ public final class CommanderController {
         return orders.get(maid.getUUID()).status();
     }
 
-    public void onMaidRemoved(UUID maidUuid) { orders.remove(maidUuid); }
+    public void onMaidRemoved(UUID maidUuid) { orders.remove(maidUuid); bandageReadyAt.remove(maidUuid); }
 
     public void tick() {
         if (server == null || orders.isEmpty()) return;
@@ -189,12 +192,22 @@ public final class CommanderController {
         }
         if (command.type() == CommanderCommand.Type.HEAL) {
             if (maid.getHealth() >= maid.getMaxHealth() && !maid.isUsingItem()) {
+                bandageReadyAt.remove(maid.getUUID());
                 equipWeapon(maid, false);
                 orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
                 return;
             }
             maid.getNavigation().stop();
             if (!maid.isUsingItem()) {
+                ItemStack bandage = findAndEquipBandage(maid);
+                if (bandage != null) {
+                    long readyAt = bandageReadyAt.getOrDefault(maid.getUUID(), 0L);
+                    if (now >= readyAt) {
+                        applyBandageHeal(maid, now);
+                    }
+                    orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
+                    return;
+                }
                 if (!equipFood(maid)) {
                     equipWeapon(maid, false);
                     orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
@@ -287,8 +300,7 @@ public final class CommanderController {
     }
 
     private static void equipWeapon(EntityMaid maid, boolean ranged) {
-        Item wanted = ranged ? rangedWeaponItem(maid)
-                : net.minecraft.world.item.Items.IRON_SWORD;
+        Item wanted = ranged ? rangedWeaponItem(maid) : meleeWeaponItem();
         if (maid.getMainHandItem().is(wanted)) return;
         var inv = maid.getMaidInv();
         for (int i = 0; i < inv.getSlots(); i++) {
@@ -302,14 +314,91 @@ public final class CommanderController {
         }
     }
 
-    /** Arena arm weapon when configured for this maid, otherwise the default bow. */
+    /** Default TF melee weapon with a vanilla fallback when the optional jar is absent. */
+    private static Item meleeWeaponItem() {
+        return ArenaController.itemOrDefault(ArenaController.DEFAULT_MELEE_WEAPON,
+                net.minecraft.world.item.Items.IRON_SWORD);
+    }
+
+    /**
+     * Arena arm weapon when configured for this maid, otherwise the default
+     * ResurrectTF beam rifle (or vanilla bow when the optional jar is absent).
+     * An explicit arena arm of minecraft:bow remains selectable.
+     */
     private static Item rangedWeaponItem(EntityMaid maid) {
         ResourceLocation armId = ArenaController.INSTANCE.arenaArmWeaponId(maid);
         if (armId != null) {
             Item armItem = ForgeRegistries.ITEMS.getValue(armId);
             if (armItem != null) return armItem;
         }
-        return net.minecraft.world.item.Items.BOW;
+        ResourceLocation defaultId = ArenaController.resolveArmWeaponId(null);
+        Item defaultItem = ForgeRegistries.ITEMS.getValue(defaultId);
+        return defaultItem != null ? defaultItem : net.minecraft.world.item.Items.BOW;
+    }
+
+    /** Recognized ResurrectTF bandage/aid items. */
+    private static boolean isBandage(ItemStack stack) {
+        return bandageHealAmount(stack) > 0.0F;
+    }
+
+    /**
+     * Heal amount read from the ResurrectTF jar registration:
+     * vantage = VantageItem(4.0), vantage_aid = VantageItem(6.0),
+     * aidvantage = MedicalItem.vantage(6.0). All use a 14-tick use duration.
+     */
+    private static float bandageHealAmount(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0.0F;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null || !"resurrecttf".equals(id.getNamespace())) return 0.0F;
+        return switch (id.getPath()) {
+            case "vantage" -> 4.0F;
+            case "vantage_aid" -> 6.0F;
+            case "aidvantage" -> 6.0F;
+            default -> 0.0F;
+        };
+    }
+
+    /** Find a bandage in hand or inventory and put it in the main hand. */
+    private static ItemStack findAndEquipBandage(EntityMaid maid) {
+        if (isBandage(maid.getMainHandItem())) return maid.getMainHandItem();
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            ItemStack stack = inv.getStackInSlot(i);
+            if (isBandage(stack)) {
+                ItemStack current = maid.getMainHandItem();
+                maid.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, stack);
+                inv.setStackInSlot(i, current);
+                return stack;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Server-side approximation of ResurrectTF bandage use for a non-player
+     * maid: the jar's finishUsingItem only heals Player entities, so apply
+     * the item's heal amount, consume one item, and enforce its 14-tick use
+     * duration between applications.
+     */
+    private void applyBandageHeal(EntityMaid maid, long now) {
+        ItemStack stack = maid.getMainHandItem();
+        float amount = bandageHealAmount(stack);
+        if (amount <= 0.0F) return;
+        float before = maid.getHealth();
+        float after = Math.min(maid.getMaxHealth(), before + amount);
+        maid.setHealth(after);
+        ItemStack consumed = stack.copy();
+        consumed.setCount(1);
+        stack.shrink(1);
+        if (stack.isEmpty()) {
+            maid.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        }
+        CommanderOutcomeStats.INSTANCE.onBandageUsed(maid, consumed);
+        MaidMind.LOGGER.info(
+                "[Commander] heal bandage used: maid={} item={} heal={} health={}->{} remaining={}",
+                maid.getUUID(), ForgeRegistries.ITEMS.getKey(consumed.getItem()), amount,
+                before, after, stack.getCount());
+        bandageReadyAt.put(maid.getUUID(), now + BANDAGE_USE_TICKS);
     }
 
     private static void fireRanged(EntityMaid maid, LivingEntity target, ItemStack held) {

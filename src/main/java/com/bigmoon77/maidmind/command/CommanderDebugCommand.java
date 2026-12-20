@@ -138,21 +138,22 @@ public final class CommanderDebugCommand {
             source.sendFailure(Component.literal("unknown weapon item: " + weapon));
             return 0;
         }
+        final ResourceLocation resolvedWeaponId = ArenaController.resolveArmWeaponId(weaponId);
         long buildMs = buildArena(level, center, half);
         level.setDayTime(13000);
         ArenaController.Arena arena = ArenaController.INSTANCE.start(
-                level, center, enemyId, enemyCount, 3, weaponId);
+                level, center, enemyId, enemyCount, 3, resolvedWeaponId);
         int spawned = arena.spawnedEnemies();
         if (spawned < enemyCount) {
             source.sendFailure(Component.literal("[Commander] arena enemy spawn failed: "
                     + enemyId + " spawned=" + spawned + "/" + enemyCount));
         }
-        final ResourceLocation armWeaponId = weaponId;
+        final ResourceLocation armWeaponId = resolvedWeaponId;
         source.sendSuccess(() -> Component.literal(
                 "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
                         + " height=" + ArenaController.WALL_HEIGHT + " buildMs=" + buildMs
                         + " maids=3 enemy=" + enemyId + "x" + spawned
-                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
+                        + " weapon=" + armWeaponId
                         + " episode loop on (arena stop to end). Use: maidmind commander auto on"), false);
         return spawned > 0 ? 1 : 0;
     }
@@ -170,6 +171,7 @@ public final class CommanderDebugCommand {
             source.sendFailure(Component.literal("unknown weapon item: " + weapon));
             return 0;
         }
+        final ResourceLocation resolvedWeaponId = ArenaController.resolveArmWeaponId(weaponId);
         int half = ArenaController.HALF;
         int arenaSize = half * 2 + 1;
         int stride = arenaSize + ARENA_ROW_GAP;
@@ -186,7 +188,7 @@ public final class CommanderDebugCommand {
             BlockPos center = base.offset(i * stride, 0, 0);
             totalBuildMs += buildArena(level, center, half);
             ArenaController.Arena arena = ArenaController.INSTANCE.start(
-                    level, center, enemyId, 2, 3, weaponId);
+                    level, center, enemyId, 2, 3, resolvedWeaponId);
             int spawned = arena.spawnedEnemies();
             if (spawned < 2) {
                 failures.add(enemyId + " spawned=" + spawned + "/2");
@@ -195,7 +197,7 @@ public final class CommanderDebugCommand {
             created++;
         }
         if (created > 0) level.setDayTime(13000);
-        final ResourceLocation armWeaponId = weaponId;
+        final ResourceLocation armWeaponId = resolvedWeaponId;
         final long buildMs = totalBuildMs;
         final int arenaCount = created;
         final String failureText = failures.isEmpty() ? "" : " failures=" + failures;
@@ -209,7 +211,7 @@ public final class CommanderDebugCommand {
                         + " size=" + arenaSize + " height=" + ArenaController.WALL_HEIGHT
                         + " stride=" + stride + " buildMs=" + buildMs
                         + " maids=3 enemyCount=2 per arena"
-                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
+                        + " weapon=" + armWeaponId
                         + failureText
                         + " episode loops on (arena stop to end). Use: maidmind commander auto on"), false);
         return 1;

@@ -8,12 +8,12 @@
 
 | コマンド | 構文・引数 | 既定値 | 効果 | 例 |
 |---|---|---|---|---|
-| spawn | `/maidmind commander spawn` | 引数なし | 実行者位置の X/Z +0.5 にデバッグ用メイドを1体生成する。固定オーナーUUID（`00000000-0000-0000-0000-000000000001`）、ホームモードON、永続化、MaidWorldData登録。装備はメインハンドに鉄の剣、オフハンドに盾、インベントリに弓・矢64・金のリンゴ4。生成したメイドのUUIDと位置を表示する。 | `/maidmind commander spawn` |
+| spawn | `/maidmind commander spawn` | 引数なし | 実行者位置の X/Z +0.5 にデバッグ用メイドを1体生成する。固定オーナーUUID（`00000000-0000-0000-0000-000000000001`）、ホームモードON、永続化、MaidWorldData登録。装備はメインハンドに `resurrecttf:tempered_sword`（フォールバックは鉄の剣）、オフハンドに盾、防具に `resurrecttf:army_helmet` / `army_chestplate` / `army_leggings` / `army_boots`、インベントリに既定の遠距離武器 `resurrecttf:beam_rifle` と弾薬、`resurrecttf:vantage` 8個、金のリンゴ4。生成したメイドのUUIDと位置を表示する。 | `/maidmind commander spawn` |
 | move | `/maidmind commander move <dx> <dy> <dz> [durationTicks]` | `durationTicks` = 200 | 最寄りメイドへ、現在位置からの相対座標 `(dx, dy, dz)` を目的地とする MOVE 命令を出す。目的地は発行時点の絶対座標に固定。`durationTicks` は 1〜72000 の整数。速度倍率1.0、到達判定距離1.0。 | `/maidmind commander move 5 0 0 100` |
 | hold | `/maidmind commander hold` | 期限200ティック | 最寄りメイドへ HOLD 命令を出す。このコマンドが設定した移動目標だけを解除して Navigation を停止する。既存AIの生存判断は止めず、後から既存AIが移動を書き込む場合はそのまま動く。 | `/maidmind commander hold` |
-| defend | `/maidmind commander defend` | 期限200ティック | 最寄りメイドへ DEFEND 命令を出す。移動を止め、指定対象（なければ16ブロック以内の最寄り敵）の方を向き、鉄の剣を持って盾を使用状態にする。 | `/maidmind commander defend` |
+| defend | `/maidmind commander defend` | 期限200ティック | 最寄りメイドへ DEFEND 命令を出す。移動を止め、指定対象（なければ16ブロック以内の最寄り敵）の方を向き、既定の近接武器（`resurrecttf:tempered_sword`、フォールバックは鉄の剣）を持って盾を使用状態にする。 | `/maidmind commander defend` |
 | guard | `/maidmind commander guard` | 期限1200ティック | 最寄りメイドへ GUARD 命令を出す。発行時点のメイド位置を「持ち場」として固定する。持ち場から10ブロック以内に敵が入ると近づいて近接攻撃し、敵がいなくなったら持ち場へ戻る（持ち場から1.5ブロック超で移動）。 | `/maidmind commander guard` |
-| heal | `/maidmind commander heal` | 期限600ティック | 最寄りメイドへ HEAL 命令を出す。移動を止め、インベントリの食べ物をメインハンドへ移して使用する。体力が満タンになるか、食べ物がなくなると COMPLETED になる。 | `/maidmind commander heal` |
+| heal | `/maidmind commander heal` | 期限600ティック | 最寄りメイドへ HEAL 命令を出す。移動を止め、まず ResurrectTF のバンデージ（`resurrecttf:vantage` / `vantage_aid` / `aidvantage`）をメインハンドへ移して使用し、無ければ食べ物（金のリンゴ）へフォールバックする。体力が満タンになるか、回復アイテムがなくなると COMPLETED になる。 | `/maidmind commander heal` |
 | holdfire on | `/maidmind commander holdfire on` | 有効 | 最寄りメイドに現在の命令がある場合、その命令を「手を出さない」状態に複製して出し直す。ATTACK は対象への接近・照準・移動を続けるが攻撃しない。GUARD は敵へ近づくが攻撃しない。DEFEND / HEAL / MOVE / HOLD の動作自体は変えない。命令がなければ「命令がない」で失敗する。 | `/maidmind commander holdfire on` |
 | holdfire off | `/maidmind commander holdfire off` | 無効 | 同じく現在の命令の「手を出さない」状態を解除する。 | `/maidmind commander holdfire off` |
 | clear | `/maidmind commander clear` | 引数なし | 最寄りメイドの命令を CLEAR で置き換える。所有している移動目標を解除し、状態は CLEARED になる。 | `/maidmind commander clear` |
@@ -21,19 +21,19 @@
 | auto on | `/maidmind commander auto on` | 引数なし | NN自動命令を切り止め、ルール自動命令を開始する。アリーナが動作中なら全アリーナの個別ルール命令を有効化し、アリーナが無ければグローバルな RuleCommander を有効化する。40ティックごとに判断し、命令の期限は80ティック。 | `/maidmind commander auto on` |
 | auto off | `/maidmind commander auto off` | 引数なし | ルール自動命令を停止する。アリーナ動作中なら全アリーナの個別ルール命令を、無ければグローバルな RuleCommander を無効化する。NN自動命令はこのコマンドでは止まらず、`auto on` 実行時に無効化される。 | `/maidmind commander auto off` |
 | auto nn | `/maidmind commander auto nn` | 引数なし | グローバルなルール自動命令を無効化し、NeuralCommander を有効化する。サーバー作業ディレクトリの `commander_weights.json` を読み込む。読み込み失敗時は有効化されず失敗を返す。40ティックごとに判断し、命令の期限は80ティック。 | `/maidmind commander auto nn` |
-| arena | `/maidmind commander arena [enemy] [count] [weaponItemId]` | `enemy` = `minecraft:zombie`、`count` = 2、`weaponItemId` = なし（弓） | 実行者位置を中心に1つのアリーナを建設・開始する。`enemy` は `resource:path` 形式（`minecraft:` 省略可）、登録済みエンティティ種別のみ。`count` は 1〜16。`weaponItemId` は登録済みアイテムID（`minecraft:` 省略可、省略時は弓）。同一天体・同座標に既存アリーナがあれば置き換える。夜（時刻13000）に設定。 | `/maidmind commander arena minecraft:zombie 4 minecraft:bow` |
+| arena | `/maidmind commander arena [enemy] [count] [weaponItemId]` | `enemy` = `minecraft:zombie`、`count` = 2、`weaponItemId` = なし（`resurrecttf:beam_rifle`） | 実行者位置を中心に1つのアリーナを建設・開始する。`enemy` は `resource:path` 形式（`minecraft:` 省略可）、登録済みエンティティ種別のみ。`count` は 1〜16。`weaponItemId` は登録済みアイテムID（`minecraft:` 省略可、省略時は `resurrecttf:beam_rifle`。`minecraft:bow` も選択可能）。同一天体・同座標に既存アリーナがあれば置き換える。夜（時刻13000）に設定。 | `/maidmind commander arena minecraft:zombie 4 minecraft:bow` |
 | arena stop | `/maidmind commander arena stop` | 引数なし | 全アリーナのエピソードループと各アリーナの命令を停止し、強制読み込みチャンクを解放してアリーナ一覧を空にし、保存ファイル `commander_arenas.json` を更新する。停止時の合計エピソード数を表示する。 | `/maidmind commander arena stop` |
-| arena row | `/maidmind commander arena row [weaponItemId]` | 武器省略時は弓 | TF敵5種 `resurrecttf:tm11` / `tm18` / `tm26a` / `tm26b` / `tm26c` それぞれのアリーナを実行者位置から +X 方向へ並べて作成する。各アリーナは一辺81の外壁、間隔9ブロック（中心間ストライド90ブロック）、メイド3体対敵2体、個別のルール自動命令・エピソードループ・保存対象を持つ。登録欠落やスポーン不足は失敗一覧として報告する。武器IDを指定すると全アリーナのメイドに同じ武器を装備させる。 | `/maidmind commander arena row minecraft:bow` |
+| arena row | `/maidmind commander arena row [weaponItemId]` | 武器省略時は `resurrecttf:beam_rifle` | TF敵5種 `resurrecttf:tm11` / `tm18` / `tm26a` / `tm26b` / `tm26c` それぞれのアリーナを実行者位置から +X 方向へ並べて作成する。各アリーナは一辺81の外壁、間隔9ブロック（中心間ストライド90ブロック）、メイド3体対敵2体、個別のルール自動命令・エピソードループ・保存対象を持つ。登録欠落やスポーン不足は失敗一覧として報告する。武器IDを指定すると全アリーナのメイドに同じ武器を装備させる。 | `/maidmind commander arena row minecraft:bow` |
 
 補足: `/maidmind commander attack` というサブコマンドは存在しない。ATTACK 命令はルール自動命令（`auto on`）が内部で発行するもので、`defend` / `guard` / `heal` / `holdfire` は手動コマンドとして存在する。
 
 ## アリーナの詳細
 
 - サイズ: 一辺81ブロック（中心から半径40）、壁と天井の高さ60ブロック。石の床、ガラス壁・天井、中央対称の石レンガの物陰（壁と柱）。内部の空気を除去して建設する。
-- エピソード: アリーナごとにメイド3体と敵 `count` 体をスポーンする。アリーナ登録メイドは鉄の剣、盾、弓（または指定武器）、矢64（または武器用弾薬4スタックまで）、金のリンゴ4を持つ。登録外のメイド・敵・矢・墓石はアリーナ範囲内から除去される。
+- エピソード: アリーナごとにメイド3体と敵 `count` 体をスポーンする。アリーナ登録メイドは `resurrecttf:tempered_sword`、盾、TFアーミー防具一式（`army_helmet` / `army_chestplate` / `army_leggings` / `army_boots`）、遠距離武器（省略時は `resurrecttf:beam_rifle`）、対応弾薬4スタックまで、`resurrecttf:vantage` バンデージ8個、金のリンゴ4を持つ。登録外のメイド・敵・矢・墓石はアリーナ範囲内から除去される。
 - エピソード終了: 最低100ティック経過後、20ティックごとの確認で登録メイドまたは登録敵が0になると終了し、60ティック後に新しいエピソードを開始する。メイド・敵は毎回新しくスポーンし直す。
 - 保存: アリーナ定義は `commander_arenas.json` に保存され、サーバー起動後の最初のティックで復元される。武器ID、エピソード番号、命令有効状態も保存される。
-- 武器（weaponItemId）: 省略時は弓。指定時はインベントリ先頭の弓を指定武器に置き換え、TF銃などで必要なら対応弾薬を最大4スタックずつ、空きスロットに金のリンゴ4を追加する。ルール自動命令は指定武器を装備して射撃する。武器IDが未登録なら失敗する。
+- 武器（weaponItemId）: 省略時は `resurrecttf:beam_rifle`（TF jar が無い場合は弓）。`minecraft:bow` も明示指定できる。指定時はインベントリ先頭にその武器を入れ、TF銃などで必要なら対応弾薬を最大4スタックずつ追加し、バンデージ8個と金のリンゴ4を予約スロットに入れる。ルール自動命令は指定武器を装備して射撃する。武器IDが未登録なら失敗する。
 
 ## 自動命令の判断内容
 
