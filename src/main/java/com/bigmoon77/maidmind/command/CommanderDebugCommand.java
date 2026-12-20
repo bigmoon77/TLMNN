@@ -9,7 +9,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -55,12 +55,12 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("arena")
                                 .executes(ctx -> arena(ctx.getSource(), "minecraft:zombie", 2))
                                 .then(Commands.literal("stop").executes(ctx -> arenaStop(ctx.getSource())))
-                                .then(Commands.argument("enemy", StringArgumentType.word())
+                                .then(Commands.argument("enemy", ResourceLocationArgument.id())
                                         .executes(ctx -> arena(ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "enemy"), 2))
+                                                ResourceLocationArgument.getId(ctx, "enemy").toString(), 2))
                                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 16))
                                                 .executes(ctx -> arena(ctx.getSource(),
-                                                        StringArgumentType.getString(ctx, "enemy"),
+                                                        ResourceLocationArgument.getId(ctx, "enemy").toString(),
                                                         IntegerArgumentType.getInteger(ctx, "count"))))))
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
