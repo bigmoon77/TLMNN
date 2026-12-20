@@ -21,6 +21,10 @@ import com.github.tartaricacid.touhoulittlemaid.world.data.MaidWorldData;
 import java.util.UUID;
 
 import java.util.Comparator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
 
 /** Phase 0 debug entry point: fixed orders to the nearest maid, no NN. */
 public final class CommanderDebugCommand {
@@ -48,6 +52,7 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("clear").executes(ctx -> clear(ctx.getSource())))
                         .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                         .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))
+                        .then(Commands.literal("arena").executes(ctx -> arena(ctx.getSource())))
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
                                 .then(Commands.literal("nn").executes(ctx -> autoNn(ctx.getSource())))
@@ -71,6 +76,45 @@ public final class CommanderDebugCommand {
         MaidWorldData.get(level).addInfo(maid);
         source.sendSuccess(() -> Component.literal("[Commander] spawned maid=" + maid.getUUID()
                 + " pos=" + maid.position()), false);
+        return 1;
+    }
+
+    /** Enclosed flat arena around the command source: floor, glass walls,
+     *  3 maids vs 2 zombies, night. For contained combat verification. */
+    private static int arena(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        BlockPos center = BlockPos.containing(source.getPosition());
+        int half = 10;
+        int floorY = center.getY() - 1;
+        for (int x = -half; x <= half; x++) {
+            for (int z = -half; z <= half; z++) {
+                level.setBlock(new BlockPos(center.getX() + x, floorY, center.getZ() + z),
+                        Blocks.STONE.defaultBlockState(), 3);
+                for (int y = 1; y <= 4; y++) {
+                    BlockPos pos = new BlockPos(center.getX() + x, floorY + y, center.getZ() + z);
+                    boolean wall = Math.abs(x) == half || Math.abs(z) == half;
+                    level.setBlock(pos, wall ? Blocks.GLASS.defaultBlockState()
+                            : Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        level.setDayTime(13000);
+        for (int i = 0; i < 3; i++) {
+            CommandSourceStack at = source.withPosition(new Vec3(
+                    center.getX() - 5.5, floorY + 1, center.getZ() + (i - 1) * 2.5));
+            spawn(at);
+        }
+        for (int i = 0; i < 2; i++) {
+            Zombie zombie = EntityType.ZOMBIE.create(level);
+            if (zombie != null) {
+                zombie.setPos(center.getX() + 5.5, floorY + 1, center.getZ() + (i == 0 ? -1.5 : 1.5));
+                zombie.setPersistenceRequired();
+                level.addFreshEntity(zombie);
+            }
+        }
+        source.sendSuccess(() -> Component.literal(
+                "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
+                        + " maids=3 zombies=2. Use: maidmind commander auto on"), false);
         return 1;
     }
 
