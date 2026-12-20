@@ -117,7 +117,8 @@ public final class CommanderDebugCommand {
         states.forEach((uuid, state) -> source.sendSuccess(() -> Component.literal(
                 "[Commander] maid=" + uuid + " type=" + state.command().type()
                         + " status=" + state.status()
-                        + " expires=" + state.command().expiresTick()), false));
+                        + " expires=" + state.command().expiresTick()
+                        + " interruptions=" + state.interruptions()), false));
         return 1;
     }
 }
