@@ -23,7 +23,7 @@ import java.util.List;
  * server run directory. Same observation/order contract as the teacher.
  */
 public final class NeuralCommander {
-    public static final NeuralCommander INSTANCE = new NeuralCommander();
+    public static final NeuralCommander INSTANCE = new NeuralCommander(null);
     private static final int DECISION_INTERVAL_TICKS = 40;
     private static final long ORDER_DURATION_TICKS = 80;
 
@@ -33,7 +33,10 @@ public final class NeuralCommander {
     private double[][] w1, w2, wr;
     private double[] b1, b2, br;
 
-    private NeuralCommander() {}
+    private final CommanderScope scope;
+
+    public NeuralCommander(CommanderScope scope) { this.scope = scope; }
+    public CommanderScope scope() { return scope; }
 
     public boolean setEnabled(boolean enabled) {
         if (enabled && w1 == null && !loadWeights()) return false;
@@ -78,9 +81,12 @@ public final class NeuralCommander {
     }
 
     private void decide(ServerLevel level, long now) {
-        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class,
-                new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64),
-                maid -> maid.isAlive() && !maid.isRemoved());
+        if (scope != null && !scope.appliesTo(level)) return;
+        AABB scanBox = scope != null ? scope.box()
+                : new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64);
+        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class, scanBox,
+                maid -> maid.isAlive() && !maid.isRemoved()
+                        && (scope == null || scope.contains(level, maid)));
         if (maids.isEmpty()) return;
         maids.sort(Comparator.comparing(maid -> maid.getUUID().toString()));
         Vec3 centroid = Vec3.ZERO;
@@ -89,7 +95,8 @@ public final class NeuralCommander {
         final Vec3 squadCentroid = centroid;
         List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(centroid, centroid).inflate(32.0),
-                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved());
+                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved()
+                        && (scope == null || scope.contains(level, e)));
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 

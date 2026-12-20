@@ -26,7 +26,7 @@ import java.util.List;
  * (observation summary + issued orders) for later imitation learning.
  */
 public final class RuleCommander {
-    public static final RuleCommander INSTANCE = new RuleCommander();
+    public static final RuleCommander INSTANCE = new RuleCommander(null);
     private static final int DECISION_INTERVAL_TICKS = 40;
     private static final long ORDER_DURATION_TICKS = 80;
     private static final double ENEMY_SCAN_RADIUS = 32.0;
@@ -38,7 +38,10 @@ public final class RuleCommander {
     private long nextDecisionTick;
     private long decisionIndex;
 
-    private RuleCommander() {}
+    private final CommanderScope scope;
+
+    public RuleCommander(CommanderScope scope) { this.scope = scope; }
+    public CommanderScope scope() { return scope; }
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
@@ -58,9 +61,12 @@ public final class RuleCommander {
     }
 
     private void decide(ServerLevel level, long now) {
-        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class,
-                new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64),
-                maid -> maid.isAlive() && !maid.isRemoved());
+        if (scope != null && !scope.appliesTo(level)) return;
+        AABB scanBox = scope != null ? scope.box()
+                : new AABB(-64, level.getMinBuildHeight(), -64, 64, level.getMaxBuildHeight(), 64);
+        List<EntityMaid> maids = level.getEntitiesOfClass(EntityMaid.class, scanBox,
+                maid -> maid.isAlive() && !maid.isRemoved()
+                        && (scope == null || scope.contains(level, maid)));
         if (maids.isEmpty()) return;
         maids.sort(Comparator.comparing(maid -> maid.getUUID().toString()));
         Vec3 centroid = Vec3.ZERO;
@@ -70,12 +76,14 @@ public final class RuleCommander {
 
         List<LivingEntity> enemies = level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(centroid, centroid).inflate(ENEMY_SCAN_RADIUS),
-                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved());
+                e -> (e instanceof Enemy || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER) && e.isAlive() && !e.isRemoved()
+                        && (scope == null || scope.contains(level, e)));
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
         StringBuilder record = new StringBuilder();
-        record.append("{\"decision\":").append(decisionIndex)
+        record.append("{\"scope\":").append(scope == null ? "null" : "\"" + scope.id() + "\"")
+                .append(",\"decision\":").append(decisionIndex)
                 .append(",\"tick\":").append(now)
                 .append(",\"dimension\":\"").append(level.dimension().location()).append('"')
                 .append(",\"centroid\":").append(vec(centroid))

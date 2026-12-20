@@ -137,7 +137,11 @@ public final class CommanderDebugCommand {
 
     private static int auto(CommandSourceStack source, boolean enabled) {
         if (enabled) NeuralCommander.INSTANCE.setEnabled(false);
-        RuleCommander.INSTANCE.setEnabled(enabled);
+        if (ArenaController.INSTANCE.isActive()) {
+            ArenaController.INSTANCE.setCommandersEnabled(enabled);
+        } else {
+            RuleCommander.INSTANCE.setEnabled(enabled);
+        }
         source.sendSuccess(() -> Component.literal(
                 "[RuleCommander] enabled=" + enabled
                         + " decisions=" + RuleCommander.INSTANCE.decisionIndex()), false);
