@@ -130,6 +130,7 @@ public final class ArenaController {
         MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         for (Arena arena : arenas) {
             arena.commander.setEnabled(false);
+            arena.neuralCommander.setEnabled(false);
             ServerLevel level = server == null ? null : server.getLevel(arena.dimension);
             if (level != null) {
                 arena.releaseChunks(level);
@@ -141,10 +142,39 @@ public final class ArenaController {
         CommanderOutcomeStats.INSTANCE.onArenasStopped();
     }
 
-    /** auto on/off from debug commands drives every arena's commander. */
+    /** auto on/off from debug commands drives every arena's rule commander. */
     public void setCommandersEnabled(boolean enabled) {
-        for (Arena arena : arenas) arena.commander.setEnabled(enabled);
+        for (Arena arena : arenas) {
+            if (enabled) arena.neuralCommander.setEnabled(false);
+            arena.commander.setEnabled(enabled);
+        }
         save();
+    }
+
+    /**
+     * auto nn2: switch every arena's scoped commander to NN2. Returns false
+     * (leaving all arenas on their previous commander) when weights fail to load.
+     */
+    public boolean setNeural2Enabled(boolean enabled) {
+        if (!enabled) {
+            for (Arena arena : arenas) arena.neuralCommander.setEnabled(false);
+            save();
+            return true;
+        }
+        boolean ok = true;
+        for (Arena arena : arenas) {
+            if (!arena.neuralCommander.setEnabled(true)) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) {
+            for (Arena arena : arenas) arena.neuralCommander.setEnabled(false);
+            return false;
+        }
+        for (Arena arena : arenas) arena.commander.setEnabled(false);
+        save();
+        return true;
     }
 
     /** Persist arena definitions so a server restart restores the loops. */
@@ -165,8 +195,11 @@ public final class ArenaController {
                     .append(a.armWeaponId == null ? "null"
                             : "\"" + a.armWeaponId + "\"")
                     .append(",\"episode\":").append(a.episode)
-                    .append(",\"commanderEnabled\":").append(a.commander.isEnabled())
-                    .append('}');
+                    .append(",\"commanderEnabled\":").append(
+                            a.commander.isEnabled() || a.neuralCommander.isEnabled())
+                    .append(",\"commanderType\":\"")
+                    .append(a.neuralCommander.isEnabled() ? "nn2" : "rule")
+                    .append("\"}");
         }
         json.append("]}");
         try {
@@ -211,7 +244,15 @@ public final class ArenaController {
                 arena.forceLoadChunks(level);
                 arena.resetEpisode(level, "restore");
                 if (obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
-                    arena.commander.setEnabled(true);
+                    String commanderType = obj.has("commanderType")
+                            ? obj.get("commanderType").getAsString() : "rule";
+                    if ("nn2".equals(commanderType)) {
+                        if (!arena.neuralCommander.setEnabled(true)) {
+                            arena.commander.setEnabled(true);
+                        }
+                    } else {
+                        arena.commander.setEnabled(true);
+                    }
                 }
                 MaidMind.LOGGER.info("[Arena {}] restored center={} enemy={}x{} weapon={} episode={}",
                         arena.id, center, arena.enemyTypeId, arena.enemyCount,
@@ -326,6 +367,7 @@ public final class ArenaController {
         if (!restored) restore(server);
         for (Arena arena : List.copyOf(arenas)) {
             arena.commander.tick(server);
+            arena.neuralCommander.tick(server);
             arena.tick(server);
         }
     }
@@ -339,6 +381,7 @@ public final class ArenaController {
         private final int maidCount;
         private final ResourceLocation armWeaponId;
         private final RuleCommander commander;
+        private final NeuralCommander2 neuralCommander;
         private final Set<UUID> maidIds = new HashSet<>();
         private final Set<UUID> enemyIds = new HashSet<>();
         private final Set<UUID> memberIds = new HashSet<>();
@@ -358,7 +401,9 @@ public final class ArenaController {
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
             this.armWeaponId = resolveArmWeaponId(armWeaponId);
-            this.commander = new RuleCommander(new CommanderScope(id, dimension, arenaBox(), memberIds));
+            CommanderScope arenaScope = new CommanderScope(id, dimension, arenaBox(), memberIds);
+            this.commander = new RuleCommander(arenaScope);
+            this.neuralCommander = new NeuralCommander2(arenaScope);
         }
 
         public String id() { return id; }

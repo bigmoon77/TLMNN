@@ -172,11 +172,21 @@ public final class RuleCommander {
             record.append("{\"uuid\":\"").append(maid.getUUID()).append('"')
                     .append(",\"pos\":").append(vec(maid.position()))
                     .append(",\"health\":").append(maid.getHealth())
+                    .append(",\"maxHealth\":").append(maid.getMaxHealth())
                     .append(",\"role\":\"").append(role).append('"')
                     .append(",\"order\":\"").append(command.type()).append('"')
                     .append(",\"dest\":").append(command.destination() == null ? "null" : vec(command.destination()))
                     .append(",\"status\":\"").append(status).append('"')
                     .append(",\"mask\":").append(features.maskJson(maid.getUUID()));
+            double[] nn2Features = CommanderNn2Features.build(
+                    maid, maids, enemies, features,
+                    target == null ? null : target.getUUID());
+            record.append(",\"nn2Features\":[");
+            for (int f = 0; f < nn2Features.length; f++) {
+                if (f > 0) record.append(',');
+                record.append(nn2Features[f]);
+            }
+            record.append(']');
             if (features.arena()) {
                 record.append(",\"candidates\":").append(features.candidatesJson(maid.getUUID()));
             }

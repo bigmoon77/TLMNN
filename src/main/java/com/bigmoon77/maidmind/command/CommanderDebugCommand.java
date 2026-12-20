@@ -4,6 +4,7 @@ import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
+import com.bigmoon77.maidmind.commander.NeuralCommander2;
 import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -82,6 +83,7 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
                                 .then(Commands.literal("nn").executes(ctx -> autoNn(ctx.getSource())))
+                                .then(Commands.literal("nn2").executes(ctx -> autoNn2(ctx.getSource())))
                                 .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
     }
 
@@ -315,8 +317,36 @@ public final class CommanderDebugCommand {
         return ok ? 1 : 0;
     }
 
+    private static int autoNn2(CommandSourceStack source) {
+        RuleCommander.INSTANCE.setEnabled(false);
+        NeuralCommander.INSTANCE.setEnabled(false);
+        boolean ok;
+        long decisions;
+        if (ArenaController.INSTANCE.isActive()) {
+            ok = ArenaController.INSTANCE.setNeural2Enabled(true);
+            decisions = -1;
+        } else {
+            NeuralCommander2.INSTANCE.setEnabled(false);
+            ok = NeuralCommander2.INSTANCE.setEnabled(true);
+            decisions = NeuralCommander2.INSTANCE.decisionIndex();
+        }
+        final boolean success = ok;
+        final long decisionCount = decisions;
+        if (success) {
+            source.sendSuccess(() -> Component.literal(
+                    "[NeuralCommander2] enabled=true decisions=" + decisionCount), false);
+            return 1;
+        }
+        source.sendFailure(Component.literal(
+                "[NeuralCommander2] weights load failed: commander_weights2.json"));
+        return 0;
+    }
+
     private static int auto(CommandSourceStack source, boolean enabled) {
-        if (enabled) NeuralCommander.INSTANCE.setEnabled(false);
+        if (enabled) {
+            NeuralCommander.INSTANCE.setEnabled(false);
+            NeuralCommander2.INSTANCE.setEnabled(false);
+        }
         if (ArenaController.INSTANCE.isActive()) {
             ArenaController.INSTANCE.setCommandersEnabled(enabled);
         } else {

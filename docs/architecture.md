@@ -679,6 +679,50 @@ Sequence JSONL files, schema sidecars, converted datasets, and online episodic-m
 - Per-candidate 味方への誤射 features assume the maid shoots from the candidate cell at the current target (the active commander order's follow target when still known, otherwise the nearest registered/scanned enemy). `weaponKind` comes from a small ranged-weapon table (`single` default, `spread` for shotgun-like cones, `area` with an approximate blast radius in blocks; bow is `single`). ResurrectTF gun-workbench shotguns (`spas12`, `saiga12`, `m1014`, `vepr12`, `m870`, `aa12`) are `spread`; `baem_shotgun` remains a commented TODO candidate and `beamshotgun` is configured single pending shot-shape confirmation; other workbench guns default to `single`. Launcher/cannon entries (`mgl140`, `rocketlauncher`, `poisonlauncher`, `gravity_cannon`) use approximate area radii. The same table also configures `damageClass` (`normal`/`beam`/`explosive`/`other`: beam weapons are `beam_blaster`, `beam_magnum`, `beam_rifle`, `beamshotgun`, `railgun`, and `particle_cannon`; launcher/cannon area entries are `explosive`; melee special weapons default `normal`), `hasSpecialAction` plus a short note (ResurrectTF `plasmaedge`, `heatedge`, `blacklance`, `shot_lancer`), and `costPerShot` (ammo item id/count where known, `none`, or `unknown`). TF items not individually listed default to single/`normal`/unknown cost with a TODO comment. A maid with no recognized ranged weapon in the main hand is treated as holding a bow (`single`). `allyLineDistance` is the minimum 3D distance from any other registered maid to the finite segment from the candidate cell center to the target position (clamped to the segment, so an ally behind the shooter is safe), or -1 when there is no target or no other maid. `alliesAtRisk` counts other registered maids within the configured blast radius of the target for `area`, or within a `20°` half-angle cone around the candidate-cell-to-target direction for `spread` (angle-only approximation with no range or obstruction model); it is 0 for `single` or when no target exists.
 - Client cell overlay mode 1 colors cells by `rangedExposure`.
 
+### NN commander v2 feature vector (schema `commander_nn2_v2`, 82 values)
+
+`CommanderNn2Features` builds the fixed-size, clamped [0,1] observation vector used both by `NeuralCommander2` inference and by new trajectory records (`nn2Features`, written by `RuleCommander` alongside `maxHealth`). New records carry the Java-computed v2 array directly; `tools/commander/export_dataset.py` uses it when its length matches 82 and falls back to a legacy-compatible Python formula (v1 judgment block plus neutral defaults for unavailable v2 status fields). Fixed layout:
+
+| Index | Name | Definition |
+|---|---|---|
+| 0 | health_ratio | health / maxHealth (legacy rows without maxHealth use 20) |
+| 1-5 | mask_melee / mask_ranged / mask_defend / mask_heal / mask_guard | action-mask bits |
+| 6 | current_ranged_exposure | `rangedExposure` of the candidate cell nearest the maid |
+| 7 | current_melee_threat | `1 - meleeThreat/32` (0 when meleeThreat is -1/none) |
+| 8 | best_min_exposure | minimum `rangedExposure` over reachable candidates |
+| 9 | best_max_escape | max `1/(1 + escapeTime/40 + escapeExposure/10)` over candidates with `escapeExists` |
+| 10 | best_ally_line_distance | max `allyLineDistance/32` over candidates (1.0 when always -1/no allied line) |
+| 11 | enemy_count | enemy count / 8 |
+| 12 | nearest_enemy_dist | nearest-enemy distance from the current candidate cell / 32 |
+| 13 | enemy_ranged_present | any enemy is ranged-capable |
+| 14-15 | enemy_weapon_normal / enemy_weapon_beam | target enemy historical `weaponClassDamage` for normal/beam divided by 24 (-1/no data = 0) |
+| 16-19 | team_size / team_mean_health / team_melee_fraction / team_ranged_fraction | squad size/8, mean health ratio, mask validity fractions |
+| 20-21 | own_rel_x / own_rel_z | own offset from squad centroid mapped from [-32,32] to [0,1] |
+| 22 | health_abs | absolute health / 40 |
+| 23 | armor_value | `getArmorValue()` / 30 |
+| 24 | armor_toughness | armor toughness attribute / 20 |
+| 25-30 | weapon_melee / weapon_normal / weapon_beam / weapon_spread / weapon_area / weapon_bow | held main-hand weapon category one-hot (TF firearm profile distinguishes normal/beam/spread/area; bow/crossbow -> bow; sword/axe/trident/TF melee -> melee) |
+| 31-34 | damage_class_normal / damage_class_beam / damage_class_explosive / damage_class_other | held weapon damage class one-hot |
+| 35 | shield_held | vanilla shield in main or off hand |
+| 36-37 | bandage_count / food_count | recognized TF bandage count / 16, edible item count / 16 |
+| 38-39 | beam_ammo_count / normal_ammo_count | `resurrecttf:boxenergy` count / 128, other TF box ammo + arrows count / 128 |
+| 40-57 | burning/poison/wither/slowness/speed/regen/absorption/weakness/strength _present + _duration | presence bit and remaining duration bucket: burning `remainingFireTicks / 200`, mob effects `min(durationTicks, 600) / 600` |
+| 58-62 | on_ground / in_water / falling / sprinting / blocking | movement state (`falling` = fallDistance > 0; `blocking` = shield raised) |
+| 63-69 | order_role_engage / _engage_ranged / _retreat / _rally / _defend / _guard / _heal | current active commander order role one-hot |
+| 70 | order_remaining_ticks | remaining ticks of current order / 200 |
+| 71 | time_since_damage | ticks since last damage (hurtTime or lastHurtByMobTimestamp) / 200; 1 when no recent damage |
+| 72-73 | nearest_ally_dist / ally_count_alive | nearest other living squad maid distance / 32 (no ally = 1), other living squad maids / 8 |
+| 74 | enemy_count_alive | living enemies / 8 |
+| 75-76 | targeted_by_enemy / targeted_by_enemy_count | any living enemy's current attack target is this maid, count of such enemies / 8 |
+| 77-78 | nearest_enemy_height_diff / target_height_diff | `0.5 + (enemyY - maidY) / 64` for nearest living enemy and squad target (0.5 when absent) |
+| 79-81 | target_rel_x / target_rel_z / target_dist | target relative vector `0.5 + (targetX/Z - maidX/Z) / 64` (destination direction) and target distance / 32 (neutral 0.5/0.5/1.0 when absent) |
+
+- No heal-item cooldown or attack cooldown is included; those remain in the execution layer.
+- `tools/commander/export_dataset.py` exports arena trajectory entries carrying mask and candidates to `run/commander_nn2_dataset.json` (feature vector, role label, destination offset relative to the maid divided by 16; destination regression is disabled for ATTACK labels with no destination, while rally HOLD uses zero offset).
+- `tools/commander/train_nn2.py` trains a numpy tanh MLP with a role classification head and role-gated 2D destination heads; weights are written to `run/commander_weights2.json` and copied to `tools/commander/commander_weights2.json`.
+- `NeuralCommander2` loads `commander_weights2.json`, builds the same Java feature vector from live `CommanderFeatures.compute` materials, predicts the highest-scoring mask-valid role (falling back to the next best valid role, then rally), and issues ATTACK (engage/engage-ranged), MOVE (retreat/rally), DEFEND, GUARD, or HEAL orders through the existing commander contract. Only roles present in the exported weights are scored.
+- `/maidmind commander auto nn2` disables rule/legacy-NN commanders and enables the global NN2, or every arena's scoped NN2 when arenas are active; arena definitions persist `commanderType` (`rule`/`nn2`) and restore the selected commander. Teleport suppression includes the global NN2 flag and existing registered-arena ownership covers scoped NN2.
+
 ## Commander outcome statistics (aggregated, bounded)
 
 - `CommanderOutcomeStats` records action outcomes statistically instead of appending per-decision breakdowns to the trajectory JSONL. The aggregation key is order role (`engage_melee`, `engage_ranged`, `defend`, `heal`, `move`, `guard`, `retreat`, `rally_hold`) x kind of 敵 present at decision time (`melee`, `ranged`, `none`) x 見られ度 bucket of the maid's position (`hidden`: no ranged 敵 has 見通し, equivalently `rangedExposure == 0`; `seen`: at least one does). That is at most 8 x 3 x 2 = 48 keys.

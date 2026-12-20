@@ -1,0 +1,655 @@
+package com.bigmoon77.maidmind.commander;
+
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.item.AxeItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Fixed-size, roughly 0-1 normalized feature vector shared by NN2 trajectory
+ * recording/export (see {@code tools/commander/export_dataset.py}) and
+ * {@link NeuralCommander2} inference.
+ *
+ * <p>Layout (schema {@code commander_nn2_v2}, 82 values). Indices 0-21 keep
+ * the original v1 judgment-material block; indices 22-81 append the maid
+ * status block requested by the NN2 fix task/addenda:</p>
+ * <ol start="0">
+ *   <li>{@code health_ratio}: health / maxHealth (legacy rows without maxHealth use 20)</li>
+ *   <li>{@code mask_melee}</li>
+ *   <li>{@code mask_ranged}</li>
+ *   <li>{@code mask_defend}</li>
+ *   <li>{@code mask_heal}</li>
+ *   <li>{@code mask_guard}</li>
+ *   <li>{@code current_ranged_exposure}: rangedExposure of the candidate cell nearest the maid</li>
+ *   <li>{@code current_melee_threat}: closeness of nearest melee enemy, 1 - dist/32 (-1 = none = 0)</li>
+ *   <li>{@code best_min_exposure}: minimum rangedExposure over reachable candidates</li>
+ *   <li>{@code best_max_escape}: max 1 / (1 + escapeTime/40 + escapeExposure/10) over candidates with an escape route</li>
+ *   <li>{@code best_ally_line_distance}: max allyLineDistance/32 over candidates (-1/no ally = 1 safe)</li>
+ *   <li>{@code enemy_count}: enemy count / 8</li>
+ *   <li>{@code nearest_enemy_dist}: nearest enemy distance from the current candidate cell / 32</li>
+ *   <li>{@code enemy_ranged_present}: any enemy is ranged-capable</li>
+ *   <li>{@code enemy_weapon_normal}: target enemy historical normal-class damage / 24 (-1 = 0)</li>
+ *   <li>{@code enemy_weapon_beam}: target enemy historical beam-class damage / 24 (-1 = 0)</li>
+ *   <li>{@code team_size}: registered squad size / 8</li>
+ *   <li>{@code team_mean_health}: squad mean health ratio</li>
+ *   <li>{@code team_melee_fraction}: fraction of squad with a valid melee mask</li>
+ *   <li>{@code team_ranged_fraction}: fraction of squad with a valid ranged mask</li>
+ *   <li>{@code own_rel_x}: own offset from squad centroid on X mapped from [-32,32] to [0,1]</li>
+ *   <li>{@code own_rel_z}: own offset from squad centroid on Z mapped from [-32,32] to [0,1]</li>
+ *   <li>{@code health_abs}: absolute health / 40</li>
+ *   <li>{@code armor_value}: armor value / 30</li>
+ *   <li>{@code armor_toughness}: armor toughness attribute / 20</li>
+ *   <li>{@code weapon_melee}: held main-hand weapon is a melee weapon</li>
+ *   <li>{@code weapon_normal}: held main-hand firearm is normal (non-beam/non-spread/non-area)</li>
+ *   <li>{@code weapon_beam}: held main-hand firearm is beam-class</li>
+ *   <li>{@code weapon_spread}: held main-hand firearm is spread/shotgun-class</li>
+ *   <li>{@code weapon_area}: held main-hand weapon is area/explosive</li>
+ *   <li>{@code weapon_bow}: held main-hand weapon is a bow/crossbow</li>
+ *   <li>{@code damage_class_normal}: held weapon damage class normal</li>
+ *   <li>{@code damage_class_beam}: held weapon damage class beam</li>
+ *   <li>{@code damage_class_explosive}: held weapon damage class explosive</li>
+ *   <li>{@code damage_class_other}: held weapon damage class other/unclassified</li>
+ *   <li>{@code shield_held}: vanilla shield in main hand or off hand</li>
+ *   <li>{@code bandage_count}: recognized ResurrectTF bandage item count / 16</li>
+ *   <li>{@code food_count}: edible item count / 16</li>
+ *   <li>{@code beam_ammo_count}: resurrecttf:boxenergy count / 128</li>
+ *   <li>{@code normal_ammo_count}: other ResurrectTF box ammo + arrows count / 128</li>
+ *   <li>{@code burning_present}: remainingFireTicks &gt; 0</li>
+ *   <li>{@code burning_duration}: remainingFireTicks / 200</li>
+ *   <li>{@code poison_present} / <li>{@code poison_duration}</li>
+ *   <li>{@code wither_present} / <li>{@code wither_duration}</li>
+ *   <li>{@code slowness_present} / <li>{@code slowness_duration}</li>
+ *   <li>{@code speed_present} / <li>{@code speed_duration}</li>
+ *   <li>{@code regen_present} / <li>{@code regen_duration}</li>
+ *   <li>{@code absorption_present} / <li>{@code absorption_duration}</li>
+ *   <li>{@code weakness_present} / <li>{@code weakness_duration}</li>
+ *   <li>{@code strength_present} / <li>{@code strength_duration}</li>
+ *   <li>{@code on_ground}</li>
+ *   <li>{@code in_water}</li>
+ *   <li>{@code falling}: fallDistance &gt; 0</li>
+ *   <li>{@code sprinting}</li>
+ *   <li>{@code blocking}: shield is raised</li>
+ *   <li>{@code order_role_engage}</li>
+ *   <li>{@code order_role_engage_ranged}</li>
+ *   <li>{@code order_role_retreat}</li>
+ *   <li>{@code order_role_rally}</li>
+ *   <li>{@code order_role_defend}</li>
+ *   <li>{@code order_role_guard}</li>
+ *   <li>{@code order_role_heal}</li>
+ *   <li>{@code order_remaining_ticks}: remaining active order ticks / 200</li>
+ *   <li>{@code time_since_damage}: ticks since last observed damage / 200 (no recent damage = 1)</li>
+ *   <li>{@code nearest_ally_dist}: nearest other living squad maid distance / 32 (no ally = 1)</li>
+ *   <li>{@code ally_count_alive}: other living squad maids / 8</li>
+ *   <li>{@code enemy_count_alive}: living enemies / 8</li>
+ *   <li>{@code targeted_by_enemy}: any enemy's current attack target is this maid</li>
+ *   <li>{@code targeted_by_enemy_count}: enemies currently targeting this maid / 8</li>
+ *   <li>{@code nearest_enemy_height_diff}: 0.5 + (nearest enemy Y - maid Y) / 64</li>
+ *   <li>{@code target_height_diff}: 0.5 + (target Y - maid Y) / 64</li>
+ *   <li>{@code target_rel_x}: 0.5 + (target X - maid X) / 64 (destination direction)</li>
+ *   <li>{@code target_rel_z}: 0.5 + (target Z - maid Z) / 64 (destination direction)</li>
+ *   <li>{@code target_dist}: target distance / 32</li>
+ * </ol>
+ *
+ * <p>Status effect durations are bucketed as min(durationTicks, 600) / 600.
+ * No heal-item or attack cooldown features are included (left to the
+ * execution layer). All methods are read-only and defensive: they never throw
+ * into gameplay and clamp every value into [0,1].</p>
+ */
+public final class CommanderNn2Features {
+    public static final String SCHEMA = "commander_nn2_v2";
+    public static final int FEATURE_COUNT = 82;
+    public static final String[] FEATURE_NAMES = {
+            "health_ratio",
+            "mask_melee",
+            "mask_ranged",
+            "mask_defend",
+            "mask_heal",
+            "mask_guard",
+            "current_ranged_exposure",
+            "current_melee_threat",
+            "best_min_exposure",
+            "best_max_escape",
+            "best_ally_line_distance",
+            "enemy_count",
+            "nearest_enemy_dist",
+            "enemy_ranged_present",
+            "enemy_weapon_normal",
+            "enemy_weapon_beam",
+            "team_size",
+            "team_mean_health",
+            "team_melee_fraction",
+            "team_ranged_fraction",
+            "own_rel_x",
+            "own_rel_z",
+            "health_abs",
+            "armor_value",
+            "armor_toughness",
+            "weapon_melee",
+            "weapon_normal",
+            "weapon_beam",
+            "weapon_spread",
+            "weapon_area",
+            "weapon_bow",
+            "damage_class_normal",
+            "damage_class_beam",
+            "damage_class_explosive",
+            "damage_class_other",
+            "shield_held",
+            "bandage_count",
+            "food_count",
+            "beam_ammo_count",
+            "normal_ammo_count",
+            "burning_present",
+            "burning_duration",
+            "poison_present",
+            "poison_duration",
+            "wither_present",
+            "wither_duration",
+            "slowness_present",
+            "slowness_duration",
+            "speed_present",
+            "speed_duration",
+            "regen_present",
+            "regen_duration",
+            "absorption_present",
+            "absorption_duration",
+            "weakness_present",
+            "weakness_duration",
+            "strength_present",
+            "strength_duration",
+            "on_ground",
+            "in_water",
+            "falling",
+            "sprinting",
+            "blocking",
+            "order_role_engage",
+            "order_role_engage_ranged",
+            "order_role_retreat",
+            "order_role_rally",
+            "order_role_defend",
+            "order_role_guard",
+            "order_role_heal",
+            "order_remaining_ticks",
+            "time_since_damage",
+            "nearest_ally_dist",
+            "ally_count_alive",
+            "enemy_count_alive",
+            "targeted_by_enemy",
+            "targeted_by_enemy_count",
+            "nearest_enemy_height_diff",
+            "target_height_diff",
+            "target_rel_x",
+            "target_rel_z",
+            "target_dist"
+    };
+    private static final String[] ORDER_ROLES = {
+            "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal"
+    };
+
+    private CommanderNn2Features() {}
+
+    /**
+     * Build the 82-value vector for one maid. {@code targetUuid} selects which
+     * enemy is the squad target (weapon class summary + relative vector); when
+     * null or unknown the enemy closest to the maid is used for the relative
+     * vector and the closest to the squad centroid for weapon-class summary.
+     */
+    public static double[] build(EntityMaid maid, List<EntityMaid> maids,
+                                 List<LivingEntity> enemies,
+                                 CommanderFeatures.DecisionFeatures decisionFeatures,
+                                 UUID targetUuid) {
+        double[] out = new double[FEATURE_COUNT];
+        try {
+            if (maid == null || decisionFeatures == null) return out;
+            double[] values = out;
+            CommanderFeatures.MaidFeature maidFeature = decisionFeatures.maid(maid.getUUID());
+
+            double maxHealth = Math.max(1.0, maid.getMaxHealth());
+            values[0] = clamp01(maid.getHealth() / maxHealth);
+
+            CommanderFeatures.ActionMask mask = maidFeature == null ? null : maidFeature.mask();
+            if (mask != null) {
+                values[1] = mask.melee() ? 1.0 : 0.0;
+                values[2] = mask.ranged() ? 1.0 : 0.0;
+                values[3] = mask.defend() ? 1.0 : 0.0;
+                values[4] = mask.heal() ? 1.0 : 0.0;
+                values[5] = mask.guard() ? 1.0 : 0.0;
+            }
+
+            List<CommanderFeatures.PathCandidate> candidates =
+                    maidFeature == null ? List.of() : maidFeature.candidates();
+            CommanderFeatures.PathCandidate current = nearestCandidate(maid, candidates);
+            if (current != null) {
+                values[6] = clamp01(current.rangedExposure());
+                values[7] = current.meleeThreat() < 0.0
+                        ? 0.0 : clamp01(1.0 - current.meleeThreat() / 32.0);
+            }
+
+            List<CommanderFeatures.PathCandidate> pool = reachableOrAll(candidates);
+            if (!pool.isEmpty()) {
+                double minExposure = 1.0;
+                double maxEscape = 0.0;
+                boolean hasAllyLine = false;
+                double maxAllyLine = 0.0;
+                for (CommanderFeatures.PathCandidate candidate : pool) {
+                    minExposure = Math.min(minExposure, clamp01(candidate.rangedExposure()));
+                    if (candidate.escapeExists()) {
+                        double score = 1.0 / (1.0
+                                + Math.max(0.0, candidate.escapeTime()) / 40.0
+                                + Math.max(0.0, candidate.escapeExposure()) / 10.0);
+                        maxEscape = Math.max(maxEscape, clamp01(score));
+                    }
+                    if (candidate.allyLineDistance() >= 0.0) {
+                        hasAllyLine = true;
+                        maxAllyLine = Math.max(maxAllyLine,
+                                clamp01(candidate.allyLineDistance() / 32.0));
+                    }
+                }
+                values[8] = clamp01(minExposure);
+                values[9] = clamp01(maxEscape);
+                values[10] = hasAllyLine ? clamp01(maxAllyLine) : 1.0;
+            } else {
+                values[8] = 0.0;
+                values[9] = 0.0;
+                values[10] = 1.0;
+            }
+
+            int enemyCount = enemies == null ? 0 : enemies.size();
+            List<CommanderFeatures.EnemyFeature> enemyFeatures = decisionFeatures.enemyFeatures();
+            if (enemyCount == 0 && enemyFeatures != null) enemyCount = enemyFeatures.size();
+            values[11] = clamp01(enemyCount / 8.0);
+
+            if (current != null && current.distEnemy() >= 0.0) {
+                values[12] = clamp01(current.distEnemy() / 32.0);
+            } else if (enemies != null && !enemies.isEmpty()) {
+                double nearest = Double.POSITIVE_INFINITY;
+                for (LivingEntity enemy : enemies) {
+                    if (enemy != null) nearest = Math.min(nearest, enemy.distanceTo(maid));
+                }
+                values[12] = Double.isFinite(nearest) ? clamp01(nearest / 32.0) : 0.0;
+            }
+
+            boolean rangedPresent = false;
+            for (CommanderFeatures.EnemyFeature enemy : enemyFeatures) {
+                if (enemy.ranged()) {
+                    rangedPresent = true;
+                    break;
+                }
+            }
+            if (!rangedPresent && (enemyFeatures == null || enemyFeatures.isEmpty())
+                    && enemies != null) {
+                for (LivingEntity enemy : enemies) {
+                    if (enemy != null && CommanderFeatures.isRangedEnemy(enemy)) {
+                        rangedPresent = true;
+                        break;
+                    }
+                }
+            }
+            values[13] = rangedPresent ? 1.0 : 0.0;
+
+            CommanderFeatures.EnemyFeature target = targetEnemy(enemyFeatures, targetUuid);
+            if (target != null && target.weaponClassDamage() != null) {
+                values[14] = clamp01(normalizeDamage(target.weaponClassDamage().get("normal")));
+                values[15] = clamp01(normalizeDamage(target.weaponClassDamage().get("beam")));
+            }
+
+            int squadSize = maids == null ? 1 : Math.max(1, maids.size());
+            Vec3 centroid = Vec3.ZERO;
+            if (maids != null) {
+                for (EntityMaid member : maids) {
+                    if (member != null) centroid = centroid.add(member.position());
+                }
+            }
+            if (maids != null && !maids.isEmpty()) centroid = centroid.scale(1.0 / maids.size());
+            double healthSum = 0.0;
+            int meleeCount = 0;
+            int rangedCount = 0;
+            for (EntityMaid member : maids == null ? List.<EntityMaid>of() : maids) {
+                if (member == null) continue;
+                double ratio = clamp01(member.getHealth() / Math.max(1.0, member.getMaxHealth()));
+                healthSum += ratio;
+                CommanderFeatures.MaidFeature memberFeature =
+                        decisionFeatures.maid(member.getUUID());
+                if (memberFeature != null && memberFeature.mask() != null) {
+                    if (memberFeature.mask().melee()) meleeCount++;
+                    if (memberFeature.mask().ranged()) rangedCount++;
+                }
+            }
+            values[16] = clamp01(squadSize / 8.0);
+            values[17] = clamp01(healthSum / squadSize);
+            values[18] = clamp01(meleeCount / (double) squadSize);
+            values[19] = clamp01(rangedCount / (double) squadSize);
+            values[20] = clamp01((0.5 + (maid.getX() - centroid.x) / 64.0));
+            values[21] = clamp01((0.5 + (maid.getZ() - centroid.z) / 64.0));
+
+            // ---- v2 maid status / equipment / effects / movement ----
+            values[22] = clamp01(maid.getHealth() / 40.0);
+            values[23] = clamp01(maid.getArmorValue() / 30.0);
+            double toughness = 0.0;
+            try {
+                toughness = maid.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
+            } catch (RuntimeException ignored) {
+                toughness = 0.0;
+            }
+            values[24] = clamp01(toughness / 20.0);
+
+            int weaponIndex = heldWeaponCategory(maid);
+            if (weaponIndex >= 0) values[25 + weaponIndex] = 1.0;
+            int damageClassIndex = heldDamageClass(maid);
+            if (damageClassIndex >= 0) values[31 + damageClassIndex] = 1.0;
+            values[35] = (maid.getMainHandItem().is(Items.SHIELD)
+                    || maid.getOffhandItem().is(Items.SHIELD)) ? 1.0 : 0.0;
+            values[36] = clamp01(countItems(maid, CommanderNn2Features::isBandageItem) / 16.0);
+            values[37] = clamp01(countItems(maid, ItemStack::isEdible) / 16.0);
+            int[] ammo = ammoCounts(maid);
+            values[38] = clamp01(ammo[0] / 128.0);
+            values[39] = clamp01(ammo[1] / 128.0);
+
+            values[40] = maid.getRemainingFireTicks() > 0 ? 1.0 : 0.0;
+            values[41] = clamp01(Math.max(0, maid.getRemainingFireTicks()) / 200.0);
+            setEffect(values, 42, maid, MobEffects.POISON);
+            setEffect(values, 44, maid, MobEffects.WITHER);
+            setEffect(values, 46, maid, MobEffects.MOVEMENT_SLOWDOWN);
+            setEffect(values, 48, maid, MobEffects.MOVEMENT_SPEED);
+            setEffect(values, 50, maid, MobEffects.REGENERATION);
+            setEffect(values, 52, maid, MobEffects.ABSORPTION);
+            setEffect(values, 54, maid, MobEffects.WEAKNESS);
+            setEffect(values, 56, maid, MobEffects.DAMAGE_BOOST);
+
+            values[58] = maid.onGround() ? 1.0 : 0.0;
+            values[59] = maid.isInWater() ? 1.0 : 0.0;
+            values[60] = maid.fallDistance > 0.0F ? 1.0 : 0.0;
+            values[61] = maid.isSprinting() ? 1.0 : 0.0;
+            values[62] = maid.isBlocking() ? 1.0 : 0.0;
+
+            long now = maid.level().getGameTime();
+            var orderState = CommanderController.INSTANCE.state(maid.getUUID()).orElse(null);
+            if (orderState != null) {
+                String role = orderState.command().role();
+                for (int i = 0; i < ORDER_ROLES.length; i++) {
+                    if (ORDER_ROLES[i].equals(role)) {
+                        values[63 + i] = 1.0;
+                        break;
+                    }
+                }
+                long remaining = orderState.command().expiresTick() - now;
+                values[70] = clamp01(remaining / 200.0);
+            }
+            long sinceDamageTicks;
+            if (maid.hurtTime > 0) {
+                sinceDamageTicks = Math.max(0, 20 - maid.hurtTime);
+            } else {
+                int timestamp = maid.getLastHurtByMobTimestamp();
+                sinceDamageTicks = timestamp > 0 ? Math.max(0, now - timestamp) : 200;
+            }
+            values[71] = clamp01(sinceDamageTicks / 200.0);
+
+            double nearestAlly = Double.POSITIVE_INFINITY;
+            int alliesAlive = 0;
+            if (maids != null) {
+                for (EntityMaid member : maids) {
+                    if (member == null || member == maid || !member.isAlive()) continue;
+                    alliesAlive++;
+                    nearestAlly = Math.min(nearestAlly, member.distanceTo(maid));
+                }
+            }
+            values[72] = Double.isFinite(nearestAlly) ? clamp01(nearestAlly / 32.0) : 1.0;
+            values[73] = clamp01(alliesAlive / 8.0);
+
+            LivingEntity nearestEnemy = null;
+            double nearestEnemyDistSqr = Double.POSITIVE_INFINITY;
+            int livingEnemies = 0;
+            int targeting = 0;
+            if (enemies != null) {
+                for (LivingEntity enemy : enemies) {
+                    if (enemy == null || !enemy.isAlive()) continue;
+                    livingEnemies++;
+                    double distSqr = maid.distanceToSqr(enemy);
+                    if (distSqr < nearestEnemyDistSqr) {
+                        nearestEnemyDistSqr = distSqr;
+                        nearestEnemy = enemy;
+                    }
+                    if (enemy instanceof Mob mob && mob.getTarget() != null
+                            && maid.getUUID().equals(mob.getTarget().getUUID())) {
+                        targeting++;
+                    }
+                }
+            }
+            values[74] = clamp01(livingEnemies / 8.0);
+            values[75] = targeting > 0 ? 1.0 : 0.0;
+            values[76] = clamp01(targeting / 8.0);
+            values[77] = nearestEnemy == null
+                    ? 0.5 : clamp01(0.5 + (nearestEnemy.getY() - maid.getY()) / 64.0);
+
+            LivingEntity targetEntity = findTarget(enemies, targetUuid, maid);
+            if (targetEntity != null) {
+                values[78] = clamp01(0.5 + (targetEntity.getY() - maid.getY()) / 64.0);
+                values[79] = clamp01(0.5 + (targetEntity.getX() - maid.getX()) / 64.0);
+                values[80] = clamp01(0.5 + (targetEntity.getZ() - maid.getZ()) / 64.0);
+                values[81] = clamp01(targetEntity.distanceTo(maid) / 32.0);
+            } else {
+                values[78] = 0.5;
+                values[79] = 0.5;
+                values[80] = 0.5;
+                values[81] = 1.0;
+            }
+        } catch (RuntimeException e) {
+            // Feature extraction must never crash gameplay; keep defaults.
+        }
+        return out;
+    }
+
+    private static void setEffect(double[] values, int index, EntityMaid maid, MobEffect effect) {
+        MobEffectInstance instance = maid.getEffect(effect);
+        if (instance == null) {
+            values[index] = 0.0;
+            values[index + 1] = 0.0;
+        } else {
+            values[index] = 1.0;
+            values[index + 1] = clamp01(Math.max(0, instance.getDuration()) / 600.0);
+        }
+    }
+
+    /** 0 melee, 1 normal, 2 beam, 3 spread, 4 area, 5 bow; -1 none/unrecognized. */
+    private static int heldWeaponCategory(EntityMaid maid) {
+        ItemStack held = maid.getMainHandItem();
+        if (held == null || held.isEmpty()) return -1;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(held.getItem());
+        if (held.getItem() instanceof BowItem || held.getItem() instanceof CrossbowItem) return 5;
+        if (TfGunSupport.isTfFirearm(held)) {
+            CommanderFeatures.WeaponProfile profile = CommanderFeatures.weaponProfile(held);
+            if (profile.kind() == CommanderFeatures.WeaponKind.SPREAD) return 3;
+            if (profile.kind() == CommanderFeatures.WeaponKind.AREA) return 4;
+            if (profile.damageClass() == CommanderFeatures.DamageClass.BEAM) return 2;
+            return 1;
+        }
+        if (held.is(Items.SHIELD) || held.isEdible() || isBandageItem(held) || isAmmoItem(id)) {
+            return -1;
+        }
+        if (held.getItem() instanceof SwordItem || held.getItem() instanceof AxeItem
+                || held.getItem() instanceof TridentItem) {
+            return 0;
+        }
+        // Arena melee weapons (for example ResurrectTF tempered_sword/charge
+        // swords) are Item subclasses that may not extend SwordItem in every
+        // runtime mapping; any remaining held item with a weapon-like id is melee.
+        if (id != null && "resurrecttf".equals(id.getNamespace())
+                && (id.getPath().contains("sword") || id.getPath().contains("edge")
+                || id.getPath().contains("lance") || id.getPath().contains("blade"))) {
+            return 0;
+        }
+        return -1;
+    }
+
+    /** 0 normal, 1 beam, 2 explosive, 3 other. */
+    private static int heldDamageClass(EntityMaid maid) {
+        ItemStack held = maid.getMainHandItem();
+        if (held == null || held.isEmpty()) return -1;
+        CommanderFeatures.WeaponProfile profile = CommanderFeatures.weaponProfile(held);
+        return switch (profile.damageClass()) {
+            case NORMAL -> 0;
+            case BEAM -> 1;
+            case EXPLOSIVE -> 2;
+            case OTHER -> 3;
+        };
+    }
+
+    private static boolean isBandageItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null || !"resurrecttf".equals(id.getNamespace())) return false;
+        return switch (id.getPath()) {
+            case "vantage", "vantage_aid", "aidvantage" -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean isAmmoItem(ResourceLocation id) {
+        if (id == null) return false;
+        if ("minecraft".equals(id.getNamespace()) && "arrow".equals(id.getPath())) return true;
+        return "resurrecttf".equals(id.getNamespace()) && isBoxAmmoPath(id.getPath());
+    }
+
+    private static boolean isBoxAmmoPath(String path) {
+        return path != null && path.startsWith("box") && !"boxenergy".equals(path);
+    }
+
+    private static int countItems(EntityMaid maid, java.util.function.Predicate<ItemStack> predicate) {
+        int total = 0;
+        total += stackCount(maid.getMainHandItem(), predicate);
+        total += stackCount(maid.getOffhandItem(), predicate);
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            total += stackCount(inv.getStackInSlot(i), predicate);
+        }
+        return total;
+    }
+
+    private static int stackCount(ItemStack stack, java.util.function.Predicate<ItemStack> predicate) {
+        if (stack == null || stack.isEmpty()) return 0;
+        return predicate.test(stack) ? stack.getCount() : 0;
+    }
+
+    /** Returns {beamAmmo, normalAmmo} item counts across hands and inventory. */
+    private static int[] ammoCounts(EntityMaid maid) {
+        int[] counts = new int[2];
+        addAmmo(maid.getMainHandItem(), counts);
+        addAmmo(maid.getOffhandItem(), counts);
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) {
+            addAmmo(inv.getStackInSlot(i), counts);
+        }
+        return counts;
+    }
+
+    private static void addAmmo(ItemStack stack, int[] counts) {
+        if (stack == null || stack.isEmpty()) return;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null) return;
+        if ("resurrecttf".equals(id.getNamespace())) {
+            if ("boxenergy".equals(id.getPath())) {
+                counts[0] += stack.getCount();
+                return;
+            }
+            if (isBoxAmmoPath(id.getPath())) {
+                counts[1] += stack.getCount();
+                return;
+            }
+        }
+        if ("minecraft".equals(id.getNamespace()) && "arrow".equals(id.getPath())) {
+            counts[1] += stack.getCount();
+        }
+    }
+
+    private static LivingEntity findTarget(List<LivingEntity> enemies, UUID targetUuid,
+                                           EntityMaid maid) {
+        if (enemies == null) return null;
+        LivingEntity nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (LivingEntity enemy : enemies) {
+            if (enemy == null || !enemy.isAlive()) continue;
+            if (targetUuid != null && targetUuid.equals(enemy.getUUID())) return enemy;
+            double dist = maid.distanceToSqr(enemy);
+            if (dist < best) {
+                best = dist;
+                nearest = enemy;
+            }
+        }
+        return nearest;
+    }
+
+    private static CommanderFeatures.PathCandidate nearestCandidate(
+            EntityMaid maid, List<CommanderFeatures.PathCandidate> candidates) {
+        CommanderFeatures.PathCandidate best = null;
+        double bestDist = Double.POSITIVE_INFINITY;
+        for (CommanderFeatures.PathCandidate candidate : candidates) {
+            double dx = candidate.centerX() - maid.getX();
+            double dz = candidate.centerZ() - maid.getZ();
+            double dist = dx * dx + dz * dz;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static List<CommanderFeatures.PathCandidate> reachableOrAll(
+            List<CommanderFeatures.PathCandidate> candidates) {
+        if (candidates == null || candidates.isEmpty()) return List.of();
+        java.util.List<CommanderFeatures.PathCandidate> reachable = new java.util.ArrayList<>();
+        for (CommanderFeatures.PathCandidate candidate : candidates) {
+            if (candidate.reachable()) reachable.add(candidate);
+        }
+        return reachable.isEmpty() ? candidates : reachable;
+    }
+
+    private static CommanderFeatures.EnemyFeature targetEnemy(
+            List<CommanderFeatures.EnemyFeature> enemies, UUID targetUuid) {
+        if (enemies == null || enemies.isEmpty()) return null;
+        if (targetUuid != null) {
+            for (CommanderFeatures.EnemyFeature enemy : enemies) {
+                if (targetUuid.equals(enemy.uuid())) return enemy;
+            }
+        }
+        CommanderFeatures.EnemyFeature nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (CommanderFeatures.EnemyFeature enemy : enemies) {
+            double distance = enemy.distSquadCentroid();
+            if (!Double.isFinite(distance)) distance = Double.POSITIVE_INFINITY;
+            if (distance < best) {
+                best = distance;
+                nearest = enemy;
+            }
+        }
+        return nearest;
+    }
+
+    private static double normalizeDamage(Double value) {
+        if (value == null || value.isNaN() || value.isInfinite() || value < 0.0) return 0.0;
+        return value / 24.0;
+    }
+
+    private static double clamp01(double value) {
+        if (Double.isNaN(value) || value <= 0.0) return 0.0;
+        if (value >= 1.0) return 1.0;
+        return value;
+    }
+}

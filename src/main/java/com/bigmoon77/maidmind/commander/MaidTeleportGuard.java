@@ -25,6 +25,7 @@ public final class MaidTeleportGuard {
         }
         boolean commanderControlled = RuleCommander.INSTANCE.isEnabled()
                 || NeuralCommander.INSTANCE.isEnabled()
+                || NeuralCommander2.INSTANCE.isEnabled()
                 || ArenaController.INSTANCE.isUnderArenaControl(maid)
                 || CommanderController.INSTANCE.state(maid.getUUID())
                         .map(state -> state.status() == CommanderController.Status.EXECUTING

@@ -13,6 +13,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -503,9 +504,12 @@ public final class CommanderFeatures {
         boolean hasShield = hasItem(maid, CommanderFeatures::isShield);
         boolean hasBow = hasItem(maid, CommanderFeatures::isBow);
         boolean hasArrows = hasItem(maid, stack -> stack.getItem() instanceof ArrowItem);
-        // Ranged requires the bow/arrows plus an enemy the maid can actually
-        // see (見通し) from her eye position.
-        boolean canRanged = hasBow && hasArrows && hasVisibleEnemy(level, maid, enemies);
+        // Ranged requires a usable launched weapon (bow+arrows, crossbow+arrows
+        // or a ResurrectTF firearm / arena arm weapon with ammo) plus an enemy
+        // the maid can actually see (見通し) from her eye position. Including
+        // TF guns here fixes the earlier bow-only mask bug.
+        boolean hasRangedWeapon = (hasBow && hasArrows) || hasUsableTfFirearm(maid);
+        boolean canRanged = hasRangedWeapon && hasVisibleEnemy(level, maid, enemies);
         // Melee needs an enemy that can be reached: in arena scope this is
         // approximated by enemy cell reachability on the cell graph; outside
         // arena scope by plain distance below 32 blocks.
@@ -518,6 +522,32 @@ public final class CommanderFeatures {
         // the mask leaves both true.
         return new ActionMask(canHeal, hasShield, canRanged, canMelee,
                 canGuard, true, true);
+    }
+
+    /**
+     * True when the maid possesses a usable ResurrectTF firearm either in a
+     * hand/inventory or as her configured arena arm weapon. Ammo usability is
+     * checked through {@link TfGunSupport#hasUsableAmmo} so an exhausted gun
+     * with no matching ammo does not keep the ranged mask open.
+     */
+    private static boolean hasUsableTfFirearm(EntityMaid maid) {
+        if (isUsableTfFirearm(maid, maid.getMainHandItem())) return true;
+        if (isUsableTfFirearm(maid, maid.getOffhandItem())) return true;
+        ResourceLocation armId = ArenaController.INSTANCE.arenaArmWeaponId(maid);
+        if (armId != null) {
+            Item armItem = ForgeRegistries.ITEMS.getValue(armId);
+            if (armItem != null && isUsableTfFirearm(maid, new ItemStack(armItem))) return true;
+        }
+        var inventory = maid.getMaidInv();
+        for (int slot = 0; slot < inventory.getSlots(); slot++) {
+            if (isUsableTfFirearm(maid, inventory.getStackInSlot(slot))) return true;
+        }
+        return false;
+    }
+
+    private static boolean isUsableTfFirearm(EntityMaid maid, ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !TfGunSupport.isTfFirearm(stack)) return false;
+        return TfGunSupport.hasUsableAmmo(maid, stack);
     }
 
     private static boolean hasVisibleEnemy(ServerLevel level, EntityMaid maid,
@@ -561,7 +591,7 @@ public final class CommanderFeatures {
     }
 
     private static boolean isBow(ItemStack stack) {
-        return stack.getItem() instanceof BowItem;
+        return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem;
     }
 
     private static List<LivingEntity> registeredEnemies(ServerLevel level, CommanderScope scope) {

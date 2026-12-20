@@ -1,0 +1,141 @@
+import math
+import unittest
+
+from export_dataset import FEATURE_COUNT, FEATURE_NAMES, build_features, export_dataset
+
+
+def _sample_record(role="engage", dest=None):
+    return {
+        "schemaVersion": 2,
+        "centroid": [0.0, -60.0, 0.0],
+        "enemies": 1,
+        "target": "enemy-1",
+        "enemyFeatures": [{
+            "uuid": "enemy-1",
+            "type": "resurrecttf:tm11",
+            "ranged": True,
+            "maxHealth": 40.0,
+            "health": 40.0,
+            "speed": 0.3,
+            "distSquadCentroid": 8.0,
+            "weaponClassDamage": {"normal": 6.0, "beam": 12.0, "explosive": -1},
+        }],
+        "maids": [{
+            "uuid": "maid-1",
+            "pos": [1.0, -60.0, 2.0],
+            "health": 10.0,
+            "maxHealth": 20.0,
+            "role": role,
+            "order": "ATTACK" if role.startswith("engage") else "MOVE",
+            "dest": dest,
+            "mask": {"melee": True, "ranged": True, "defend": True,
+                     "heal": False, "guard": True, "move": True, "hold": True},
+            "armorValue": 15.0,
+            "armorToughness": 10.0,
+            "weaponCategory": "beam",
+            "damageClass": "beam",
+            "shieldHeld": True,
+            "bandageCount": 8,
+            "foodCount": 4,
+            "beamAmmoCount": 64,
+            "normalAmmoCount": 128,
+            "statusEffects": {"poison": {"present": True, "durationTicks": 300}},
+            "onGround": True,
+            "blocking": True,
+            "orderRole": "engage-ranged",
+            "orderRemainingTicks": 80,
+            "timeSinceDamage": 100,
+            "targetedByEnemyCount": 2,
+            "nearestEnemyHeightDiff": 8.0 / 64.0,
+            "targetHeightDiff": -8.0 / 64.0,
+            "targetRelX": 16.0 / 64.0,
+            "targetRelZ": -16.0 / 64.0,
+            "targetDist": 8.0,
+            "candidates": [{
+                "cell": [1.0, 2.0], "reachable": True, "rangedExposure": 0.25,
+                "meleeThreat": 16.0, "distEnemy": 8.0, "escapeExists": True,
+                "escapeTime": 0.0, "escapeExposure": 0.0, "allyLineDistance": 16.0,
+            }],
+        }],
+    }
+
+
+class ExportDatasetTests(unittest.TestCase):
+    def test_feature_layout_and_values(self):
+        self.assertEqual(FEATURE_COUNT, 82)
+        self.assertEqual(len(FEATURE_NAMES), FEATURE_COUNT)
+        record = _sample_record(dest=[17.0, -60.0, 2.0])
+        features = build_features(record, record["maids"][0])
+        self.assertEqual(len(features), FEATURE_COUNT)
+        self.assertAlmostEqual(features[0], 0.5)
+        self.assertEqual(features[1:6], [1.0, 1.0, 1.0, 0.0, 1.0])
+        self.assertAlmostEqual(features[6], 0.25)
+        self.assertAlmostEqual(features[7], 0.5)
+        self.assertAlmostEqual(features[8], 0.25)
+        self.assertAlmostEqual(features[9], 1.0)
+        self.assertAlmostEqual(features[10], 0.5)
+        self.assertAlmostEqual(features[11], 1.0 / 8.0)
+        self.assertAlmostEqual(features[12], 0.25)
+        self.assertEqual(features[13], 1.0)
+        self.assertAlmostEqual(features[14], 6.0 / 24.0)
+        self.assertAlmostEqual(features[15], 12.0 / 24.0)
+        self.assertAlmostEqual(features[22], 10.0 / 40.0)
+        self.assertAlmostEqual(features[23], 0.5)
+        self.assertAlmostEqual(features[24], 0.5)
+        self.assertEqual(features[25:31], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+        self.assertEqual(features[31:35], [0.0, 1.0, 0.0, 0.0])
+        self.assertEqual(features[35], 1.0)
+        self.assertAlmostEqual(features[36], 0.5)
+        self.assertAlmostEqual(features[37], 0.25)
+        self.assertAlmostEqual(features[38], 0.5)
+        self.assertAlmostEqual(features[39], 1.0)
+        self.assertEqual(features[42], 1.0)
+        self.assertAlmostEqual(features[43], 0.5)
+        self.assertEqual(features[58], 1.0)
+        self.assertEqual(features[62], 1.0)
+        self.assertEqual(features[63:70], [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        self.assertAlmostEqual(features[70], 0.4)
+        self.assertAlmostEqual(features[71], 0.5)
+        self.assertAlmostEqual(features[72], 1.0)
+        self.assertAlmostEqual(features[73], 0.0)
+        self.assertAlmostEqual(features[74], 1.0 / 8.0)
+        self.assertAlmostEqual(features[75], 1.0)
+        self.assertAlmostEqual(features[76], 0.25)
+        self.assertAlmostEqual(features[77], 0.625)
+        self.assertAlmostEqual(features[78], 0.375)
+        self.assertAlmostEqual(features[79], 0.75)
+        self.assertAlmostEqual(features[80], 0.25)
+        self.assertAlmostEqual(features[81], 0.25)
+        for value in features:
+            self.assertGreaterEqual(value, 0.0)
+            self.assertLessEqual(value, 1.0)
+
+    def test_export_destination_offsets_and_role_distribution(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        records = [
+            _sample_record(role="engage-ranged", dest=[17.0, -60.0, 2.0]),
+            _sample_record(role="rally", dest=None),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text("\n".join(json.dumps(r) for r in records) + "\n",
+                            encoding="utf-8")
+            dataset = export_dataset(traj)
+        self.assertEqual(dataset["roles"], ["engage-ranged", "rally"])
+        self.assertEqual(dataset["role_distribution"],
+                         {"engage-ranged": 1, "rally": 1})
+        ranged = dataset["samples"][0]
+        self.assertEqual(ranged["role"], "engage-ranged")
+        self.assertAlmostEqual(ranged["dest_offset"][0], 1.0)
+        self.assertAlmostEqual(ranged["dest_offset"][1], 0.0)
+        self.assertTrue(ranged["use_destination"])
+        rally = dataset["samples"][1]
+        self.assertEqual(rally["dest_offset"], [0.0, 0.0])
+        self.assertTrue(rally["use_destination"])
+
+
+if __name__ == "__main__":
+    unittest.main()

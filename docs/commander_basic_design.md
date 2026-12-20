@@ -90,3 +90,62 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   the MSI server. Actual damage to zombies was not confirmed in this
   session (entities wander/teleport via schedule, zombie health stayed
   20); combat effectiveness remains to verify with a contained arena.
+
+## NN commander v2 (2026-12-21, MSI dedicated server)
+
+- `CommanderNn2Features` (schema `commander_nn2_v1`, 22 clamped 0-1 values)
+  shares one fixed judgment-material feature vector between trajectory
+  recording and `NeuralCommander2` inference: per-maid health ratio, mask
+  bits, current-cell rangedExposure/meleeThreat, best candidate aggregates
+  (min exposure, max escape, allyLineDistance), enemy summary (count,
+  nearest distance, ranged present, normal/beam weaponClassDamage), and team
+  summary. Existing arena trajectory materials were exported by
+  `tools/commander/export_dataset.py`.
+- Dataset: 6551 arena maid decisions from 4244 trajectory rows (7549 rows
+  without judgment materials skipped); roles present were engage 3767,
+  engage-ranged 1895, rally 845, retreat 44 (defend/guard/heal absent from
+  teacher data).
+- `tools/commander/train_nn2.py` trained a 128-hidden tanh numpy MLP with a
+  role classification head and role-gated destination heads: held-out role
+  accuracy 98.85% (9 retreat samples 88.9%, rally 100%); destination offset
+  mean error 5.0 blocks / p95 16.6 blocks on 557 held-out destination
+  samples. Weights are in `run/commander_weights2.json` and
+  `tools/commander/commander_weights2.json`.
+- `NeuralCommander2` + `/maidmind commander auto nn2` issue real ATTACK /
+  MOVE / DEFEND / GUARD / HEAL orders through the existing commander
+  contract, enforce masks with next-best/rally fallback, and run as scoped
+  instances for active arenas (arena save restores `commanderType`).
+- Live verify: arena row + auto nn2 for ~2 minutes completed 18 episodes
+  (all damage>0), 11 wins / 7 losses = 61.1% win rate. The only cycling
+  arenas in the window were tm11 (11 wins), tm26a (6 losses), tm26c (1
+  loss); tm18/tm26b did not finish an episode in the window. Baseline
+  comparison: rule commander previous session snapshot was 23/23 wins
+  (100%), and the historical episode log before this run was 118/151
+  (78.1%). Main limitations: destination targets miss the target direction
+  input (they are not in the requested feature list), and TF arena guns do
+  not set the bow-only `mask.ranged` bit, so many predicted engage-ranged
+  roles fall back (often to rally/melee), reducing ranged uptime and causing
+  stalls/retreat deaths.
+
+
+## NN commander v2 fixes (2026-12-21)
+
+- Ranged action mask now includes usable ResurrectTF firearms and the
+  configured arena arm weapon (with usable ammo) in addition to bow/crossbow
+  plus arrows; visibility of a live enemy is still required.
+- Feature schema upgraded to `commander_nn2_v2` (82 clamped 0-1 values):
+  the original 22 judgment-material values plus maid HP abs/armor/toughness,
+  held weapon category and damage class one-hot, shield/bandage/food/beam and
+  normal ammo counts, nine status-effect presence+duration buckets, movement
+  state, current order role+remaining ticks, time since damage, nearest ally
+  distance and ally/enemy alive counts, targeted-by-enemy count, height
+  differences, and target relative vector/distance (destination direction).
+  No heal-item or attack cooldown features.
+- Fresh rule-commander arena-row collection (500 decisions, 1446 samples,
+  roles engage-ranged 884 / retreat 56 / rally 506) exported and retrained.
+  Held-out role accuracy 100% (289 samples); held-out destination error mean
+  7.40 blocks / p95 14.85 blocks (oracle and predicted role heads identical).
+- Live arena-row `auto nn2` ~3 minutes: 69 completed episodes, 69 wins / 0
+  losses (100%), all with damage > 0; per-arena wins tm11 21, tm18 17,
+  tm26a 16, tm26c 13, tm26b 2. Rule baseline fresh collection was 94/94
+  wins; the previous NN2 v1 run was 11/18 (61.1%).
