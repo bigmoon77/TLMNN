@@ -74,6 +74,7 @@ public final class ArenaController {
         for (Arena arena : arenas) arena.commander.setEnabled(false);
         arenas.clear();
         save();
+        CommanderOutcomeStats.INSTANCE.onArenasStopped();
     }
 
     /** auto on/off from debug commands drives every arena's commander. */
@@ -188,6 +189,48 @@ public final class ArenaController {
         return false;
     }
 
+    /** True when {@code entity} is a live registered enemy of a running arena. */
+    public boolean isRegisteredArenaEnemy(Entity entity) {
+        if (entity == null || entity.level().isClientSide) return false;
+        UUID id = entity.getUUID();
+        for (Arena arena : arenas) {
+            if (arena.enemyIds.contains(id)
+                    && arena.dimension.equals(entity.level().dimension())) return true;
+        }
+        return false;
+    }
+
+    /** Arena id owning this maid, or null when she is not an arena combatant. */
+    public String arenaIdFor(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return null;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) return arena.id;
+        }
+        return null;
+    }
+
+    /**
+     * Live registered enemies of the arena owning {@code maid}; empty when she
+     * is not an arena combatant (global play is never mixed into arena stats).
+     */
+    public List<LivingEntity> registeredEnemiesFor(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide
+                || !(maid.level() instanceof ServerLevel level)) return List.of();
+        for (Arena arena : arenas) {
+            if (!arena.ownsMaid(maid)) continue;
+            List<LivingEntity> enemies = new ArrayList<>();
+            for (UUID id : arena.enemyIds) {
+                Entity entity = level.getEntity(id);
+                if (entity instanceof LivingEntity living && living.isAlive()
+                        && !living.isRemoved()) {
+                    enemies.add(living);
+                }
+            }
+            return enemies;
+        }
+        return List.of();
+    }
+
     public void tick(MinecraftServer server) {
         if (!restored) restore(server);
         for (Arena arena : List.copyOf(arenas)) {
@@ -260,13 +303,30 @@ public final class ArenaController {
             if (enemies == 0 || maids == 0) {
                 MaidMind.LOGGER.info("[Arena {}] episode {} ended maids={} enemies={} durationTicks={}",
                         id, episode, maids, enemies, now - episodeStartTick);
+                // Outcome statistics: one episode summary line plus a snapshot refresh.
+                CommanderOutcomeStats.INSTANCE.onEpisodeEnd(id, episode, enemyTypeId.toString(),
+                        enemyCount, (int) maids, aliveMaidHealth(level),
+                        now - episodeStartTick, enemies == 0 && maids > 0);
                 resetAtTick = now + RESET_DELAY_TICKS;
             }
+        }
+
+        /** Summed current health of the registered maids still alive in this arena. */
+        private double aliveMaidHealth(ServerLevel level) {
+            double health = 0.0;
+            for (UUID id : maidIds) {
+                Entity entity = level.getEntity(id);
+                if (entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved()) {
+                    health += maid.getHealth();
+                }
+            }
+            return health;
         }
 
         private void resetEpisode(ServerLevel level, String reason) {
             episode++;
             episodeStartTick = level.getGameTime();
+            CommanderOutcomeStats.INSTANCE.onEpisodeStart(id, episode);
             int floorY = center.getY() - 1;
             AABB box = arenaBox();
             for (UUID id : memberIds) {

@@ -39,6 +39,11 @@ public final class CommanderController {
     public void clear() { orders.clear(); server = null; }
     public Optional<OrderState> state(UUID maidUuid) { return Optional.ofNullable(orders.get(maidUuid)); }
     public Map<UUID, OrderState> states() { return Map.copyOf(orders); }
+    /** True while the maid still has a non-terminal commander order. */
+    public boolean hasActiveOrder(UUID maidUuid) {
+        OrderState state = orders.get(maidUuid);
+        return state != null && !isTerminal(state.status());
+    }
 
     public Status issue(EntityMaid maid, CommanderCommand command) {
         if (maid == null || !maid.isAlive() || maid.isRemoved()) return Status.MAID_UNAVAILABLE;
@@ -289,9 +294,13 @@ public final class CommanderController {
         }
     }
 
+    /** Persistent-data tag marking arrows spawned by commander ordered fire. */
+    public static final String COMMANDER_ARROW_TAG = "maidmind_commander_arrow";
+
     private static void shootArrow(EntityMaid maid, LivingEntity target) {
         var arrow = new net.minecraft.world.entity.projectile.Arrow(
                 maid.level(), maid);
+        arrow.getPersistentData().putBoolean(COMMANDER_ARROW_TAG, true);
         double dx = target.getX() - maid.getX();
         double dy = target.getY(0.5) - arrow.getY();
         double dz = target.getZ() - maid.getZ();
@@ -299,6 +308,7 @@ public final class CommanderController {
         arrow.shoot(dx, dy + horizontal * 0.12, dz, 1.8F, 2.0F);
         maid.level().addFreshEntity(arrow);
         maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        CommanderOutcomeStats.INSTANCE.onShotFired(maid);
     }
 
     private Vec3 resolveDestination(EntityMaid maid, CommanderCommand command) {

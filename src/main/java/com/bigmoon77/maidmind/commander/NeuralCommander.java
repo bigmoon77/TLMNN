@@ -122,6 +122,8 @@ public final class NeuralCommander {
         enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
+        CommanderOutcomeStats.INSTANCE.beginDecision(
+                scope == null ? "global" : scope.id(), decisionIndex, now);
         for (int i = 0; i < maids.size(); i++) {
             EntityMaid maid = maids.get(i);
             double angle = 2.0 * Math.PI * i / maids.size();
@@ -151,9 +153,12 @@ public final class NeuralCommander {
             CommanderCommand command = role == 0 && maid.position().distanceTo(dest) <= 1.5
                     ? CommanderCommand.hold(maid.getUUID(), now, ORDER_DURATION_TICKS)
                     : CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
-            CommanderController.INSTANCE.issue(maid, command.withRole(
-                    role == 0 ? "rally" : role == 1 ? "engage" : "retreat"));
+            CommanderCommand issued = command.withRole(
+                    role == 0 ? "rally" : role == 1 ? "engage" : "retreat");
+            CommanderController.INSTANCE.issue(maid, issued);
+            CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, issued);
         }
         decisionIndex++;
+        CommanderOutcomeStats.INSTANCE.endDecision();
     }
 }

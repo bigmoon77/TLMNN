@@ -64,7 +64,74 @@ public final class CommanderFeatures {
     private static final double HIDDEN_PATH_BASE_COST = 0.05;
     /** Ticks to cross one 3-block cell at the rough walking speed. */
     private static final double TRANSIT_TICKS = CELL_SIZE / MAID_SPEED_BLOCKS_PER_TICK;
+    /** Half-angle of the shotgun-like cone used for 味方への誤射 estimates. */
+    private static final double SPREAD_CONE_HALF_ANGLE_DEGREES = 20.0;
     private static final double INF = Double.POSITIVE_INFINITY;
+
+    /** Ranged weapon shot shape from the small config table below. */
+    public enum WeaponKind {
+        SINGLE, SPREAD, AREA;
+
+        String jsonName() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /**
+     * Shot shape plus blast radius in blocks (radius is 0 for single/spread).
+     */
+    public record WeaponProfile(WeaponKind kind, double radius) {
+        static final WeaponProfile SINGLE = new WeaponProfile(WeaponKind.SINGLE, 0.0);
+        static final WeaponProfile SPREAD = new WeaponProfile(WeaponKind.SPREAD, 0.0);
+
+        static WeaponProfile area(double radius) {
+            return new WeaponProfile(WeaponKind.AREA, radius);
+        }
+    }
+
+    /**
+     * Ranged weapon kind table. Unknown ranged weapons default to single.
+     * TF guns craftable at the gun workbench (GunCraftRecipes) are single
+     * except the shotgun family, which is spread. Area entries carry an
+     * approximate blast radius in blocks. Bow is single.
+     */
+    private static final Map<ResourceLocation, WeaponProfile> WEAPON_TABLE =
+            new LinkedHashMap<>();
+
+    static {
+        WEAPON_TABLE.put(new ResourceLocation("minecraft", "bow"), WeaponProfile.SINGLE);
+        WEAPON_TABLE.put(new ResourceLocation("minecraft", "crossbow"), WeaponProfile.SINGLE);
+        // ResurrectTF shotgun-family workbench guns -> spread cone.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "spas12"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "saiga12"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m1014"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "vepr12"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m870"), WeaponProfile.SPREAD);
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "aa12"), WeaponProfile.SPREAD);
+        // TODO: these names contain "shotgun" in lang/model names but they are
+        // not in the gun workbench recipe table; enable after confirming that
+        // they actually fire a spread cone.
+        // WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "baem_shotgun"), WeaponProfile.SPREAD);
+        // WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "beamshotgun"), WeaponProfile.SPREAD);
+        // ResurrectTF launcher/cannon items approximated as area blasts.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "mgl140"), WeaponProfile.area(3.0));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "rocketlauncher"), WeaponProfile.area(4.0));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "poisonlauncher"), WeaponProfile.area(3.0));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "gravity_cannon"), WeaponProfile.area(4.0));
+    }
+
+    /**
+     * Look up the shot shape for the held ItemStack. Empty or unknown items
+     * default to single (the same assumption as an unarmed maid using a bow).
+     */
+    public static WeaponProfile weaponProfile(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return WeaponProfile.SINGLE;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        WeaponProfile configured = id == null ? null : WEAPON_TABLE.get(id);
+        if (configured != null) return configured;
+        if (stack.getItem() instanceof BowItem) return WeaponProfile.SINGLE;
+        return WeaponProfile.SINGLE;
+    }
     private static final int[][] ORTHOGONAL = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] EIGHT_DIRECTIONS = {
             {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}
@@ -118,6 +185,12 @@ public final class CommanderFeatures {
      * the ranged 見られ度 integral (entered cells weighted by transit ticks)
      * along it; both are 0 when no escape exists. {@code exits} is the number
      * of walkable orthogonal neighbour cells (0-4), a dead-end indicator.
+     * The 味方への誤射 fields assume the maid shoots from this cell at the
+     * current target: {@code weaponKind} is single/spread/area,
+     * {@code allyLineDistance} is the minimum distance from another
+     * registered maid to the segment cell -> target position (-1 when there
+     * is no target or no other maid), and {@code alliesAtRisk} counts allies
+     * in the spread cone or the area blast radius (0 for single or no target).
      */
     record PathCandidate(int gridX, int gridZ, double centerX, double centerZ,
                          boolean reachable, double pathTime, double pathExposure,
@@ -126,7 +199,9 @@ public final class CommanderFeatures {
                          double hiddenPathTime, double hiddenPathExposure,
                          double hiddenMaxExposedRun,
                          boolean escapeExists, double escapeTime,
-                         double escapeExposure, int exits) {
+                         double escapeExposure, int exits,
+                         String weaponKind, double allyLineDistance,
+                         int alliesAtRisk) {
         String toJson() {
             return "{\"cell\":[" + centerX + "," + centerZ + "]"
                     + ",\"reachable\":" + reachable
@@ -144,7 +219,10 @@ public final class CommanderFeatures {
                     + ",\"escapeExists\":" + escapeExists
                     + ",\"escapeTime\":" + escapeTime
                     + ",\"escapeExposure\":" + escapeExposure
-                    + ",\"exits\":" + exits + "}";
+                    + ",\"exits\":" + exits
+                    + ",\"weaponKind\":\"" + weaponKind + "\""
+                    + ",\"allyLineDistance\":" + allyLineDistance
+                    + ",\"alliesAtRisk\":" + alliesAtRisk + "}";
         }
     }
 
@@ -205,12 +283,57 @@ public final class CommanderFeatures {
         Map<UUID, MaidFeature> perMaid = new LinkedHashMap<>();
         for (EntityMaid maid : maids) {
             ActionMask mask = actionMask(level, maid, enemies, grid);
+            WeaponProfile profile = heldWeaponProfile(maid);
+            LivingEntity aimTarget = aimTargetFor(maid, enemies);
             List<PathCandidate> candidates = grid == null
                     ? List.of()
-                    : grid.candidatesFor(maid);
+                    : grid.candidatesFor(maid, maids, aimTarget, profile);
             perMaid.put(maid.getUUID(), new MaidFeature(mask, candidates));
         }
         return new DecisionFeatures(perMaid, enemyFeatures, arena);
+    }
+
+    /**
+     * Weapon kind of the maid's main-hand item; if it is not a recognized
+     * ranged weapon, assume bow (single).
+     */
+    private static WeaponProfile heldWeaponProfile(EntityMaid maid) {
+        return weaponProfile(maid.getMainHandItem());
+    }
+
+    /**
+     * Current aim target for one maid: the active commander order's follow
+     * target when it is still one of the known enemies, otherwise the nearest
+     * registered/scanned enemy to the maid.
+     */
+    private static LivingEntity aimTargetFor(EntityMaid maid,
+                                             List<LivingEntity> enemies) {
+        if (enemies.isEmpty()) return null;
+        var state = CommanderController.INSTANCE.state(maid.getUUID()).orElse(null);
+        if (state != null && !isTerminalStatus(state.status())
+                && state.command().followTargetUuid() != null) {
+            UUID ordered = state.command().followTargetUuid();
+            for (LivingEntity enemy : enemies) {
+                if (enemy.getUUID().equals(ordered)) return enemy;
+            }
+        }
+        LivingEntity nearest = null;
+        double best = INF;
+        for (LivingEntity enemy : enemies) {
+            double distance = maid.distanceToSqr(enemy);
+            if (distance < best) {
+                best = distance;
+                nearest = enemy;
+            }
+        }
+        return nearest;
+    }
+
+    private static boolean isTerminalStatus(CommanderController.Status status) {
+        return switch (status) {
+            case COMPLETED, EXPIRED, CLEARED, TARGET_LOST, MAID_UNAVAILABLE -> true;
+            case ACCEPTED, EXECUTING, INTERRUPTED -> false;
+        };
     }
 
     private static Vec3 squadCentroid(List<EntityMaid> maids) {
@@ -343,12 +466,12 @@ public final class CommanderFeatures {
         };
     }
 
-    private static boolean isRangedEnemy(LivingEntity enemy) {
+    static boolean isRangedEnemy(LivingEntity enemy) {
         return isRangedType(ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType()));
     }
 
     /** True when no block collision blocks the straight path (見通し) to target. */
-    private static boolean hasLineOfSight(ServerLevel level, LivingEntity observer,
+    static boolean hasLineOfSight(ServerLevel level, LivingEntity observer,
                                           Vec3 target) {
         BlockHitResult hit = level.clip(new ClipContext(
                 observer.getEyePosition(), target,
@@ -360,6 +483,9 @@ public final class CommanderFeatures {
     private record Cell(int gridX, int gridZ, double centerX, double centerZ,
                         boolean walkable, double exposure, double rangedExposure,
                         double meleeThreat, double distEnemy, boolean losToTarget) {}
+
+    /** Per-candidate 味方への誤射 summary. */
+    private record FriendlyFire(double allyLineDistance, int alliesAtRisk) {}
 
     /**
      * Arena cell graph over a 3-block grid. Cell centers sit one block above
@@ -548,7 +674,9 @@ public final class CommanderFeatures {
             return reachableFrom(start)[index(current)];
         }
 
-        private List<PathCandidate> candidatesFor(EntityMaid maid) {
+        private List<PathCandidate> candidatesFor(EntityMaid maid, List<EntityMaid> maids,
+                                                  LivingEntity aimTarget,
+                                                  WeaponProfile profile) {
             Cell start = startCell(maid);
             if (start == null) return List.of();
 
@@ -570,9 +698,61 @@ public final class CommanderFeatures {
             EscapeRouteResult escape = escapeRoutes();
             List<PathCandidate> candidates = new ArrayList<>(targets.size());
             for (Cell target : targets) {
-                candidates.add(shortest.toCandidate(target, hidden, escape));
+                FriendlyFire risk = friendlyFireRisk(target, maids, maid, aimTarget, profile);
+                candidates.add(shortest.toCandidate(target, hidden, escape, profile, risk));
             }
             return candidates;
+        }
+
+        /**
+         * 味方への誤射 material for shooting from this cell. Ally line
+         * distance uses the clamped 3D point-to-segment distance, so an ally
+         * behind the shooter is not counted on the infinite line. Spread uses
+         * an angle-only cone around the cell -> target direction (no range or
+         * obstruction model); area uses distance from the target position.
+         */
+        private FriendlyFire friendlyFireRisk(Cell cell, List<EntityMaid> maids,
+                                              EntityMaid shooter, LivingEntity aimTarget,
+                                              WeaponProfile profile) {
+            if (aimTarget == null) return new FriendlyFire(-1.0, 0);
+            Vec3 shotOrigin = new Vec3(cell.centerX(), centerY, cell.centerZ());
+            Vec3 targetPos = aimTarget.position();
+            Vec3 shotDirection = targetPos.subtract(shotOrigin);
+            double minAllyDistance = INF;
+            int alliesAtRisk = 0;
+            for (EntityMaid ally : maids) {
+                if (ally.getUUID().equals(shooter.getUUID())) continue;
+                Vec3 allyPos = ally.position();
+                minAllyDistance = Math.min(minAllyDistance,
+                        pointToSegmentDistance(allyPos, shotOrigin, targetPos));
+                if (profile.kind() == WeaponKind.AREA) {
+                    if (allyPos.distanceTo(targetPos) <= profile.radius()) alliesAtRisk++;
+                } else if (profile.kind() == WeaponKind.SPREAD) {
+                    Vec3 toAlly = allyPos.subtract(shotOrigin);
+                    double allyLengthSqr = toAlly.lengthSqr();
+                    double targetLengthSqr = shotDirection.lengthSqr();
+                    if (allyLengthSqr < 1e-9 || targetLengthSqr < 1e-9) {
+                        alliesAtRisk++;
+                        continue;
+                    }
+                    double cosine = toAlly.dot(shotDirection)
+                            / Math.sqrt(allyLengthSqr * targetLengthSqr);
+                    cosine = Math.max(-1.0, Math.min(1.0, cosine));
+                    double angle = Math.toDegrees(Math.acos(cosine));
+                    if (angle <= SPREAD_CONE_HALF_ANGLE_DEGREES) alliesAtRisk++;
+                }
+            }
+            double allyLineDistance = minAllyDistance == INF ? -1.0 : minAllyDistance;
+            return new FriendlyFire(allyLineDistance, alliesAtRisk);
+        }
+
+        private static double pointToSegmentDistance(Vec3 point, Vec3 start, Vec3 end) {
+            Vec3 segment = end.subtract(start);
+            double lengthSqr = segment.lengthSqr();
+            double t = lengthSqr < 1e-9 ? 0.0
+                    : point.subtract(start).dot(segment) / lengthSqr;
+            t = Math.max(0.0, Math.min(1.0, t));
+            return point.distanceTo(start.add(segment.scale(t)));
         }
 
         private EscapeRouteResult escapeRoutes() {
@@ -794,13 +974,15 @@ public final class CommanderFeatures {
             }
 
             private PathCandidate toCandidate(Cell target, HiddenDijkstraResult hidden,
-                                              EscapeRouteResult escape) {
+                                              EscapeRouteResult escape,
+                                              WeaponProfile profile, FriendlyFire risk) {
                 int targetIndex = index(target);
                 int exits = exitCount(target);
                 boolean escapeExists = escape.exists(targetIndex);
                 double escapeTime = escape.ticks(targetIndex);
                 double escapeExposure = escape.exposure(targetIndex);
                 double targetDistance = distance[targetIndex];
+                String weaponKind = profile.kind().jsonName();
                 if (targetDistance == INF) {
                     return new PathCandidate(target.gridX(), target.gridZ(),
                             target.centerX(), target.centerZ(), false,
@@ -808,7 +990,8 @@ public final class CommanderFeatures {
                             target.rangedExposure(), target.meleeThreat(),
                             target.distEnemy(), target.losToTarget(),
                             0.0, 0.0, 0.0,
-                            escapeExists, escapeTime, escapeExposure, exits);
+                            escapeExists, escapeTime, escapeExposure, exits,
+                            weaponKind, risk.allyLineDistance(), risk.alliesAtRisk());
                 }
 
                 List<Cell> path = reconstruct(targetIndex);
@@ -849,7 +1032,8 @@ public final class CommanderFeatures {
                         target.exposure(), target.rangedExposure(), target.meleeThreat(),
                         target.distEnemy(), target.losToTarget(),
                         hiddenTime, hiddenExposure, hiddenMaxRun,
-                        escapeExists, escapeTime, escapeExposure, exits);
+                        escapeExists, escapeTime, escapeExposure, exits,
+                        weaponKind, risk.allyLineDistance(), risk.alliesAtRisk());
             }
 
             private List<Cell> reconstruct(int targetIndex) {

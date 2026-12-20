@@ -1,0 +1,123 @@
+# Commander outcome statistics
+
+`CommanderOutcomeStats` (package `com.bigmoon77.maidmind.commander`) records
+what happened after each commander order in a bounded online table, so the
+`commander_trajectory.jsonl` file is no longer the place where per-decision
+outcomes pile up. It is observation-only: no commander decision, order,
+reward, or policy input changes because of it.
+
+## Aggregation key
+
+`order role x kind of 敵 present x 見られ度 bucket` — at most 8 x 3 x 2 = 48
+keys:
+
+- **Order role** (from the issued `CommanderCommand.role()`):
+  `engage_melee` (`engage`), `engage_ranged` (`engage-ranged`), `defend`,
+  `heal`, `move` (`move`, `manual`), `guard`, `retreat`, `rally_hold`
+  (`rally`, `hold`, anything else).
+- **Kind of 敵 present** at decision time among the arena's registered 敵:
+  `ranged` when at least one ranged-capable 敵 is alive (same heuristic as
+  the observation grid: `resurrecttf` namespace or known vanilla shooters),
+  else `melee` when any other 敵 is alive, else `none`.
+- **見られ度 bucket** of the maid's position when the order is issued:
+  `hidden` (物陰) when no ranged 敵 has 見通し to her eye position — the same
+  rule the cell grid uses for `rangedExposure == 0` — else `seen`
+  (見られ). This is evaluated directly from the maid's eye position with the
+  same block-collision ray test as `CommanderFeatures.hasLineOfSight`, so no
+  extra cell grid is built per decision. With no ranged 敵 alive every key
+  falls in `hidden`.
+
+## Aggregates kept per key
+
+Tracked online (sum and sum-of-squares, so mean, sample standard deviation,
+min and max are available without keeping samples):
+
+- `damageDealt` — `LivingHurtEvent` amounts dealt by the maid to a registered
+  arena 敵.
+- `damageTaken` — `LivingHurtEvent` amounts received by the maid from any
+  source (including 敵 that are not registered arena 敵 and environmental
+  sources, because that is the maid's real experience).
+- `shieldBlocked` — `ShieldBlockEvent` blocked damage.
+
+Tracked as counters:
+
+- `intervals` — order assignments (one per maid per commander decision; the
+  40-tick decision cadence).
+- `ticks` — maid-ticks: one per server tick for every registered arena maid
+  whose current order is still in a non-terminal state.
+- `kills` — `LivingDeathEvent` of a registered arena 敵 whose causing 敵/entity
+  is this maid.
+- `maidDeaths` — `LivingDeathEvent` of this maid.
+- `shotsFired` — `CommanderController.shootArrow` calls.
+- `shotsHit` — arrows spawned by `shootArrow` (tagged in persistent data)
+  whose `ProjectileImpactEvent` ray trace is an entity hit on a registered
+  arena 敵.
+- `foodUsed` — `LivingEntityUseItemEvent.Finish` with an edible item in hand
+  (the heal order's actual consumable use).
+
+The snapshot also reports simple means: damage dealt/taken per interval and
+ticks per interval.
+
+## Outcome attribution
+
+- When `RuleCommander` (arena teacher) or `NeuralCommander` issues an order it
+  calls `CommanderOutcomeStats.onOrderIssued(maid, command)`. For a maid
+  registered to a running arena the stats resolve her key and store the
+  assignment (arena id + key index) until the next decision, until she dies,
+  or until an episode ends. A non-arena (global) order clears any assignment
+  and is not recorded.
+- Gameplay events arrive on the Forge event bus (`MaidMindTlmEvents`) and are
+  attributed to the maid's stored assignment, i.e. the order role current
+  at the time of the event, which is the role in force during that 40-tick
+  decision interval.
+- Filtering: events only count when the maid is a registered arena combatant
+  and, for damage dealt / kills / arrow hits, the other side is a registered
+  arena 敵 of the same running arena. Global play is deliberately not
+  aggregated; mixing it in would add unbounded noise and unknown 敵 sets.
+- `RuleCommander`/`NeuralCommander` call `beginDecision`/`endDecision` around
+  each decision so the stats know the decision scope, index, and tick.
+
+## Files
+
+All paths are relative to the server working directory, which the Forge run
+configuration pins to `run/`:
+
+- `run/commander_episodes.jsonl` — appended, one JSON line per arena episode
+  end: `arena`, `episode`, `enemyType`, `enemyCount`, `result` (`win` when
+  all registered 敵 are gone and a maid is alive, otherwise `loss`),
+  `durationTicks`, `maidsAlive`, `totalMaidHealth` (sum of live registered
+  maids' health), `damageDealt`, `damageTaken`, `kills`, `maidDeaths`, `tick`.
+- `run/commander_stats.json` — overwritten in full (never appended) at every
+  episode end, on arena stop, and on server stop: `generatedAtTick`,
+  `episodesCompleted`, `episodeWins`, `episodeLosses`, and a `keys` array of
+  all 48 keys with aggregates and means.
+- `run/commander_samples.jsonl` — appended only for 1 in every 50 decision
+  intervals (`SAMPLE_EVERY = 50`): the raw per-maid role / 敵 kind / 見られ度
+  assignment and the bucket totals at that moment, for spot-checking the
+  aggregates against individual decisions.
+
+## Not reliably trackable
+
+- **Arrows consumed**: `CommanderController.shootArrow` spawns an `Arrow`
+  entity directly and never removes an inventory arrow, so there is no
+  arrow-consumption event to count. `shotsFired` is the reliable substitute.
+- **Shots hit precision**: `ProjectileImpactEvent` gives the first entity the
+  arrow's ray trace hits; an arrow that hits a block or a non-registered
+  entity first is not counted, and a hit that is later cancelled by another
+  handler is still counted. Treat `shotsHit` as a close approximation.
+- **Blocks that are not shield blocks**: only `ShieldBlockEvent` is counted;
+  cover from terrain is reflected in the `hidden`/`seen` 見られ度 bucket, not
+  as a block count. `shieldBlocked` is damage blocked, not block count.
+- **Per-event attribution inside an interval**: an event is attributed to the
+  key active at that moment (which includes the 敵 kind and 見られ度 sampled
+  at the interval's decision), not to the exact 敵 that dealt or received the
+  damage, and damage from non-registered sources still counts as damage
+  taken by the maid.
+- **Overlapping/expired orders**: ticks only accrue while the stored order is
+  non-terminal; an order that expires or completes mid-interval stops ticking
+  for the rest of the interval, but events in that gap still use the last
+  assignment until the next decision.
+- **Non-arena maids**: deliberately excluded, so there are no global-scope
+  aggregates.
+- **Rewards**: the stats table does not attempt to reproduce reward values;
+  no reward weights are derived yet.

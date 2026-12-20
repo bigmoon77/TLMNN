@@ -6,16 +6,21 @@ import com.bigmoon77.maidmind.command.CommanderDebugCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
 import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.CommanderOutcomeStats;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.RuleCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.ShieldBlockEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -55,6 +60,7 @@ public final class MaidMindTlmEvents {
         CombatExperienceStorage.close();
         CombatSequenceExperienceStorage.close();
         CommanderController.INSTANCE.clear();
+        CommanderOutcomeStats.INSTANCE.clear();
     }
 
     @SubscribeEvent
@@ -104,6 +110,7 @@ public final class MaidMindTlmEvents {
         CombatRewardTracker.INSTANCE.recordShieldBlock(
                 maid.getUUID(), blockedDamage, event.shieldTakesDamage()
         );
+        CommanderOutcomeStats.INSTANCE.onShieldBlock(maid, blockedDamage);
         MaidMind.LOGGER.debug("[CombatReward] ShieldBlock: maid={} blockedDamage={} durabilityDamage={}",
                 maid.getUUID(), blockedDamage, event.shieldTakesDamage());
     }
@@ -117,6 +124,7 @@ public final class MaidMindTlmEvents {
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDamageDealt(attacker.getUUID(), event.getAmount());
+            CommanderOutcomeStats.INSTANCE.onDamageDealt(attacker, victim, event.getAmount());
             if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
                 int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDamage(
                         victim.getUUID(), attacker.getUUID(), event.getAmount()
@@ -139,6 +147,7 @@ public final class MaidMindTlmEvents {
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDamageReceived(maid.getUUID(), event.getAmount());
+            CommanderOutcomeStats.INSTANCE.onDamageTaken(maid, event.getAmount());
             MaidMind.LOGGER.debug(
                     "[CombatReward] DamageReceived: maid={} attacker={} attackerType={} amount={}",
                     maid.getUUID(),
@@ -165,6 +174,9 @@ public final class MaidMindTlmEvents {
 
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDefeat(attacker.getUUID());
+            if (ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) {
+                CommanderOutcomeStats.INSTANCE.onKill(attacker);
+            }
             if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
                 int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDefeat(
                         victim.getUUID()
@@ -187,6 +199,7 @@ public final class MaidMindTlmEvents {
         if (victim instanceof EntityMaid maid) {
             UnifiedCombatInferenceRuntime.INSTANCE.onMaidUnloaded(maid.getUUID());
             CombatRewardTracker.INSTANCE.recordDeath(maid.getUUID());
+            CommanderOutcomeStats.INSTANCE.onMaidDeath(maid);
             CombatExperienceRecorder.INSTANCE.onMaidDeath(maid.getUUID());
             CombatSequenceDemonstrationRecorder.INSTANCE.onMaidDeath(maid);
             MaidRespawnController.INSTANCE.onMaidDeath(maid);
@@ -196,6 +209,28 @@ public final class MaidMindTlmEvents {
                     event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getUUID(),
                     event.getSource().getEntity() == null ? "environment" : event.getSource().getEntity().getType()
             );
+        }
+    }
+
+    /** Ordered ranged shots that hit a registered arena enemy (spot-check metric). */
+    @SubscribeEvent
+    public void onProjectileImpact(ProjectileImpactEvent event) {
+        if (event.getEntity().level().isClientSide()) return;
+        if (!(event.getProjectile() instanceof Arrow arrow)) return;
+        if (!arrow.getPersistentData().getBoolean(CommanderController.COMMANDER_ARROW_TAG)) return;
+        if (!(event.getRayTraceResult() instanceof EntityHitResult hit)) return;
+        if (!ArenaController.INSTANCE.isRegisteredArenaEnemy(hit.getEntity())) return;
+        if (arrow.getOwner() instanceof EntityMaid maid) {
+            CommanderOutcomeStats.INSTANCE.onShotHit(maid);
+        }
+    }
+
+    /** Food actually eaten by a maid (heal consumables). */
+    @SubscribeEvent
+    public void onItemUseFinish(LivingEntityUseItemEvent.Finish event) {
+        if (event.getEntity().level().isClientSide()) return;
+        if (event.getEntity() instanceof EntityMaid maid) {
+            CommanderOutcomeStats.INSTANCE.onFoodUsed(maid, event.getItem());
         }
     }
 
@@ -218,6 +253,7 @@ public final class MaidMindTlmEvents {
             RuleCommander.INSTANCE.tick(event.getServer());
             NeuralCommander.INSTANCE.tick(event.getServer());
             CommanderController.INSTANCE.tick();
+            CommanderOutcomeStats.INSTANCE.tick(event.getServer());
             ServerTickPerformanceMonitor.INSTANCE.onTickEnd(event.getServer());
         }
     }

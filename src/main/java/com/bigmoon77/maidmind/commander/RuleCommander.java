@@ -118,6 +118,8 @@ public final class RuleCommander {
                         : "\"" + target.getUUID() + "\"")
                 .append(",\"maids\":[");
 
+        CommanderOutcomeStats.INSTANCE.beginDecision(
+                scope == null ? "global" : scope.id(), decisionIndex, now);
         for (int i = 0; i < maids.size(); i++) {
             EntityMaid maid = maids.get(i);
             CommanderCommand command;
@@ -160,6 +162,7 @@ public final class RuleCommander {
             }
             command = command.withRole(role);
             CommanderController.Status status = CommanderController.INSTANCE.issue(maid, command);
+            CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, command);
             if (i > 0) record.append(',');
             record.append("{\"uuid\":\"").append(maid.getUUID()).append('"')
                     .append(",\"pos\":").append(vec(maid.position()))
@@ -180,6 +183,7 @@ public final class RuleCommander {
         }
         record.append('}');
         decisionIndex++;
+        CommanderOutcomeStats.INSTANCE.endDecision();
         appendTrajectory(record.toString());
     }
 
