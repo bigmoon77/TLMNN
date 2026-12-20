@@ -89,7 +89,7 @@ public final class CommanderDebugCommand {
     private static int arena(CommandSourceStack source, String enemy, int enemyCount) {
         ServerLevel level = source.getLevel();
         BlockPos center = BlockPos.containing(source.getPosition());
-        int half = 10;
+        int half = ArenaController.HALF;
         int floorY = center.getY() - 1;
         for (int x = -half; x <= half; x++) {
             for (int z = -half; z <= half; z++) {
@@ -101,6 +101,31 @@ public final class CommanderDebugCommand {
                     level.setBlock(pos, wall ? Blocks.GLASS.defaultBlockState()
                             : Blocks.AIR.defaultBlockState(), 3);
                 }
+            }
+        }
+        // Cover: staggered stone-brick walls with gaps, symmetric so
+        // neither side gets a structural advantage.
+        int[][] coverWalls = {
+            // x, zStart, zEnd
+            {-8, -10, -3}, {-8, 3, 10},
+            {8, -10, -3}, {8, 3, 10},
+            {0, -14, -8}, {0, 8, 14},
+            {-14, -2, 2}, {14, -2, 2},
+        };
+        for (int[] wall : coverWalls) {
+            for (int z = wall[1]; z <= wall[2]; z++) {
+                for (int y = 1; y <= 3; y++) {
+                    level.setBlock(new BlockPos(center.getX() + wall[0], floorY + y,
+                            center.getZ() + z), Blocks.STONE_BRICKS.defaultBlockState(), 3);
+                }
+            }
+        }
+        // Free-standing pillars as partial cover.
+        int[][] pillars = {{-4, -6}, {-4, 6}, {4, -6}, {4, 6}, {0, 0}};
+        for (int[] pillar : pillars) {
+            for (int y = 1; y <= 3; y++) {
+                level.setBlock(new BlockPos(center.getX() + pillar[0], floorY + y,
+                        center.getZ() + pillar[1]), Blocks.STONE_BRICKS.defaultBlockState(), 3);
             }
         }
         level.setDayTime(13000);

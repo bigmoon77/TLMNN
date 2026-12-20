@@ -24,6 +24,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,7 +39,7 @@ import java.util.UUID;
  */
 public final class ArenaController {
     public static final ArenaController INSTANCE = new ArenaController();
-    private static final int HALF = 10;
+    public static final int HALF = 20;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
     /**
@@ -113,6 +115,9 @@ public final class ArenaController {
         private final int enemyCount;
         private final int maidCount;
         private final RuleCommander commander;
+        private final Set<UUID> maidIds = new HashSet<>();
+        private final Set<UUID> enemyIds = new HashSet<>();
+        private final Set<UUID> memberIds = new HashSet<>();
         private int episode;
         private long episodeStartTick;
         private long resetAtTick = -1;
@@ -125,7 +130,7 @@ public final class ArenaController {
             this.enemyTypeId = enemyTypeId;
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
-            this.commander = new RuleCommander(new CommanderScope(id, dimension, arenaBox()));
+            this.commander = new RuleCommander(new CommanderScope(id, dimension, arenaBox(), memberIds));
         }
 
         public String id() { return id; }
@@ -152,12 +157,17 @@ public final class ArenaController {
                 }
                 return;
             }
+            // Maid tombstones never belong in the arena.
+            level.getEntitiesOfClass(
+                    com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone.class,
+                    arenaBox()).forEach(Entity::discard);
             if (now % 20 != 0 || now - episodeStartTick < MIN_EPISODE_TICKS) return;
-            AABB box = arenaBox();
-            long maids = level.getEntitiesOfClass(EntityMaid.class, box,
-                    m -> m.isAlive() && !m.isRemoved()).size();
-            long enemies = level.getEntitiesOfClass(LivingEntity.class, box,
-                    e -> isEnemy(e) && e.isAlive() && !e.isRemoved()).size();
+            long maids = maidIds.stream()
+                    .map(level::getEntity)
+                    .filter(e -> e != null && e.isAlive() && !e.isRemoved()).count();
+            long enemies = enemyIds.stream()
+                    .map(level::getEntity)
+                    .filter(e -> e != null && e.isAlive() && !e.isRemoved()).count();
             if (enemies == 0 || maids == 0) {
                 MaidMind.LOGGER.info("[Arena {}] episode {} ended maids={} enemies={} durationTicks={}",
                         id, episode, maids, enemies, now - episodeStartTick);
@@ -170,13 +180,24 @@ public final class ArenaController {
             episodeStartTick = level.getGameTime();
             int floorY = center.getY() - 1;
             AABB box = arenaBox();
-            level.getEntitiesOfClass(EntityMaid.class, box).forEach(Entity::discard);
-            level.getEntitiesOfClass(LivingEntity.class, box, ArenaController::isEnemy)
-                    .forEach(Entity::discard);
+            for (UUID id : memberIds) {
+                Entity e = level.getEntity(id);
+                if (e != null) e.discard();
+            }
+            maidIds.clear();
+            enemyIds.clear();
+            memberIds.clear();
             level.getEntitiesOfClass(Arrow.class, box).forEach(Entity::discard);
+            level.getEntitiesOfClass(
+                    com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone.class,
+                    box).forEach(Entity::discard);
             for (int i = 0; i < maidCount; i++) {
-                spawnMaid(level, new Vec3(center.getX() - 5.5, floorY + 1,
-                        center.getZ() + (i - (maidCount - 1) / 2.0) * 2.5));
+                EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - 12.5, floorY + 1,
+                        center.getZ() + (i - (maidCount - 1) / 2.0) * 3.5));
+                if (maid != null) {
+                    maidIds.add(maid.getUUID());
+                    memberIds.add(maid.getUUID());
+                }
             }
             EntityType<?> enemyType = ForgeRegistries.ENTITY_TYPES.getValue(enemyTypeId);
             int spawned = 0;
@@ -184,10 +205,12 @@ public final class ArenaController {
                 for (int i = 0; i < enemyCount; i++) {
                     Entity enemy = enemyType.create(level);
                     if (enemy == null) continue;
-                    enemy.setPos(center.getX() + 5.5, floorY + 1,
-                            center.getZ() + (i - (enemyCount - 1) / 2.0) * 2.5);
+                    enemy.setPos(center.getX() + 12.5, floorY + 1,
+                            center.getZ() + (i - (enemyCount - 1) / 2.0) * 3.5);
                     if (enemy instanceof Mob mob) mob.setPersistenceRequired();
                     level.addFreshEntity(enemy);
+                    enemyIds.add(enemy.getUUID());
+                    memberIds.add(enemy.getUUID());
                     spawned++;
                 }
             }
