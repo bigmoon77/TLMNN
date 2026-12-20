@@ -42,7 +42,9 @@ import java.util.UUID;
  */
 public final class ArenaController {
     public static final ArenaController INSTANCE = new ArenaController();
-    public static final int HALF = 20;
+    public static final int HALF = 40;
+    /** Arena wall/ceiling height above the floor; flying mobs cannot jump over it. */
+    public static final int WALL_HEIGHT = 60;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
     /** Full ammo stacks given per required ammo item for an arena arm weapon. */
@@ -291,6 +293,7 @@ public final class ArenaController {
         private final Set<UUID> enemyIds = new HashSet<>();
         private final Set<UUID> memberIds = new HashSet<>();
         private int episode;
+        private int lastSpawnedEnemies;
         private long episodeStartTick;
         private long resetAtTick = -1;
 
@@ -309,9 +312,11 @@ public final class ArenaController {
 
         public String id() { return id; }
         public int episode() { return episode; }
+        /** Registered enemies actually spawned by the most recent episode reset. */
+        public int spawnedEnemies() { return lastSpawnedEnemies; }
 
         private AABB arenaBox() {
-            return new AABB(center).inflate(HALF + 2, 8, HALF + 2);
+            return new AABB(center).inflate(HALF + 2, WALL_HEIGHT + 2, HALF + 2);
         }
 
         /** Arena membership for control and teleport suppression, by UUID registration. */
@@ -390,9 +395,11 @@ public final class ArenaController {
             level.getEntitiesOfClass(LivingEntity.class, box,
                     e -> isEnemy(e) && !isRegisteredCombatant(e.getUUID()))
                     .forEach(Entity::discard);
+            double spawnOffset = HALF * 0.625;
+            double spawnSpacing = 3.5 * (HALF / 20.0);
             for (int i = 0; i < maidCount; i++) {
-                EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - 12.5, floorY + 1,
-                        center.getZ() + (i - (maidCount - 1) / 2.0) * 3.5), armWeaponId);
+                EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - spawnOffset, floorY + 1,
+                        center.getZ() + (i - (maidCount - 1) / 2.0) * spawnSpacing), armWeaponId);
                 if (maid != null) {
                     maidIds.add(maid.getUUID());
                     memberIds.add(maid.getUUID());
@@ -402,17 +409,23 @@ public final class ArenaController {
             int spawned = 0;
             if (enemyType != null) {
                 for (int i = 0; i < enemyCount; i++) {
-                    Entity enemy = enemyType.create(level);
-                    if (enemy == null) continue;
-                    enemy.setPos(center.getX() + 12.5, floorY + 1,
-                            center.getZ() + (i - (enemyCount - 1) / 2.0) * 3.5);
-                    if (enemy instanceof Mob mob) mob.setPersistenceRequired();
-                    level.addFreshEntity(enemy);
-                    enemyIds.add(enemy.getUUID());
-                    memberIds.add(enemy.getUUID());
-                    spawned++;
+                    try {
+                        Entity enemy = enemyType.create(level);
+                        if (enemy == null) continue;
+                        enemy.setPos(center.getX() + spawnOffset, floorY + 1,
+                                center.getZ() + (i - (enemyCount - 1) / 2.0) * spawnSpacing);
+                        if (enemy instanceof Mob mob) mob.setPersistenceRequired();
+                        level.addFreshEntity(enemy);
+                        enemyIds.add(enemy.getUUID());
+                        memberIds.add(enemy.getUUID());
+                        spawned++;
+                    } catch (RuntimeException e) {
+                        MaidMind.LOGGER.warn("[Arena {}] enemy spawn failed for {} ({}/{})",
+                                id, enemyTypeId, i + 1, enemyCount, e);
+                    }
                 }
             }
+            lastSpawnedEnemies = spawned;
             MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} weapon={}",
                     id, episode, reason, maidCount, spawned, enemyTypeId,
                     armWeaponId == null ? "bow" : armWeaponId);

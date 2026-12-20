@@ -21,10 +21,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.entity.EntityType;
 
 /** Phase 0 debug entry point: fixed orders to the nearest maid, no NN. */
 public final class CommanderDebugCommand {
@@ -61,6 +62,11 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("arena")
                                 .executes(ctx -> arena(ctx.getSource(), "minecraft:zombie", 2))
                                 .then(Commands.literal("stop").executes(ctx -> arenaStop(ctx.getSource())))
+                                .then(Commands.literal("row")
+                                        .executes(ctx -> arenaRow(ctx.getSource(), null))
+                                        .then(Commands.argument("weaponItemId", ResourceLocationArgument.id())
+                                                .executes(ctx -> arenaRow(ctx.getSource(),
+                                                        ResourceLocationArgument.getId(ctx, "weaponItemId").toString()))))
                                 .then(Commands.argument("enemy", ResourceLocationArgument.id())
                                         .executes(ctx -> arena(ctx.getSource(),
                                                 ResourceLocationArgument.getId(ctx, "enemy").toString(), 2))
@@ -95,25 +101,168 @@ public final class CommanderDebugCommand {
         return arena(source, enemy, enemyCount, null);
     }
 
+    /**
+     * TF enemy entity ids from the ResurrectTF jar in the tm08-tm32 series.
+     * TFEntities registers tm11, tm18, tm26a, tm26b and tm26c in that range
+     * (tm04/tm05/tm07 and tm45a are outside it); the letter variants are
+     * distinct registered entity types with their own models, so each gets
+     * its own arena.
+     */
+    private static final List<String> ARENA_ROW_ENEMIES = List.of(
+            "resurrecttf:tm11",
+            "resurrecttf:tm18",
+            "resurrecttf:tm26a",
+            "resurrecttf:tm26b",
+            "resurrecttf:tm26c");
+    /** Gap in blocks between adjacent arena outer walls in a row. */
+    private static final int ARENA_ROW_GAP = 9;
+    /**
+     * Block flags for bulk arena construction: sync to clients, skip neighbor
+     * and shape updates. The shell is a closed static structure, so avoiding
+     * neighbor updates keeps large builds bounded on the server thread.
+     */
+    private static final int ARENA_BUILD_FLAGS = 2 | 16;
+
     private static int arena(CommandSourceStack source, String enemy, int enemyCount, String weapon) {
         ServerLevel level = source.getLevel();
         BlockPos center = BlockPos.containing(source.getPosition());
         int half = ArenaController.HALF;
+        ResourceLocation enemyId = ResourceLocation.tryParse(
+                enemy.contains(":") ? enemy : "minecraft:" + enemy);
+        if (enemyId == null || ForgeRegistries.ENTITY_TYPES.getValue(enemyId) == null) {
+            source.sendFailure(Component.literal("unknown enemy type: " + enemy));
+            return 0;
+        }
+        ResourceLocation weaponId = parseWeaponId(weapon);
+        if (weaponId == null && weapon != null) {
+            source.sendFailure(Component.literal("unknown weapon item: " + weapon));
+            return 0;
+        }
+        long buildMs = buildArena(level, center, half);
+        level.setDayTime(13000);
+        ArenaController.Arena arena = ArenaController.INSTANCE.start(
+                level, center, enemyId, enemyCount, 3, weaponId);
+        int spawned = arena.spawnedEnemies();
+        if (spawned < enemyCount) {
+            source.sendFailure(Component.literal("[Commander] arena enemy spawn failed: "
+                    + enemyId + " spawned=" + spawned + "/" + enemyCount));
+        }
+        final ResourceLocation armWeaponId = weaponId;
+        source.sendSuccess(() -> Component.literal(
+                "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
+                        + " height=" + ArenaController.WALL_HEIGHT + " buildMs=" + buildMs
+                        + " maids=3 enemy=" + enemyId + "x" + spawned
+                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
+                        + " episode loop on (arena stop to end). Use: maidmind commander auto on"), false);
+        return spawned > 0 ? 1 : 0;
+    }
+
+    /**
+     * Build a row of arenas along +X, one per TF enemy type in the tm08-tm32
+     * series. Each arena owns its own scoped commander and episode loop; the
+     * existing arena save/restore persists every entry in the row.
+     */
+    private static int arenaRow(CommandSourceStack source, String weapon) {
+        ServerLevel level = source.getLevel();
+        BlockPos base = BlockPos.containing(source.getPosition());
+        ResourceLocation weaponId = parseWeaponId(weapon);
+        if (weaponId == null && weapon != null) {
+            source.sendFailure(Component.literal("unknown weapon item: " + weapon));
+            return 0;
+        }
+        int half = ArenaController.HALF;
+        int arenaSize = half * 2 + 1;
+        int stride = arenaSize + ARENA_ROW_GAP;
+        List<String> centers = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        long totalBuildMs = 0;
+        int created = 0;
+        for (int i = 0; i < ARENA_ROW_ENEMIES.size(); i++) {
+            ResourceLocation enemyId = ResourceLocation.tryParse(ARENA_ROW_ENEMIES.get(i));
+            if (enemyId == null || ForgeRegistries.ENTITY_TYPES.getValue(enemyId) == null) {
+                failures.add(enemyId + " missing entity type");
+                continue;
+            }
+            BlockPos center = base.offset(i * stride, 0, 0);
+            totalBuildMs += buildArena(level, center, half);
+            ArenaController.Arena arena = ArenaController.INSTANCE.start(
+                    level, center, enemyId, 2, 3, weaponId);
+            int spawned = arena.spawnedEnemies();
+            if (spawned < 2) {
+                failures.add(enemyId + " spawned=" + spawned + "/2");
+            }
+            centers.add(enemyId + "@" + center);
+            created++;
+        }
+        if (created > 0) level.setDayTime(13000);
+        final ResourceLocation armWeaponId = weaponId;
+        final long buildMs = totalBuildMs;
+        final int arenaCount = created;
+        final String failureText = failures.isEmpty() ? "" : " failures=" + failures;
+        if (created == 0) {
+            source.sendFailure(Component.literal("[Commander] arena row created 0 arenas"
+                    + failureText));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(
+                "[Commander] arena row ready count=" + arenaCount + " centers=" + centers
+                        + " size=" + arenaSize + " height=" + ArenaController.WALL_HEIGHT
+                        + " stride=" + stride + " buildMs=" + buildMs
+                        + " maids=3 enemyCount=2 per arena"
+                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
+                        + failureText
+                        + " episode loops on (arena stop to end). Use: maidmind commander auto on"), false);
+        return 1;
+    }
+
+    private static ResourceLocation parseWeaponId(String weapon) {
+        if (weapon == null) return null;
+        ResourceLocation id = ResourceLocation.tryParse(
+                weapon.contains(":") ? weapon : "minecraft:" + weapon);
+        if (id == null || ForgeRegistries.ITEMS.getValue(id) == null) return null;
+        return id;
+    }
+
+    /**
+     * Direct block-set construction of an enclosed 81x81 arena: stone floor,
+     * 60-block glass walls, glass ceiling and scaled symmetric cover.
+     *
+     * @return elapsed construction time in milliseconds
+     */
+    private static long buildArena(ServerLevel level, BlockPos center, int half) {
+        long startNanos = System.nanoTime();
         int floorY = center.getY() - 1;
+        int wallHeight = ArenaController.WALL_HEIGHT;
+        var stone = Blocks.STONE.defaultBlockState();
+        var glass = Blocks.GLASS.defaultBlockState();
+        var air = Blocks.AIR.defaultBlockState();
+        var bricks = Blocks.STONE_BRICKS.defaultBlockState();
         for (int x = -half; x <= half; x++) {
             for (int z = -half; z <= half; z++) {
                 level.setBlock(new BlockPos(center.getX() + x, floorY, center.getZ() + z),
-                        Blocks.STONE.defaultBlockState(), 3);
-                for (int y = 1; y <= 4; y++) {
-                    BlockPos pos = new BlockPos(center.getX() + x, floorY + y, center.getZ() + z);
-                    boolean wall = Math.abs(x) == half || Math.abs(z) == half;
-                    level.setBlock(pos, wall ? Blocks.GLASS.defaultBlockState()
-                            : Blocks.AIR.defaultBlockState(), 3);
+                        stone, ARENA_BUILD_FLAGS);
+                boolean perimeter = Math.abs(x) == half || Math.abs(z) == half;
+                if (perimeter) {
+                    for (int y = 1; y < wallHeight; y++) {
+                        level.setBlock(new BlockPos(center.getX() + x, floorY + y,
+                                center.getZ() + z), glass, ARENA_BUILD_FLAGS);
+                    }
+                } else {
+                    for (int y = 1; y < wallHeight; y++) {
+                        BlockPos pos = new BlockPos(center.getX() + x, floorY + y,
+                                center.getZ() + z);
+                        if (!level.getBlockState(pos).isAir()) {
+                            level.setBlock(pos, air, ARENA_BUILD_FLAGS);
+                        }
+                    }
                 }
+                level.setBlock(new BlockPos(center.getX() + x, floorY + wallHeight,
+                        center.getZ() + z), glass, ARENA_BUILD_FLAGS);
             }
         }
-        // Cover: staggered stone-brick walls with gaps, symmetric so
-        // neither side gets a structural advantage.
+        // Cover scales with arena size: staggered stone-brick walls with gaps,
+        // symmetric so neither side gets a structural advantage.
+        int scale = Math.max(1, half / 20);
         int[][] coverWalls = {
             // x, zStart, zEnd
             {-8, -10, -3}, {-8, 3, 10},
@@ -122,10 +271,13 @@ public final class CommanderDebugCommand {
             {-14, -2, 2}, {14, -2, 2},
         };
         for (int[] wall : coverWalls) {
-            for (int z = wall[1]; z <= wall[2]; z++) {
+            int wallX = wall[0] * scale;
+            int zStart = wall[1] * scale;
+            int zEnd = wall[2] * scale;
+            for (int z = zStart; z <= zEnd; z++) {
                 for (int y = 1; y <= 3; y++) {
-                    level.setBlock(new BlockPos(center.getX() + wall[0], floorY + y,
-                            center.getZ() + z), Blocks.STONE_BRICKS.defaultBlockState(), 3);
+                    level.setBlock(new BlockPos(center.getX() + wallX, floorY + y,
+                            center.getZ() + z), bricks, ARENA_BUILD_FLAGS);
                 }
             }
         }
@@ -133,33 +285,15 @@ public final class CommanderDebugCommand {
         int[][] pillars = {{-4, -6}, {-4, 6}, {4, -6}, {4, 6}, {0, 0}};
         for (int[] pillar : pillars) {
             for (int y = 1; y <= 3; y++) {
-                level.setBlock(new BlockPos(center.getX() + pillar[0], floorY + y,
-                        center.getZ() + pillar[1]), Blocks.STONE_BRICKS.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(center.getX() + pillar[0] * scale, floorY + y,
+                        center.getZ() + pillar[1] * scale), bricks, ARENA_BUILD_FLAGS);
             }
         }
-        level.setDayTime(13000);
-        ResourceLocation enemyId = ResourceLocation.tryParse(
-                enemy.contains(":") ? enemy : "minecraft:" + enemy);
-        if (enemyId == null || ForgeRegistries.ENTITY_TYPES.getValue(enemyId) == null) {
-            source.sendFailure(Component.literal("unknown enemy type: " + enemy));
-            return 0;
-        }
-        ResourceLocation weaponId = null;
-        if (weapon != null) {
-            weaponId = ResourceLocation.tryParse(weapon.contains(":") ? weapon : "minecraft:" + weapon);
-            if (weaponId == null || ForgeRegistries.ITEMS.getValue(weaponId) == null) {
-                source.sendFailure(Component.literal("unknown weapon item: " + weapon));
-                return 0;
-            }
-        }
-        final ResourceLocation armWeaponId = weaponId;
-        ArenaController.INSTANCE.start(level, center, enemyId, enemyCount, 3, armWeaponId);
-        source.sendSuccess(() -> Component.literal(
-                "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
-                        + " maids=3 enemy=" + enemyId + "x" + enemyCount
-                        + " weapon=" + (armWeaponId == null ? "bow" : armWeaponId)
-                        + " episode loop on (arena stop to end). Use: maidmind commander auto on"), false);
-        return 1;
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        com.bigmoon77.maidmind.MaidMind.LOGGER.info(
+                "[Arena] built size={} height={} center={} in {} ms",
+                half * 2 + 1, wallHeight, center, elapsedMs);
+        return elapsedMs;
     }
 
     private static int arenaStop(CommandSourceStack source) {

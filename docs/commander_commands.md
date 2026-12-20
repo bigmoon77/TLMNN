@@ -10,7 +10,8 @@
 | `/maidmind commander clear` | 最寄りメイドの命令を解除 | 状態はCLEARED |
 | `/maidmind commander status` | 全命令の状態表示 | 種別・状態・期限・中断回数。状態: ACCEPTED/EXECUTING/COMPLETED/EXPIRED/CLEARED/INTERRUPTED/TARGET_LOST/MAID_UNAVAILABLE |
 | `/maidmind commander spawn` | 実行位置にデバッグ用メイドを生成 | 固定オーナーUUID・ホームモードON・永続化・MaidWorldData登録 |
-| `/maidmind commander arena` | 囲いアリーナ初期化 | 21x21石床＋ガラス壁、メイド3体vsゾンビ2体、夜に設定 |
+| `/maidmind commander arena` | 囲いアリーナ初期化 | 81x81石床＋高さ60ガラス壁・ガラス天井、メイド3体vsゾンビ2体、夜に設定 |
+| `/maidmind commander arena row [weaponItemId]` | TF敵種別ごとのアリーナ行を作成 (+X方向に90ブロック間隔) | tm11/tm18/tm26a/tm26b/tm26c の5種、各メイド3体vs敵2体、個別の指揮官・エピソードループ・永続化。`auto on`で全件有効、`arena stop`で全停止 |
 | `/maidmind commander auto on` | ルール指揮官を開始 | 40ティックごとに判断。敵32ブロック以内でATTACK、体力35%未満は退避、敵なしはrally隊形。判断はrun/commander_trajectory.jsonlへ記録 |
 | `/maidmind commander auto nn` | NN指揮官を開始 | run/commander_weights.jsonの重みで推論。現状は移動指示のみ（ATTACKは出せない） |
 | `/maidmind commander auto off` | 自動指揮を停止 | ルール／NN両方止まる |
