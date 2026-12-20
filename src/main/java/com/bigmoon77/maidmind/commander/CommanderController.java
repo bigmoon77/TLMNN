@@ -117,6 +117,14 @@ public final class CommanderController {
         }
         maid.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
                 new WalkTarget(destination, command.speedModifier(), command.closeEnoughDist()));
+        // WALK_TARGET alone loses to schedule/follow behaviours that also
+        // write it; drive navigation directly so the order actually moves
+        // the maid. Reissued only when navigation has no path to roughly
+        // the destination, to avoid path recalculation every tick.
+        if (maid.getNavigation().isDone()) {
+            maid.getNavigation().moveTo(destination.x, destination.y, destination.z,
+                    command.speedModifier());
+        }
         orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now, state.interruptions()));
     }
 
