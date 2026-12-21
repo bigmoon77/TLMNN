@@ -19,20 +19,40 @@ import numpy as np
 
 
 class CommanderMlp2:
-    def __init__(self, input_dim: int, hidden: int, role_count: int, seed: int = 0):
+    def __init__(self, input_dim: int, hidden, role_count: int, seed: int = 0):
         rng = np.random.default_rng(seed)
+        if isinstance(hidden, int):
+            hidden = [hidden]
+        self.hidden_layers = [int(h) for h in hidden]
+        if not self.hidden_layers:
+            raise ValueError("at least one hidden layer is required")
         self.input_dim = input_dim
-        self.hidden = hidden
+        self.hidden = self.hidden_layers[-1]
         self.role_count = role_count
-        self.W1 = rng.normal(0.0, 1.0 / math.sqrt(input_dim), (input_dim, hidden)).astype(np.float64)
-        self.b1 = np.zeros(hidden, dtype=np.float64)
-        self.Wr = rng.normal(0.0, 1.0 / math.sqrt(hidden), (hidden, role_count)).astype(np.float64)
+        self.weights = []
+        self.biases = []
+        prev = input_dim
+        for width in self.hidden_layers:
+            self.weights.append(
+                rng.normal(0.0, 1.0 / math.sqrt(prev), (prev, width)).astype(np.float64))
+            self.biases.append(np.zeros(width, dtype=np.float64))
+            prev = width
+        last = self.hidden_layers[-1]
+        self.Wr = rng.normal(0.0, 1.0 / math.sqrt(last), (last, role_count)).astype(np.float64)
         self.br = np.zeros(role_count, dtype=np.float64)
-        self.Wd = rng.normal(0.0, 0.1 / math.sqrt(hidden), (hidden, role_count * 2)).astype(np.float64)
+        self.Wd = rng.normal(0.0, 0.1 / math.sqrt(last), (last, role_count * 2)).astype(np.float64)
         self.bd = np.zeros(role_count * 2, dtype=np.float64)
 
+    def _hidden_forward(self, x: np.ndarray):
+        activations = [x]
+        h = x
+        for W, b in zip(self.weights, self.biases):
+            h = np.tanh(h @ W + b)
+            activations.append(h)
+        return activations, h
+
     def forward(self, x: np.ndarray):
-        h = np.tanh(x @ self.W1 + self.b1)
+        _, h = self._hidden_forward(x)
         logits = h @ self.Wr + self.br
         dest = (h @ self.Wd + self.bd).reshape(-1, self.role_count, 2)
         return h, logits, dest
@@ -40,7 +60,10 @@ class CommanderMlp2:
     def train(self, x, dest_target, roles, use_dest, epochs=150, lr=0.01,
               batch=128, dest_weight=5.0, seed=1):
         rng = np.random.default_rng(seed)
-        params = [self.W1, self.b1, self.Wr, self.br, self.Wd, self.bd]
+        params = []
+        for W, b in zip(self.weights, self.biases):
+            params.extend([W, b])
+        params.extend([self.Wr, self.br, self.Wd, self.bd])
         m = [np.zeros_like(p) for p in params]
         v = [np.zeros_like(p) for p in params]
         step = 0
@@ -54,7 +77,9 @@ class CommanderMlp2:
                 yb = dest_target[idx]
                 active = use_dest[idx]
                 n = len(idx)
-                h, logits, dest = self.forward(xb)
+                activations, h = self._hidden_forward(xb)
+                logits = h @ self.Wr + self.br
+                dest = (h @ self.Wd + self.bd).reshape(-1, self.role_count, 2)
 
                 probs = np.exp(logits - logits.max(axis=1, keepdims=True))
                 probs /= probs.sum(axis=1, keepdims=True)
@@ -72,21 +97,31 @@ class CommanderMlp2:
                     dpred_dest[rows, rb[rows]] = (
                         dest_weight * 2.0 * diff / (active_count * 2.0)
                     )
-                    dest_loss = float((diff ** 2).mean())
-                else:
-                    dest_loss = 0.0
                 dest_dense = dpred_dest.reshape(n, self.role_count * 2)
 
-                dh = dlogits @ self.Wr.T + dest_dense @ self.Wd.T
-                dz = dh * (1.0 - h ** 2)
-                grads = [
-                    xb.T @ dz,
-                    dz.sum(axis=0),
+                dh_last = dlogits @ self.Wr.T + dest_dense @ self.Wd.T
+                head_grads = [
                     h.T @ dlogits,
                     dlogits.sum(axis=0),
                     h.T @ dest_dense,
                     dest_dense.sum(axis=0),
                 ]
+                layer_grads = [None] * len(self.weights)
+                gh = dh_last
+                for layer in range(len(self.weights) - 1, -1, -1):
+                    h_in = activations[layer]
+                    h_out = activations[layer + 1]
+                    dz = gh * (1.0 - h_out ** 2)
+                    layer_grads[layer] = (
+                        h_in.T @ dz,
+                        dz.sum(axis=0),
+                    )
+                    if layer > 0:
+                        gh = dz @ self.weights[layer].T
+                grads = []
+                for dW, db in layer_grads:
+                    grads.extend([dW, db])
+                grads.extend(head_grads)
                 step += 1
                 for j, (param, grad) in enumerate(zip(params, grads)):
                     m[j] = 0.9 * m[j] + 0.1 * grad
@@ -96,20 +131,23 @@ class CommanderMlp2:
                     param -= lr * m_hat / (np.sqrt(v_hat) + 1e-8)
         return self
 
-    def to_dict(self, roles, feature_names, schema="commander_nn2_v3"):
-        return {
+    def to_dict(self, roles, feature_names, schema="commander_nn2_v4"):
+        out = {
             "schema": schema,
             "roles": roles,
             "feature_names": feature_names,
             "input_dim": self.input_dim,
             "hidden": self.hidden,
-            "W1": self.W1.tolist(),
-            "b1": self.b1.tolist(),
-            "Wr": self.Wr.tolist(),
-            "br": self.br.tolist(),
-            "Wd": self.Wd.tolist(),
-            "bd": self.bd.tolist(),
+            "hidden_layers": self.hidden_layers,
         }
+        for i, (W, b) in enumerate(zip(self.weights, self.biases), start=1):
+            out[f"W{i}"] = W.tolist()
+            out[f"b{i}"] = b.tolist()
+        out["Wr"] = self.Wr.tolist()
+        out["br"] = self.br.tolist()
+        out["Wd"] = self.Wd.tolist()
+        out["bd"] = self.bd.tolist()
+        return out
 
 
 def stratified_split(roles: np.ndarray, test_fraction: float, seed: int):
@@ -165,10 +203,12 @@ def evaluate(model, x, dest_target, roles, use_dest, role_names):
 
 def main():
     parser = argparse.ArgumentParser(description="Train NN commander v2 MLP")
-    parser.add_argument("--dataset", default="run/commander_nn2_dataset.json")
-    parser.add_argument("--out", default="run/commander_weights2.json")
-    parser.add_argument("--copy-tools", default="tools/commander/commander_weights2.json")
+    parser.add_argument("--dataset", default="run/commander_nn2_v4_dataset.json")
+    parser.add_argument("--out", default="run/commander_weights2_v4.json")
+    parser.add_argument("--copy-tools", default="tools/commander/commander_weights2_v4.json")
     parser.add_argument("--hidden", type=int, default=128)
+    parser.add_argument("--hidden-layers", default=None,
+                        help="comma-separated hidden widths, e.g. 512,512")
     parser.add_argument("--epochs", type=int, default=150)
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--batch", type=int, default=128)
@@ -193,7 +233,12 @@ def main():
           f"roles={roles}")
     print("distribution=" + json.dumps(dataset.get("role_distribution", {})))
 
-    model = CommanderMlp2(x.shape[1], args.hidden, len(roles), seed=args.seed)
+    if args.hidden_layers:
+        hidden = [int(part.strip()) for part in args.hidden_layers.split(",") if part.strip()]
+    else:
+        hidden = args.hidden
+    model = CommanderMlp2(x.shape[1], hidden, len(roles), seed=args.seed)
+    print(f"hidden_layers={model.hidden_layers}")
     model.train(
         x[train_idx], dest_target[train_idx], role_labels[train_idx],
         use_dest[train_idx], epochs=args.epochs, lr=args.lr,
@@ -213,7 +258,7 @@ def main():
     print("heldout_destination=" + json.dumps(heldout_metrics["destination"]))
 
     weights = model.to_dict(
-        roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v3"))
+        roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v4"))
     weights["metrics"] = {
         "train_role_accuracy": train_metrics["role_accuracy"],
         "heldout_role_accuracy": heldout_metrics["role_accuracy"],

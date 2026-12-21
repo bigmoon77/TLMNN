@@ -104,7 +104,20 @@ public final class CommanderDebugCommand {
                         .then(Commands.literal("auto")
                                 .then(Commands.literal("on").executes(ctx -> auto(ctx.getSource(), true)))
                                 .then(Commands.literal("nn").executes(ctx -> autoNn(ctx.getSource())))
-                                .then(Commands.literal("nn2").executes(ctx -> autoNn2(ctx.getSource())))
+                                .then(Commands.literal("nn2")
+                                        .executes(ctx -> autoNn2(ctx.getSource(),
+                                                NeuralCommander2.DEFAULT_DECISION_INTERVAL_TICKS,
+                                                NeuralCommander2.DEFAULT_WEIGHTS_FILE))
+                                        .then(Commands.argument("decisionTicks",
+                                                        IntegerArgumentType.integer(1, 200))
+                                                .executes(ctx -> autoNn2(ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                        NeuralCommander2.DEFAULT_WEIGHTS_FILE))
+                                                .then(Commands.argument("weightsFile",
+                                                                StringArgumentType.word())
+                                                        .executes(ctx -> autoNn2(ctx.getSource(),
+                                                                IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                StringArgumentType.getString(ctx, "weightsFile"))))))
                                 .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
     }
 
@@ -435,16 +448,17 @@ public final class CommanderDebugCommand {
         return ok ? 1 : 0;
     }
 
-    private static int autoNn2(CommandSourceStack source) {
+    private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile) {
         RuleCommander.INSTANCE.setEnabled(false);
         NeuralCommander.INSTANCE.setEnabled(false);
         boolean ok;
         long decisions;
         if (ArenaController.INSTANCE.isActive()) {
-            ok = ArenaController.INSTANCE.setNeural2Enabled(true);
+            ok = ArenaController.INSTANCE.setNeural2Enabled(true, decisionTicks, weightsFile);
             decisions = -1;
         } else {
             NeuralCommander2.INSTANCE.setEnabled(false);
+            NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile);
             ok = NeuralCommander2.INSTANCE.setEnabled(true);
             decisions = NeuralCommander2.INSTANCE.decisionIndex();
         }
@@ -452,11 +466,12 @@ public final class CommanderDebugCommand {
         final long decisionCount = decisions;
         if (success) {
             source.sendSuccess(() -> Component.literal(
-                    "[NeuralCommander2] enabled=true decisions=" + decisionCount), false);
+                    "[NeuralCommander2] enabled=true decisions=" + decisionCount
+                            + " interval=" + decisionTicks + " weights=" + weightsFile), false);
             return 1;
         }
         source.sendFailure(Component.literal(
-                "[NeuralCommander2] weights load failed: commander_weights2.json"));
+                "[NeuralCommander2] weights load failed: " + weightsFile));
         return 0;
     }
 

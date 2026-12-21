@@ -26,7 +26,9 @@ import math
 from collections import Counter
 from pathlib import Path
 
-FEATURE_SCHEMA = "commander_nn2_v3"
+FEATURE_SCHEMA_V3 = "commander_nn2_v3"
+FEATURE_SCHEMA_V4 = "commander_nn2_v4"
+FEATURE_SCHEMA = FEATURE_SCHEMA_V4
 FEATURE_NAMES = [
     "health_ratio",
     "mask_melee",
@@ -115,6 +117,28 @@ FEATURE_NAMES = [
     "squad_slot_cos",
 ]
 FEATURE_COUNT = len(FEATURE_NAMES)
+HISTORY_FEATURE_NAMES = [
+    "prev_role_engage",
+    "prev_role_engage_ranged",
+    "prev_role_retreat",
+    "prev_role_rally",
+    "prev_role_defend",
+    "prev_role_guard",
+    "prev_role_heal",
+    "prev_role_move",
+    "ticks_since_role_change",
+    "prev_dest_offset_x",
+    "prev_dest_offset_z",
+    "hp_delta_since_last_decision",
+    "damage_dealt_since_last_decision",
+    "damage_taken_since_last_decision",
+    "enemy_count_delta",
+    "previous_target_distance",
+]
+HISTORY_FEATURE_COUNT = len(HISTORY_FEATURE_NAMES)
+V4_FEATURE_NAMES = FEATURE_NAMES + HISTORY_FEATURE_NAMES
+V4_FEATURE_COUNT = len(V4_FEATURE_NAMES)
+DAMAGE_SCALE = 24.0
 CANONICAL_ROLES = [
     "engage",
     "engage-ranged",
@@ -137,6 +161,163 @@ def clamp01(value) -> float:
     if value >= 1.0:
         return 1.0
     return value
+
+
+def clamp_signed(value, limit=1.0) -> float:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(value) or value <= -limit:
+        return -limit
+    if value >= limit:
+        return limit
+    return value
+
+
+def _number(value, default=0.0) -> float:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+class _MaidHistory:
+    """Previous-decision state reconstructed per maid in decision order."""
+
+    __slots__ = (
+        "has_previous", "last_role", "role_changed_tick",
+        "previous_position", "previous_destination",
+        "previous_health", "previous_max_health",
+        "previous_enemy_count", "previous_target_distance",
+    )
+
+    def __init__(self):
+        self.has_previous = False
+        self.last_role = None
+        self.role_changed_tick = 0.0
+        self.previous_position = None
+        self.previous_destination = None
+        self.previous_health = 0.0
+        self.previous_max_health = 20.0
+        self.previous_enemy_count = 0
+        self.previous_target_distance = 1.0
+
+
+def _enemy_count(record: dict) -> int:
+    enemy_count = record.get("enemies")
+    if enemy_count is None:
+        enemy_count = len(record.get("enemyFeatures") or [])
+    try:
+        return int(enemy_count)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _history_damage(maid: dict, key: str) -> float:
+    history = maid.get("history")
+    if isinstance(history, dict) and key in history:
+        return max(0.0, _number(history.get(key), 0.0))
+    return max(0.0, _number(maid.get(key), 0.0))
+
+
+def compute_history_features(state, record: dict, maid: dict,
+                             base_features=None) -> list[float]:
+    """Compute the 16-value v4 previous-decision block.
+
+    Everything except the raw between-decision damage event counters is
+    reconstructed from the trajectory entries themselves (previous role,
+    role-change tick, destination, health, enemy count, previous target
+    distance); damage counters are read from the recorded history snapshot.
+    """
+    values = [0.0] * HISTORY_FEATURE_COUNT
+    if state is None or not state.has_previous:
+        values[8] = 1.0
+        values[9] = 0.5
+        values[10] = 0.5
+        values[11] = 0.5
+        values[12] = 0.0
+        values[13] = 0.0
+        values[14] = 0.5
+        values[15] = 1.0
+        return values
+
+    if state.last_role in CANONICAL_ROLES:
+        values[CANONICAL_ROLES.index(state.last_role)] = 1.0
+
+    tick = _number(record.get("tick"), state.role_changed_tick)
+    ticks_since = max(0.0, min(200.0, tick - state.role_changed_tick))
+    values[8] = clamp01(ticks_since / 200.0)
+
+    dx = 0.0
+    dz = 0.0
+    if state.previous_position is not None and state.previous_destination is not None:
+        dx = state.previous_destination[0] - state.previous_position[0]
+        dz = state.previous_destination[2] - state.previous_position[2]
+    values[9] = clamp01(0.5 + 0.5 * clamp_signed(dx / 16.0))
+    values[10] = clamp01(0.5 + 0.5 * clamp_signed(dz / 16.0))
+
+    health = _number(maid.get("health"), 0.0)
+    max_health = max(1.0, _number(maid.get("maxHealth"), 20.0))
+    hp_delta = (health - state.previous_health) / max(1.0, state.previous_max_health)
+    values[11] = clamp01(0.5 + 0.5 * clamp_signed(hp_delta))
+
+    dealt = _history_damage(maid, "damageDealtSinceLastDecision")
+    taken = _history_damage(maid, "damageTakenSinceLastDecision")
+    values[12] = clamp01(dealt / DAMAGE_SCALE)
+    values[13] = clamp01(taken / DAMAGE_SCALE)
+
+    enemy_delta = _enemy_count(record) - state.previous_enemy_count
+    values[14] = clamp01(0.5 + 0.5 * clamp_signed(enemy_delta / 8.0))
+
+    previous_target = state.previous_target_distance
+    if previous_target is None and base_features is not None and len(base_features) > 81:
+        previous_target = base_features[81]
+    values[15] = clamp01(previous_target)
+    return values
+
+
+def _update_history_state(state, record: dict, maid: dict,
+                          base_features=None) -> _MaidHistory:
+    if state is None:
+        state = _MaidHistory()
+    role = maid.get("role")
+    tick = _number(record.get("tick"), state.role_changed_tick)
+    if state.has_previous:
+        if role != state.last_role:
+            state.role_changed_tick = tick
+    else:
+        state.role_changed_tick = tick
+    state.has_previous = True
+    state.last_role = role
+
+    pos = maid.get("pos")
+    if isinstance(pos, (list, tuple)) and len(pos) >= 3:
+        try:
+            state.previous_position = (float(pos[0]), float(pos[1]), float(pos[2]))
+        except (TypeError, ValueError):
+            state.previous_position = None
+    else:
+        state.previous_position = None
+
+    dest = maid.get("dest")
+    if isinstance(dest, (list, tuple)) and len(dest) >= 3:
+        try:
+            state.previous_destination = (float(dest[0]), float(dest[1]), float(dest[2]))
+        except (TypeError, ValueError):
+            state.previous_destination = None
+    else:
+        state.previous_destination = None
+
+    state.previous_health = _number(maid.get("health"), 0.0)
+    state.previous_max_health = max(1.0, _number(maid.get("maxHealth"), 20.0))
+    state.previous_enemy_count = _enemy_count(record)
+    if base_features is not None and len(base_features) > 81:
+        state.previous_target_distance = clamp01(base_features[81])
+    else:
+        state.previous_target_distance = 1.0
+    return state
 
 
 def _health_ratio(maid: dict) -> float:
@@ -448,11 +629,25 @@ def destination_label(record: dict, maid: dict, role: str):
     return dx, dz, True
 
 
-def export_dataset(trajectory_path: Path):
+def _base_features(record: dict, maid: dict) -> list[float]:
+    precomputed = maid.get("nn2Features")
+    if isinstance(precomputed, list) and len(precomputed) == FEATURE_COUNT:
+        return [clamp01(v) for v in precomputed]
+    if isinstance(precomputed, list) and len(precomputed) == 82:
+        # v2 rows predate the squad slot block; append it.
+        return [clamp01(v) for v in precomputed] + build_slot_features(record, maid)
+    return build_features(record, maid)
+
+
+def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V4):
+    if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4):
+        raise ValueError(f"unsupported schema: {schema}")
+    use_history = schema == FEATURE_SCHEMA_V4
     role_counts = Counter()
     skipped_no_materials = 0
     samples = []
     total_rows = 0
+    history_states = {}
     with trajectory_path.open(encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
@@ -464,33 +659,38 @@ def export_dataset(trajectory_path: Path):
                 continue
             total_rows += 1
             for maid in record.get("maids", []):
-                if "mask" not in maid or "candidates" not in maid:
-                    skipped_no_materials += 1
-                    continue
                 role = maid.get("role")
                 if role not in CANONICAL_ROLES:
                     continue
-                precomputed = maid.get("nn2Features")
-                if isinstance(precomputed, list) and len(precomputed) == FEATURE_COUNT:
-                    features = [clamp01(v) for v in precomputed]
-                elif isinstance(precomputed, list) and len(precomputed) == 82:
-                    # v2 rows predate the squad slot block; append it.
-                    features = [clamp01(v) for v in precomputed] + build_slot_features(record, maid)
+                maid_id = maid.get("uuid")
+                has_materials = "mask" in maid and "candidates" in maid
+                base_features = _base_features(record, maid) if has_materials else None
+                state = history_states.get(maid_id) if use_history else None
+                history_features = (compute_history_features(state, record, maid, base_features)
+                                    if use_history else None)
+                if not has_materials:
+                    skipped_no_materials += 1
                 else:
-                    features = build_features(record, maid)
-                dx, dz, use_dest = destination_label(record, maid, role)
-                samples.append({
-                    "features": features,
-                    "role": role,
-                    "dest_offset": [dx, dz],
-                    "use_destination": use_dest,
-                })
-                role_counts[role] += 1
+                    features = list(base_features)
+                    if use_history:
+                        features.extend(history_features)
+                    dx, dz, use_dest = destination_label(record, maid, role)
+                    samples.append({
+                        "features": features,
+                        "role": role,
+                        "dest_offset": [dx, dz],
+                        "use_destination": use_dest,
+                    })
+                    role_counts[role] += 1
+                if use_history and maid_id is not None:
+                    history_states[maid_id] = _update_history_state(
+                        state, record, maid, base_features)
     present_roles = [role for role in CANONICAL_ROLES if role_counts.get(role, 0) > 0]
+    feature_names = V4_FEATURE_NAMES if use_history else FEATURE_NAMES
     return {
-        "schema": FEATURE_SCHEMA,
-        "feature_count": FEATURE_COUNT,
-        "feature_names": FEATURE_NAMES,
+        "schema": schema,
+        "feature_count": len(feature_names),
+        "feature_names": feature_names,
         "roles": present_roles,
         "role_distribution": {role: role_counts[role] for role in present_roles},
         "source": str(trajectory_path),
@@ -503,9 +703,11 @@ def export_dataset(trajectory_path: Path):
 def main():
     parser = argparse.ArgumentParser(description="Export NN commander v2 dataset")
     parser.add_argument("--trajectory", default="run/commander_trajectory.jsonl")
-    parser.add_argument("--output", default="run/commander_nn2_dataset.json")
+    parser.add_argument("--output", default="run/commander_nn2_v4_dataset.json")
+    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4],
+                        default=FEATURE_SCHEMA_V4)
     args = parser.parse_args()
-    dataset = export_dataset(Path(args.trajectory))
+    dataset = export_dataset(Path(args.trajectory), args.schema)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(dataset, ensure_ascii=False), encoding="utf-8")

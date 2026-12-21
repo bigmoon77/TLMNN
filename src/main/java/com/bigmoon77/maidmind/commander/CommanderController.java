@@ -89,6 +89,46 @@ public final class CommanderController {
         return orders.get(maid.getUUID()).status();
     }
 
+    /** Result of issuing an order, including whether an identical live order was kept. */
+    public record IssueResult(Status status, CommanderCommand command, boolean keptExisting) {}
+
+    /**
+     * Issue an order unless the maid still has a live order with the same role,
+     * target and destination (within 2 blocks). In that case the existing order
+     * is kept untouched and only its expiry is extended, preventing high-rate
+     * decisions from resetting execution every interval.
+     */
+    public IssueResult issueKeepIfSame(EntityMaid maid, CommanderCommand command) {
+        if (maid == null || !maid.isAlive() || maid.isRemoved()) {
+            return new IssueResult(Status.MAID_UNAVAILABLE, command, false);
+        }
+        if (!maid.getUUID().equals(command.maidUuid())) throw new IllegalArgumentException("command maidUuid mismatch");
+        OrderState current = orders.get(maid.getUUID());
+        if (current != null && !isTerminal(current.status())
+                && isSameOrder(current.command(), command)) {
+            long extendedExpiry = Math.max(current.command().expiresTick(), command.expiresTick());
+            CommanderCommand extended = extendedExpiry == current.command().expiresTick()
+                    ? current.command() : current.command().withExpiresTick(extendedExpiry);
+            putOrder(maid.getUUID(), new OrderState(extended, current.status(),
+                    current.lastWrittenTarget(), command.issuedTick(), current.interruptions()));
+            return new IssueResult(current.status(), extended, true);
+        }
+        Status status = issue(maid, command);
+        return new IssueResult(status, command, false);
+    }
+
+    private static boolean isSameOrder(CommanderCommand existing, CommanderCommand candidate) {
+        if (existing.type() != candidate.type()) return false;
+        if (!java.util.Objects.equals(existing.role(), candidate.role())) return false;
+        if (!java.util.Objects.equals(existing.followTargetUuid(), candidate.followTargetUuid())) return false;
+        if (existing.holdFire() != candidate.holdFire()) return false;
+        Vec3 existingDest = existing.destination();
+        Vec3 candidateDest = candidate.destination();
+        if (existingDest == null && candidateDest == null) return true;
+        if (existingDest == null || candidateDest == null) return false;
+        return existingDest.distanceToSqr(candidateDest) <= 4.0;
+    }
+
     public void onMaidRemoved(UUID maidUuid) {
         if (orders.remove(maidUuid) != null) publishOrders();
         bandageReadyAt.remove(maidUuid);

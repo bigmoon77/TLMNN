@@ -1,7 +1,10 @@
 import math
 import unittest
 
-from export_dataset import FEATURE_COUNT, FEATURE_NAMES, build_features, export_dataset
+from export_dataset import (
+    FEATURE_COUNT, FEATURE_NAMES, FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
+    V4_FEATURE_COUNT, V4_FEATURE_NAMES, build_features, export_dataset,
+)
 
 
 def _sample_record(role="engage", dest=None):
@@ -164,9 +167,72 @@ class ExportDatasetTests(unittest.TestCase):
             traj = Path(tmp) / "traj.jsonl"
             traj.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
             dataset = export_dataset(traj)
-        self.assertEqual(dataset["feature_count"], 85)
-        self.assertEqual(len(dataset["samples"][0]["features"]), 85)
+        self.assertEqual(dataset["feature_count"], V4_FEATURE_COUNT)
+        self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V4)
+        self.assertEqual(len(dataset["samples"][0]["features"]), V4_FEATURE_COUNT)
         self.assertAlmostEqual(dataset["samples"][0]["features"][82], 1.0 / 3.0)
+        # v3 export remains available for legacy weights.
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+            v3_dataset = export_dataset(traj, FEATURE_SCHEMA_V3)
+        self.assertEqual(v3_dataset["feature_count"], 85)
+        self.assertEqual(v3_dataset["schema"], FEATURE_SCHEMA_V3)
+
+    def test_v4_history_reconstruction_in_decision_order(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        first = _sample_record(role="rally", dest=[17.0, -60.0, 2.0])
+        first["tick"] = 1000
+        first["enemies"] = 2
+        first["maids"][0]["history"] = {
+            "damageDealtSinceLastDecision": 99.0,
+            "damageTakenSinceLastDecision": 99.0,
+        }
+        second = _sample_record(role="engage-ranged", dest=[-15.0, -60.0, 18.0])
+        second["tick"] = 1040
+        second["enemies"] = 1
+        second["maids"][0]["health"] = 8.0
+        second["maids"][0]["history"] = {
+            "damageDealtSinceLastDecision": 12.0,
+            "damageTakenSinceLastDecision": 6.0,
+        }
+        records = [first, second]
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text("\n".join(json.dumps(r) for r in records) + "\n",
+                            encoding="utf-8")
+            dataset = export_dataset(traj)
+        self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V4)
+        self.assertEqual(dataset["feature_count"], 101)
+        self.assertEqual(len(V4_FEATURE_NAMES), 101)
+        first_features = dataset["samples"][0]["features"]
+        second_features = dataset["samples"][1]["features"]
+        # First decision: neutral history block despite recorded pre-history damage.
+        self.assertEqual(first_features[85:93], [0.0] * 8)
+        self.assertAlmostEqual(first_features[93], 1.0)
+        self.assertAlmostEqual(first_features[94], 0.5)
+        self.assertAlmostEqual(first_features[95], 0.5)
+        self.assertAlmostEqual(first_features[96], 0.5)
+        self.assertAlmostEqual(first_features[97], 0.0)
+        self.assertAlmostEqual(first_features[98], 0.0)
+        self.assertAlmostEqual(first_features[99], 0.5)
+        self.assertAlmostEqual(first_features[100], 1.0)
+        # Second decision: previous role rally, 40 ticks since role start,
+        # previous destination (+16x, 0z) mapped to 1.0/0.5, hp -2/20 -> 0.45,
+        # damage 12/6 /24 -> 0.5/0.25, enemy 2->1 delta -> 0.4375, prev target dist 0.25.
+        self.assertEqual(second_features[85:93],
+                         [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+        self.assertAlmostEqual(second_features[93], 0.2)
+        self.assertAlmostEqual(second_features[94], 1.0)
+        self.assertAlmostEqual(second_features[95], 0.5)
+        self.assertAlmostEqual(second_features[96], 0.45)
+        self.assertAlmostEqual(second_features[97], 0.5)
+        self.assertAlmostEqual(second_features[98], 0.25)
+        self.assertAlmostEqual(second_features[99], 0.5 - 0.5 / 8.0)
+        self.assertAlmostEqual(second_features[100], 0.25)
 
 
 if __name__ == "__main__":

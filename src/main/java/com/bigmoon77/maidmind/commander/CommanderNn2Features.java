@@ -117,7 +117,9 @@ import java.util.UUID;
  */
 public final class CommanderNn2Features {
     public static final String SCHEMA = "commander_nn2_v3";
+    public static final String SCHEMA_V4 = "commander_nn2_v4";
     public static final int FEATURE_COUNT = 85;
+    public static final int FEATURE_COUNT_V4 = FEATURE_COUNT + CommanderNn2History.FEATURE_COUNT;
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -205,6 +207,33 @@ public final class CommanderNn2Features {
             "squad_slot_sin",
             "squad_slot_cos"
     };
+    /** v4 appends the 16-value previous-decision history block. */
+    public static final String[] FEATURE_NAMES_V4 = buildFeatureNamesV4();
+
+    private static String[] buildFeatureNamesV4() {
+        String[] names = new String[FEATURE_COUNT_V4];
+        System.arraycopy(FEATURE_NAMES, 0, names, 0, FEATURE_COUNT);
+        System.arraycopy(CommanderNn2History.FEATURE_NAMES, 0, names, FEATURE_COUNT,
+                CommanderNn2History.FEATURE_COUNT);
+        return names;
+    }
+
+    /** Append the v4 history block to the 85-value v3 vector. */
+    public static double[] appendHistory(double[] baseFeatures, double[] historyFeatures) {
+        double[] out = new double[FEATURE_COUNT_V4];
+        if (baseFeatures != null) {
+            System.arraycopy(baseFeatures, 0, out, 0,
+                    Math.min(FEATURE_COUNT, baseFeatures.length));
+        }
+        if (historyFeatures != null) {
+            for (int i = 0; i < CommanderNn2History.FEATURE_COUNT
+                    && i < historyFeatures.length; i++) {
+                out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
+            }
+        }
+        return out;
+    }
+
     private static final String[] ORDER_ROLES = {
             "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal"
     };

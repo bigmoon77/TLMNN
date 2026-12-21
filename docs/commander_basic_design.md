@@ -166,3 +166,31 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   sampling, falls/damage tracking, per-terrain stats in
   `run/commander_move_stats.json`, persistence/restore, and trajectory records
   carrying the 85-value NN2 features plus destination.
+
+## Higher decision rate and history features (2026-12-21)
+
+- `NeuralCommander2` now supports configurable decision intervals and weights
+  files: `/maidmind commander auto nn2 [decisionTicks] [weightsFile]` (defaults
+  40 ticks and `commander_weights2.json`). Arena persistence stores
+  `nn2DecisionTicks` and `nn2WeightsFile` alongside `commanderType`. Legacy v3
+  85-feature weights and the new v4 101-feature weights are both loadable, and
+  the model supports one or more hidden layers.
+- Keep-if-same order handling: at higher decision rates an unchanged NN2 order
+  (same type, role, target, hold-fire state and destination within 2 blocks)
+  keeps the live order and extends only its expiry, so execution is not reset
+  every decision.
+- Schema `commander_nn2_v4` appends 16 previous-decision values to the v3
+  block: previous role one-hot (8), ticks since role change, previous
+  destination offset (2), HP delta, damage dealt, damage taken, enemy count
+  delta, and previous target distance. `CommanderNn2History` feeds live Java
+  inference and `RuleCommander` trajectory snapshots; `export_dataset.py`
+  reconstructs the block per maid in decision order. The v4 weights use hidden
+  layers 512x512 (`commander_weights2_v4.json`, 6,827,769 bytes).
+- 8-minute 33-arena row measurements (new targeting conditions): baseline NN2
+  40-tick v3 was 95.10% wins / 1,386 episodes / 350 maid deaths; variant A
+  (v3 weights at 10 ticks with keep-if-same) was 94.99% / 1,517 / 417; variant
+  B (v4 512x512 at 40 ticks) was 92.49% / 706 / 194; variant C (v4 512x512 at
+  10 ticks) was 97.72% / 527 / 53 with many long unfinished/stalled episodes
+  and fewer completed arenas, so its higher win rate is not directly
+  comparable as throughput. Inference averaged 0.05 ms (A), 0.94 ms (B), and
+  1.06 ms (C) per maid decision in Java.

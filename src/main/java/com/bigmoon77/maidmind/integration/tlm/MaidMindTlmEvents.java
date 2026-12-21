@@ -6,6 +6,7 @@ import com.bigmoon77.maidmind.command.CommanderDebugCommand;
 import com.bigmoon77.maidmind.command.MaidRespawnCommand;
 import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.CommanderNn2History;
 import com.bigmoon77.maidmind.commander.CommanderOutcomeStats;
 import com.bigmoon77.maidmind.commander.MovementArenaStats;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
@@ -128,6 +129,7 @@ public final class MaidMindTlmEvents {
         if (event.getSource().getEntity() instanceof EntityMaid attacker) {
             CombatRewardTracker.INSTANCE.recordDamageDealt(attacker.getUUID(), event.getAmount());
             CommanderOutcomeStats.INSTANCE.onDamageDealt(attacker, victim, event.getAmount());
+            CommanderNn2History.recordDamageDealt(attacker, event.getAmount());
             if (victim instanceof net.minecraft.world.entity.monster.Enemy) {
                 int coordinatedMaids = CombatRewardTracker.INSTANCE.recordCoordinatedDamage(
                         victim.getUUID(), attacker.getUUID(), event.getAmount()
@@ -151,6 +153,7 @@ public final class MaidMindTlmEvents {
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDamageReceived(maid.getUUID(), event.getAmount());
             CommanderOutcomeStats.INSTANCE.onDamageTaken(maid, event.getAmount());
+            CommanderNn2History.recordDamageTaken(maid, event.getAmount());
             MaidMind.LOGGER.debug(
                     "[CombatReward] DamageReceived: maid={} attacker={} attackerType={} amount={}",
                     maid.getUUID(),

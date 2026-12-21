@@ -21,19 +21,24 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * NN commander v2: consumes the fixed 85-value feature vector from
- * {@link CommanderNn2Features}, predicts a role (classification)
- * and a destination offset (role-gated regression), and issues real commander
- * orders through {@link CommanderController}. Action masks are enforced; a
- * masked-out prediction falls back to the next highest-scoring valid role
- * (ultimately rally).
+ * NN commander v2: consumes the fixed feature vector from
+ * {@link CommanderNn2Features} (schema v3, 85 values, or schema v4, 101 values
+ * including the previous-decision history block from
+ * {@link CommanderNn2History}), predicts a role (classification) and a
+ * destination offset (role-gated regression), and issues real commander orders
+ * through {@link CommanderController}. Action masks are enforced; a masked-out
+ * prediction falls back to the next highest-scoring valid role (ultimately
+ * rally). Weights may contain one or more tanh hidden layers.
  *
- * <p>Loads weights exported by {@code tools/commander/train_nn2.py} from
- * {@code commander_weights2.json} in the server working directory.</p>
+ * <p>Loads weights exported by {@code tools/commander/train_nn2.py} from the
+ * configured JSON file in the server working directory (default
+ * {@code commander_weights2.json}). Legacy single-hidden v3 weights remain
+ * loadable.</p>
  */
 public final class NeuralCommander2 {
+    public static final String DEFAULT_WEIGHTS_FILE = "commander_weights2.json";
+    public static final int DEFAULT_DECISION_INTERVAL_TICKS = 40;
     public static final NeuralCommander2 INSTANCE = new NeuralCommander2(null);
-    private static final int DECISION_INTERVAL_TICKS = 40;
     private static final long ORDER_DURATION_TICKS = 80;
     private static final double ENEMY_SCAN_RADIUS = 32.0;
     private static final String[] KNOWN_ROLES = {
@@ -43,22 +48,56 @@ public final class NeuralCommander2 {
     private boolean enabled;
     private long nextDecisionTick;
     private long decisionIndex;
+    private int decisionIntervalTicks = DEFAULT_DECISION_INTERVAL_TICKS;
+    private String weightsFile = DEFAULT_WEIGHTS_FILE;
 
     private String[] roles = new String[0];
-    private int hiddenSize;
+    private String schema = CommanderNn2Features.SCHEMA;
+    private int inputFeatureCount = CommanderNn2Features.FEATURE_COUNT;
+    private int[] hiddenLayers = new int[0];
     private int roleCount;
-    private double[][] w1, wd, wr;
-    private double[] b1, bd, br;
+    private double[][][] layerWeights = new double[0][][];
+    private double[][] layerBiases = new double[0][];
+    private double[][] wr, wd;
+    private double[] br, bd;
+
+    // Server-thread-only inference timing / order-keep counters.
+    private long timingDecisions;
+    private long timingMaidDecisions;
+    private long timingFeatureNanos;
+    private long timingForwardNanos;
+    private long timingModelNanos;
+    private long keptExistingOrders;
 
     private final CommanderScope scope;
 
     public NeuralCommander2(CommanderScope scope) { this.scope = scope; }
     public CommanderScope scope() { return scope; }
+    public int decisionIntervalTicks() { return decisionIntervalTicks; }
+    public String weightsFile() { return weightsFile; }
+
+    /** Select the decision interval and weights file used on the next enable. */
+    public void configure(int decisionIntervalTicks, String weightsFile) {
+        this.decisionIntervalTicks = Math.max(1, decisionIntervalTicks);
+        this.weightsFile = weightsFile == null || weightsFile.isBlank()
+                ? DEFAULT_WEIGHTS_FILE : weightsFile;
+    }
 
     public boolean setEnabled(boolean enabled) {
         if (enabled && !loadWeights()) return false;
+        boolean wasEnabled = this.enabled;
         this.enabled = enabled;
-        MaidMind.LOGGER.info("[NeuralCommander2] enabled={} roles={}", enabled, roleCount);
+        if (!enabled && wasEnabled) logTimingSummary();
+        if (!enabled) {
+            timingDecisions = 0;
+            timingMaidDecisions = 0;
+            timingFeatureNanos = 0;
+            timingForwardNanos = 0;
+            timingModelNanos = 0;
+            keptExistingOrders = 0;
+        }
+        MaidMind.LOGGER.info("[NeuralCommander2] enabled={} roles={} interval={} weights={} schema={}",
+                enabled, roleCount, decisionIntervalTicks, weightsFile, schema);
         return true;
     }
     public boolean isEnabled() { return enabled; }
@@ -66,7 +105,7 @@ public final class NeuralCommander2 {
 
     private boolean loadWeights() {
         try {
-            Path path = Path.of("commander_weights2.json");
+            Path path = Path.of(weightsFile);
             JsonObject root = new Gson().fromJson(Files.readString(path), JsonObject.class);
             if (root == null) throw new IllegalStateException("empty weights file");
             roles = strings(root.getAsJsonArray("roles"));
@@ -78,26 +117,61 @@ public final class NeuralCommander2 {
                 }
                 if (!known) throw new IllegalStateException("unknown role " + role);
             }
-            w1 = matrix(root.getAsJsonArray("W1"));
-            b1 = vector(root.getAsJsonArray("b1"));
+            schema = root.has("schema")
+                    ? root.get("schema").getAsString() : CommanderNn2Features.SCHEMA;
+            inputFeatureCount = switch (schema) {
+                case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
+                default -> CommanderNn2Features.FEATURE_COUNT;
+            };
+            int declaredInput = root.has("input_dim") ? root.get("input_dim").getAsInt()
+                    : inputFeatureCount;
+            if (declaredInput != inputFeatureCount) {
+                throw new IllegalStateException("schema " + schema + " expects "
+                        + inputFeatureCount + " inputs but weights declare " + declaredInput);
+            }
+
+            List<double[][]> weights = new ArrayList<>();
+            List<double[]> biases = new ArrayList<>();
+            int layerIndex = 1;
+            while (root.has("W" + layerIndex)) {
+                double[][] w = matrix(root.getAsJsonArray("W" + layerIndex));
+                double[] b = vector(root.getAsJsonArray("b" + layerIndex));
+                if (!root.has("b" + layerIndex)) {
+                    throw new IllegalStateException("missing b" + layerIndex);
+                }
+                if (w.length == 0 || b.length == 0) {
+                    throw new IllegalStateException("empty layer " + layerIndex);
+                }
+                if (w.length != (layerIndex == 1 ? inputFeatureCount : weights.get(layerIndex - 2)[0].length)) {
+                    throw new IllegalStateException("layer " + layerIndex + " input dim mismatch");
+                }
+                int width = b.length;
+                for (double[] row : w) {
+                    if (row.length != width) {
+                        throw new IllegalStateException("layer " + layerIndex + " hidden dim mismatch");
+                    }
+                }
+                weights.add(w);
+                biases.add(b);
+                layerIndex++;
+            }
+            if (weights.isEmpty()) throw new IllegalStateException("no hidden layers in weights");
+            layerWeights = weights.toArray(new double[0][][]);
+            layerBiases = biases.toArray(new double[0][]);
+            hiddenLayers = new int[layerBiases.length];
+            for (int i = 0; i < layerBiases.length; i++) hiddenLayers[i] = layerBiases[i].length;
+
+            int lastHidden = hiddenLayers[hiddenLayers.length - 1];
             wr = matrix(root.getAsJsonArray("Wr"));
             br = vector(root.getAsJsonArray("br"));
             wd = matrix(root.getAsJsonArray("Wd"));
             bd = vector(root.getAsJsonArray("bd"));
-            if (w1.length != CommanderNn2Features.FEATURE_COUNT) {
-                throw new IllegalStateException("W1 input dim " + w1.length
-                        + " != " + CommanderNn2Features.FEATURE_COUNT);
-            }
-            hiddenSize = b1.length;
             roleCount = roles.length;
-            if (wr.length != hiddenSize || br.length != roleCount) {
+            if (wr.length != lastHidden || br.length != roleCount) {
                 throw new IllegalStateException("role head dimension mismatch");
             }
-            if (wd.length != hiddenSize || bd.length != roleCount * 2) {
+            if (wd.length != lastHidden || bd.length != roleCount * 2) {
                 throw new IllegalStateException("destination head dimension mismatch");
-            }
-            for (double[] row : w1) {
-                if (row.length != hiddenSize) throw new IllegalStateException("W1 hidden dim mismatch");
             }
             for (double[] row : wr) {
                 if (row.length != roleCount) throw new IllegalStateException("Wr dim mismatch");
@@ -105,11 +179,13 @@ public final class NeuralCommander2 {
             for (double[] row : wd) {
                 if (row.length != roleCount * 2) throw new IllegalStateException("Wd dim mismatch");
             }
-            MaidMind.LOGGER.info("[NeuralCommander2] weights loaded: hidden={} roles={}",
-                    hiddenSize, List.of(roles));
+            MaidMind.LOGGER.info(
+                    "[NeuralCommander2] weights loaded: file={} schema={} inputs={} hidden={} roles={}",
+                    weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles));
             return true;
         } catch (Exception e) {
-            MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed: {}", e.toString());
+            MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
+                    weightsFile, e.toString());
             return false;
         }
     }
@@ -134,7 +210,7 @@ public final class NeuralCommander2 {
         if (!enabled || server == null) return;
         long now = server.overworld().getGameTime();
         if (now < nextDecisionTick) return;
-        nextDecisionTick = now + DECISION_INTERVAL_TICKS;
+        nextDecisionTick = now + decisionIntervalTicks;
         for (ServerLevel level : server.getAllLevels()) decide(level, now);
     }
 
@@ -189,6 +265,7 @@ public final class NeuralCommander2 {
                         maid.getUUID(), e.toString());
             }
         }
+        timingDecisions++;
         decisionIndex++;
         CommanderOutcomeStats.INSTANCE.endDecision();
     }
@@ -196,19 +273,43 @@ public final class NeuralCommander2 {
     private void issueForMaid(EntityMaid maid, List<EntityMaid> maids,
                               List<LivingEntity> enemies, LivingEntity squadTarget,
                               CommanderFeatures.DecisionFeatures decisionFeatures, long now) {
-        double[] x = CommanderNn2Features.build(
+        long maidStart = System.nanoTime();
+        long featureStart = maidStart;
+        int livingEnemies = 0;
+        if (enemies != null) {
+            for (LivingEntity enemy : enemies) {
+                if (enemy != null && enemy.isAlive() && !enemy.isRemoved()) livingEnemies++;
+            }
+        }
+        CommanderNn2History.Snapshot history = null;
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
+            history = CommanderNn2History.snapshot(maid, now, livingEnemies);
+        }
+        double[] baseX = CommanderNn2Features.build(
                 maid, maids, enemies, decisionFeatures,
                 squadTarget == null ? null : squadTarget.getUUID());
-        double[] h = new double[hiddenSize];
-        for (int j = 0; j < hiddenSize; j++) {
-            double sum = b1[j];
-            for (int k = 0; k < x.length; k++) sum += x[k] * w1[k][j];
-            h[j] = Math.tanh(sum);
+        double[] x = history == null ? baseX
+                : CommanderNn2Features.appendHistory(baseX, history.features);
+        long featureNanos = System.nanoTime() - featureStart;
+
+        long forwardStart = System.nanoTime();
+        double[] h = x;
+        for (int layer = 0; layer < layerWeights.length; layer++) {
+            double[][] w = layerWeights[layer];
+            double[] b = layerBiases[layer];
+            int width = b.length;
+            double[] next = new double[width];
+            for (int j = 0; j < width; j++) {
+                double sum = b[j];
+                for (int k = 0; k < h.length; k++) sum += h[k] * w[k][j];
+                next[j] = Math.tanh(sum);
+            }
+            h = next;
         }
         double[] logits = new double[roleCount];
         for (int r = 0; r < roleCount; r++) {
             double sum = br[r];
-            for (int j = 0; j < hiddenSize; j++) sum += h[j] * wr[j][r];
+            for (int j = 0; j < h.length; j++) sum += h[j] * wr[j][r];
             logits[r] = sum;
         }
         Integer[] order = new Integer[roleCount];
@@ -237,7 +338,7 @@ public final class NeuralCommander2 {
         double[] destOffsets = new double[2];
         for (int k = 0; k < 2; k++) {
             double sum = bd[chosen * 2 + k];
-            for (int j = 0; j < hiddenSize; j++) {
+            for (int j = 0; j < h.length; j++) {
                 sum += h[j] * wd[j][chosen * 2 + k];
             }
             double value = Double.isFinite(sum) ? Math.max(-4.0, Math.min(4.0, sum)) : 0.0;
@@ -246,6 +347,8 @@ public final class NeuralCommander2 {
         Vec3 dest = new Vec3(maid.getX() + destOffsets[0] * 16.0,
                 maid.getY(), maid.getZ() + destOffsets[1] * 16.0);
         dest = decisionFeatures.snapDestination(maid, role, dest);
+        long forwardNanos = System.nanoTime() - forwardStart;
+        long policyInferenceNanos = System.nanoTime() - maidStart;
 
         CommanderCommand command;
         switch (role) {
@@ -280,8 +383,41 @@ public final class NeuralCommander2 {
                     maid.getUUID(), now, ORDER_DURATION_TICKS).withRole("heal");
             default -> command = rallyCommand(maid, dest, now).withRole("rally");
         }
-        CommanderController.INSTANCE.issue(maid, command);
-        CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, command);
+        CommanderController.IssueResult issueResult =
+                CommanderController.INSTANCE.issueKeepIfSame(maid, command);
+        if (issueResult.keptExisting()) keptExistingOrders++;
+        CommanderCommand effective = issueResult.command();
+        CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, effective);
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
+            CommanderNn2History.recordDecision(maid, role, effective.destination(),
+                    now, livingEnemies, baseX);
+        }
+
+        timingMaidDecisions++;
+        timingFeatureNanos += Math.max(0L, featureNanos);
+        timingForwardNanos += Math.max(0L, forwardNanos);
+        timingModelNanos += Math.max(0L, policyInferenceNanos);
+    }
+
+    private void logTimingSummary() {
+        if (timingMaidDecisions <= 0) return;
+        double featureMs = timingFeatureNanos / 1_000_000.0 / timingMaidDecisions;
+        double forwardMs = timingForwardNanos / 1_000_000.0 / timingMaidDecisions;
+        double perMaidMs = timingModelNanos / 1_000_000.0 / timingMaidDecisions;
+        double perDecisionMs = timingDecisions == 0 ? 0.0
+                : timingModelNanos / 1_000_000.0 / timingDecisions;
+        MaidMind.LOGGER.info(
+                "[NeuralCommander2] timing scope={} weights={} schema={} hidden={} interval={} "
+                        + "decisions={} maidDecisions={} avgFeatureMs={} avgForwardMs={} "
+                        + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={}",
+                scope == null ? "global" : scope.id(), weightsFile, schema,
+                java.util.Arrays.toString(hiddenLayers), decisionIntervalTicks,
+                timingDecisions, timingMaidDecisions,
+                String.format(java.util.Locale.ROOT, "%.4f", featureMs),
+                String.format(java.util.Locale.ROOT, "%.4f", forwardMs),
+                String.format(java.util.Locale.ROOT, "%.4f", perMaidMs),
+                String.format(java.util.Locale.ROOT, "%.4f", perDecisionMs),
+                keptExistingOrders);
     }
 
     private CommanderCommand rallyCommand(EntityMaid maid, Vec3 dest, long now) {

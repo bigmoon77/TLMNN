@@ -187,6 +187,7 @@ public final class ArenaController {
         }
         arenas.clear();
         forcedChunkRefs.clear();
+        CommanderNn2History.clear();
         save();
         CommanderOutcomeStats.INSTANCE.onArenasStopped();
         long tick = server == null ? 0L : server.overworld().getGameTime();
@@ -208,6 +209,11 @@ public final class ArenaController {
      * (leaving all arenas on their previous commander) when weights fail to load.
      */
     public boolean setNeural2Enabled(boolean enabled) {
+        return setNeural2Enabled(enabled, NeuralCommander2.DEFAULT_DECISION_INTERVAL_TICKS,
+                NeuralCommander2.DEFAULT_WEIGHTS_FILE);
+    }
+
+    public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile) {
         if (!enabled) {
             for (Arena arena : arenas) {
                 if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
@@ -218,6 +224,7 @@ public final class ArenaController {
         boolean ok = true;
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
+            arena.neuralCommander.configure(decisionIntervalTicks, weightsFile);
             if (!arena.neuralCommander.setEnabled(true)) {
                 ok = false;
                 break;
@@ -264,6 +271,10 @@ public final class ArenaController {
                                     : a.commander.isEnabled() || a.neuralCommander.isEnabled())
                     .append(",\"commanderType\":\"")
                     .append(a.neuralCommander.isEnabled() ? "nn2" : "rule")
+                    .append("\",\"nn2DecisionTicks\":")
+                    .append(a.neuralCommander.decisionIntervalTicks())
+                    .append(",\"nn2WeightsFile\":\"")
+                    .append(a.neuralCommander.weightsFile().replace("\\", "\\\\").replace("\"", "\\\""))
                     .append("\"}");
         }
         json.append("]}");
@@ -322,6 +333,13 @@ public final class ArenaController {
                     String commanderType = obj.has("commanderType")
                             ? obj.get("commanderType").getAsString() : "rule";
                     if ("nn2".equals(commanderType)) {
+                        int nn2Ticks = obj.has("nn2DecisionTicks")
+                                ? obj.get("nn2DecisionTicks").getAsInt()
+                                : NeuralCommander2.DEFAULT_DECISION_INTERVAL_TICKS;
+                        String nn2Weights = obj.has("nn2WeightsFile")
+                                ? obj.get("nn2WeightsFile").getAsString()
+                                : NeuralCommander2.DEFAULT_WEIGHTS_FILE;
+                        arena.neuralCommander.configure(nn2Ticks, nn2Weights);
                         if (!arena.neuralCommander.setEnabled(true)) {
                             arena.commander.setEnabled(true);
                         }

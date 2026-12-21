@@ -171,6 +171,17 @@ public final class RuleCommander {
             command = command.withRole(role);
             CommanderController.Status status = CommanderController.INSTANCE.issue(maid, command);
             CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, command);
+            int livingEnemies = 0;
+            for (LivingEntity enemy : enemies) {
+                if (enemy != null && enemy.isAlive() && !enemy.isRemoved()) livingEnemies++;
+            }
+            CommanderNn2History.Snapshot history =
+                    CommanderNn2History.snapshot(maid, now, livingEnemies);
+            double[] nn2Features = CommanderNn2Features.build(
+                    maid, maids, enemies, features,
+                    target == null ? null : target.getUUID());
+            CommanderNn2History.recordDecision(maid, role, command.destination(),
+                    now, livingEnemies, nn2Features);
             if (i > 0) record.append(',');
             record.append("{\"uuid\":\"").append(maid.getUUID()).append('"')
                     .append(",\"pos\":").append(vec(maid.position()))
@@ -181,15 +192,37 @@ public final class RuleCommander {
                     .append(",\"dest\":").append(command.destination() == null ? "null" : vec(command.destination()))
                     .append(",\"status\":\"").append(status).append('"')
                     .append(",\"mask\":").append(features.maskJson(maid.getUUID()));
-            double[] nn2Features = CommanderNn2Features.build(
-                    maid, maids, enemies, features,
-                    target == null ? null : target.getUUID());
             record.append(",\"nn2Features\":[");
             for (int f = 0; f < nn2Features.length; f++) {
                 if (f > 0) record.append(',');
                 record.append(nn2Features[f]);
             }
             record.append(']');
+            // v4 previous-decision history snapshot (raw values plus the
+            // Java-computed 16-value feature block). export_dataset.py
+            // reconstructs the block per maid in decision order and only uses
+            // the raw event damage counters here.
+            record.append(",\"history\":{\"previousRole\":")
+                    .append(history.previousRole == null ? "null"
+                            : "\"" + history.previousRole + "\"")
+                    .append(",\"ticksSinceRoleChange\":").append(history.ticksSinceRoleChange)
+                    .append(",\"previousDestinationOffset\":[")
+                    .append(history.previousDestOffsetXBlocks).append(',')
+                    .append(history.previousDestOffsetZBlocks).append(']')
+                    .append(",\"hpDelta\":").append(history.hpDelta)
+                    .append(",\"damageDealtSinceLastDecision\":")
+                    .append(history.damageDealtSinceLastDecision)
+                    .append(",\"damageTakenSinceLastDecision\":")
+                    .append(history.damageTakenSinceLastDecision)
+                    .append(",\"enemyCountDelta\":").append(history.enemyCountDelta)
+                    .append(",\"previousTargetDistance\":")
+                    .append(history.previousTargetDistanceNorm)
+                    .append(",\"features\":[");
+            for (int f = 0; f < history.features.length; f++) {
+                if (f > 0) record.append(',');
+                record.append(history.features[f]);
+            }
+            record.append("]}");
             if (features.arena()) {
                 record.append(",\"candidates\":").append(features.candidatesJson(maid.getUUID()));
             }
