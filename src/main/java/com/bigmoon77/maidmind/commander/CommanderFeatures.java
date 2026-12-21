@@ -51,7 +51,14 @@ public final class CommanderFeatures {
                            boolean walkable, double exposure,
                            double rangedExposure, double meleeThreat,
                            double distEnemy, boolean losToTarget) {}
-    public static volatile java.util.List<CellView> lastCells = java.util.List.of();
+    /** Server-thread-published immutable snapshot for client debug rendering. */
+    private static volatile List<CellView> cellsSnapshot = List.of();
+
+    /** Immutable snapshot of the last computed arena cell grid. */
+    public static List<CellView> cellsSnapshot() {
+        return cellsSnapshot;
+    }
+
     public static final double CELL_SIZE_PUBLIC = 3.0;
     private static final int CELL_SIZE = 3;
     /** Rough walking speed used for path-time estimates (blocks per tick). */
@@ -498,7 +505,7 @@ public final class CommanderFeatures {
         List<EnemyFeature> enemyFeatures = arena
                 ? buildEnemyFeatures(enemies, squadCentroid) : List.of();
         CellGrid grid = arena ? CellGrid.build(level, scope, enemies) : null;
-        if (grid != null) lastCells = grid.views();
+        if (grid != null) cellsSnapshot = grid.views();
 
         Map<UUID, MaidFeature> perMaid = new LinkedHashMap<>();
         for (EntityMaid maid : maids) {
@@ -855,7 +862,7 @@ public final class CommanderFeatures {
                         c.walkable(), c.exposure(), c.rangedExposure(),
                         c.meleeThreat(), c.distEnemy(), c.losToTarget()));
             }
-            return out;
+            return List.copyOf(out);
         }
 
         /**

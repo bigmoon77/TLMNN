@@ -33,7 +33,13 @@ public final class CommanderController {
 
     public record OrderState(CommanderCommand command, Status status, Vec3 lastWrittenTarget, long updatedTick, int interruptions) {}
 
+    /** Server-thread authoring map. Never read directly by client renderers. */
     private final Map<UUID, OrderState> orders = new HashMap<>();
+    /**
+     * Immutable snapshot of {@link #orders}, published on the server thread
+     * after every mutation and read lock-free by client debug rendering.
+     */
+    private volatile Map<UUID, OrderState> ordersSnapshot = Map.of();
     /** Per-maid tick when the next TF bandage may finish its 14-tick use. */
     private final Map<UUID, Long> bandageReadyAt = new HashMap<>();
     private static final long BANDAGE_USE_TICKS = 14;
@@ -42,13 +48,29 @@ public final class CommanderController {
     private CommanderController() {}
 
     public void initialize(MinecraftServer server) { this.server = server; }
-    public void clear() { orders.clear(); bandageReadyAt.clear(); server = null; }
-    public Optional<OrderState> state(UUID maidUuid) { return Optional.ofNullable(orders.get(maidUuid)); }
-    public Map<UUID, OrderState> states() { return Map.copyOf(orders); }
+    public void clear() {
+        orders.clear();
+        ordersSnapshot = Map.of();
+        bandageReadyAt.clear();
+        server = null;
+    }
+    public Optional<OrderState> state(UUID maidUuid) {
+        return Optional.ofNullable(ordersSnapshot.get(maidUuid));
+    }
+    public Map<UUID, OrderState> states() { return ordersSnapshot; }
     /** True while the maid still has a non-terminal commander order. */
     public boolean hasActiveOrder(UUID maidUuid) {
-        OrderState state = orders.get(maidUuid);
+        OrderState state = ordersSnapshot.get(maidUuid);
         return state != null && !isTerminal(state.status());
+    }
+
+    private void putOrder(UUID maidUuid, OrderState state) {
+        orders.put(maidUuid, state);
+        publishOrders();
+    }
+
+    private void publishOrders() {
+        ordersSnapshot = Map.copyOf(orders);
     }
 
     public Status issue(EntityMaid maid, CommanderCommand command) {
@@ -56,18 +78,21 @@ public final class CommanderController {
         if (!maid.getUUID().equals(command.maidUuid())) throw new IllegalArgumentException("command maidUuid mismatch");
         releaseOwnedWalkTarget(maid);
         if (command.type() == CommanderCommand.Type.CLEAR) {
-            orders.put(maid.getUUID(), new OrderState(command, Status.CLEARED, null, command.issuedTick(), 0));
+            putOrder(maid.getUUID(), new OrderState(command, Status.CLEARED, null, command.issuedTick(), 0));
             return Status.CLEARED;
         }
         if (command.type() == CommanderCommand.Type.HOLD) {
             maid.getNavigation().stop();
         }
-        orders.put(maid.getUUID(), new OrderState(command, Status.ACCEPTED, null, command.issuedTick(), 0));
+        putOrder(maid.getUUID(), new OrderState(command, Status.ACCEPTED, null, command.issuedTick(), 0));
         apply(maid, command.issuedTick());
         return orders.get(maid.getUUID()).status();
     }
 
-    public void onMaidRemoved(UUID maidUuid) { orders.remove(maidUuid); bandageReadyAt.remove(maidUuid); }
+    public void onMaidRemoved(UUID maidUuid) {
+        if (orders.remove(maidUuid) != null) publishOrders();
+        bandageReadyAt.remove(maidUuid);
+    }
 
     public void tick() {
         if (server == null || orders.isEmpty()) return;
@@ -80,11 +105,13 @@ public final class CommanderController {
             EntityMaid maid = findMaid(entry.getKey());
             if (maid == null) {
                 entry.setValue(new OrderState(state.command(), Status.MAID_UNAVAILABLE, state.lastWrittenTarget(), now, state.interruptions()));
+                publishOrders();
                 continue;
             }
             if (now >= state.command().expiresTick()) {
                 releaseOwnedWalkTarget(maid);
                 entry.setValue(new OrderState(state.command(), Status.EXPIRED, null, now, state.interruptions()));
+                publishOrders();
                 continue;
             }
             apply(maid, now);
@@ -98,7 +125,7 @@ public final class CommanderController {
         if (command.type() == CommanderCommand.Type.HOLD) {
             // Do not fight the existing AI every tick; HOLD only released our
             // own walk target at issue time. Survival behaviour may override.
-            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
             return;
         }
         if (command.type() == CommanderCommand.Type.ATTACK) {
@@ -106,7 +133,7 @@ public final class CommanderController {
                     ? level.getEntity(command.followTargetUuid()) : null;
             if (!(targetEntity instanceof LivingEntity target) || !target.isAlive()
                     || !ArenaController.INSTANCE.isRegisteredTargetFor(maid, target)) {
-                orders.put(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
+                putOrder(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
                 return;
             }
             TaskManager.findTask(new ResourceLocation("touhou_little_maid", "attack"))
@@ -138,7 +165,7 @@ public final class CommanderController {
                         fireRanged(maid, target, held);
                     }
                 }
-                orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, firingPos, now, state.interruptions()));
+                putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, firingPos, now, state.interruptions()));
                 return;
             }
             // TLM attack task alone does not close distance reliably for
@@ -154,7 +181,7 @@ public final class CommanderController {
                 maid.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 maid.doHurtTarget(target);
             }
-            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, target.position(), now, state.interruptions()));
             return;
         }
         if (command.type() == CommanderCommand.Type.DEFEND) {
@@ -166,7 +193,7 @@ public final class CommanderController {
                     && !maid.isUsingItem()) {
                 maid.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
             }
-            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING,
+            putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING,
                     threat != null ? threat.position() : null, now, state.interruptions()));
             return;
         }
@@ -191,14 +218,14 @@ public final class CommanderController {
             } else {
                 maid.getNavigation().stop();
             }
-            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, post, now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, post, now, state.interruptions()));
             return;
         }
         if (command.type() == CommanderCommand.Type.HEAL) {
             if (maid.getHealth() >= maid.getMaxHealth() && !maid.isUsingItem()) {
                 bandageReadyAt.remove(maid.getUUID());
                 equipWeapon(maid, false);
-                orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
+                putOrder(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
                 return;
             }
             maid.getNavigation().stop();
@@ -209,23 +236,23 @@ public final class CommanderController {
                     if (now >= readyAt) {
                         applyBandageHeal(maid, now);
                     }
-                    orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
+                    putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
                     return;
                 }
                 if (!equipFood(maid)) {
                     equipWeapon(maid, false);
-                    orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
+                    putOrder(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
                     return;
                 }
                 maid.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
             }
-            orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, null, now, state.interruptions()));
             return;
         }
         Vec3 destination = resolveDestination(maid, command);
         if (destination == null) {
             releaseOwnedWalkTarget(maid);
-            orders.put(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.TARGET_LOST, null, now, state.interruptions()));
             return;
         }
         double arriveDist = Math.max(1.0, command.closeEnoughDist() + 0.5);
@@ -234,7 +261,7 @@ public final class CommanderController {
             MaidMind.LOGGER.info("[Commander] order completed: maid={} pos={} dest={} dist={}",
                     maid.getUUID(), maid.position(), destination, maid.position().distanceTo(destination));
             releaseOwnedWalkTarget(maid);
-            orders.put(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
+            putOrder(maid.getUUID(), new OrderState(command, Status.COMPLETED, null, now, state.interruptions()));
             return;
         }
         Optional<WalkTarget> current = maid.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
@@ -250,7 +277,7 @@ public final class CommanderController {
                         maid.getUUID(), command.commandId(), interruptions);
             }
             state = new OrderState(command, Status.INTERRUPTED, state.lastWrittenTarget(), now, interruptions);
-            orders.put(maid.getUUID(), state);
+            putOrder(maid.getUUID(), state);
         }
         maid.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
                 new WalkTarget(destination, command.speedModifier(), command.closeEnoughDist()));
@@ -262,7 +289,7 @@ public final class CommanderController {
             maid.getNavigation().moveTo(destination.x, destination.y, destination.z,
                     command.speedModifier());
         }
-        orders.put(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now, state.interruptions()));
+        putOrder(maid.getUUID(), new OrderState(command, Status.EXECUTING, destination, now, state.interruptions()));
     }
 
     private LivingEntity resolveThreat(EntityMaid maid, CommanderCommand command) {

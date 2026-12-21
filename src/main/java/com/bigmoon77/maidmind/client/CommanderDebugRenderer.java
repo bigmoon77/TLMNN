@@ -60,8 +60,11 @@ public final class CommanderDebugRenderer {
         if (!enabled || event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
+        // Read each server-published immutable snapshot exactly once per frame
+        // so one frame never mixes two publication generations.
         var states = CommanderController.INSTANCE.states();
-        if (states.isEmpty() && (cellMode == 0 || CommanderFeatures.lastCells.isEmpty())) return;
+        var cells = CommanderFeatures.cellsSnapshot();
+        if (states.isEmpty() && (cellMode == 0 || cells.isEmpty())) return;
 
         Map<UUID, Entity> entities = new HashMap<>();
         for (Entity e : minecraft.level.entitiesForRendering()) entities.put(e.getUUID(), e);
@@ -129,7 +132,7 @@ public final class CommanderDebugRenderer {
                         new float[]{0.3F, 0.6F, 1.0F});
             }
         }
-        if (cellMode != 0) drawCells(lines, matrix);
+        if (cellMode != 0) drawCells(lines, matrix, cells);
         pose.popPose();
         minecraft.renderBuffers().bufferSource().endBatch(RenderType.lines());
         RenderSystem.lineWidth(1.0F);
@@ -152,9 +155,10 @@ public final class CommanderDebugRenderer {
                 .color(c[0], c[1], c[2], 1.0F).normal((float) n.x, (float) n.y, (float) n.z).endVertex();
     }
 
-    private static void drawCells(VertexConsumer lines, org.joml.Matrix4f matrix) {
+    private static void drawCells(VertexConsumer lines, org.joml.Matrix4f matrix,
+                                  java.util.List<CommanderFeatures.CellView> cells) {
         double half = CommanderFeatures.CELL_SIZE_PUBLIC / 2.0 - 0.05;
-        for (CommanderFeatures.CellView cell : CommanderFeatures.lastCells) {
+        for (CommanderFeatures.CellView cell : cells) {
             double y = cell.centerY() - 0.45;
             float r, g, b;
             if (!cell.walkable()) {
