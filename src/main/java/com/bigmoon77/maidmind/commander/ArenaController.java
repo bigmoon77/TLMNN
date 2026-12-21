@@ -820,17 +820,21 @@ public final class ArenaController {
             Vec3 maidPos = maid.position();
             double maidRelX = maidPos.x - center.getX();
             double maidRelZ = maidPos.z - center.getZ();
+            AABB box = arenaBox();
             for (int attempt = 0; attempt < 80; attempt++) {
                 int x = moveRandom.nextInt(range * 2 + 1) - range;
                 int z = moveRandom.nextInt(range * 2 + 1) - range;
+                double destinationX = center.getX() + x + 0.5;
+                double destinationZ = center.getZ() + z + 0.5;
+                // Arena edge-ring cells cause stuck behavior; never sample them.
+                if (CommanderFeatures.isArenaEdgeCell(box, destinationX, destinationZ)) continue;
                 double dx = x + 0.5 - maidRelX;
                 double dz = z + 0.5 - maidRelZ;
                 double distSq = dx * dx + dz * dz;
                 if (distSq < 64.0 || distSq > 1024.0) continue;
                 int surfaceY = findMovementSurfaceY(level, floorY, x, z, maxExtra);
                 if (surfaceY == Integer.MIN_VALUE) continue;
-                return new Vec3(center.getX() + x + 0.5, surfaceY + 1,
-                        center.getZ() + z + 0.5);
+                return new Vec3(destinationX, surfaceY + 1, destinationZ);
             }
             return null;
         }

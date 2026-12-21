@@ -463,6 +463,8 @@ public final class CommanderFeatures {
             new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong KEPT_UNREACHABLE_DESTINATIONS =
             new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong EDGE_SNAPPED_DESTINATIONS =
+            new java.util.concurrent.atomic.AtomicLong();
 
     static long snappedDestinationCount() {
         return SNAPPED_DESTINATIONS.get();
@@ -470,6 +472,34 @@ public final class CommanderFeatures {
 
     static long keptUnreachableDestinationCount() {
         return KEPT_UNREACHABLE_DESTINATIONS.get();
+    }
+
+    /** Snaps counted above whose original destination cell was on the arena edge ring. */
+    static long edgeSnappedDestinationCount() {
+        return EDGE_SNAPPED_DESTINATIONS.get();
+    }
+
+    /**
+     * True when the world position falls in the outermost ring of cells of the
+     * arena cell grid (cells touching the arena box border). Edge cells still
+     * describe terrain in the feature grid and visualization; only destination
+     * selection treats them as invalid.
+     */
+    public static boolean isArenaEdgeCell(AABB box, double x, double z) {
+        double width = box.maxX - box.minX;
+        double depth = box.maxZ - box.minZ;
+        int countX = Math.max(1, (int) Math.floor(width / CELL_SIZE));
+        int countZ = Math.max(1, (int) Math.floor(depth / CELL_SIZE));
+        double originX = box.minX + (width - countX * CELL_SIZE) * 0.5;
+        double originZ = box.minZ + (depth - countZ * CELL_SIZE) * 0.5;
+        int gx = (int) Math.floor((x - originX) / CELL_SIZE);
+        int gz = (int) Math.floor((z - originZ) / CELL_SIZE);
+        if (gx < 0 || gx >= countX || gz < 0 || gz >= countZ) return false;
+        return isEdgeCell(gx, gz, countX, countZ);
+    }
+
+    private static boolean isEdgeCell(int gx, int gz, int countX, int countZ) {
+        return gx == 0 || gz == 0 || gx == countX - 1 || gz == countZ - 1;
     }
 
     /**
@@ -865,13 +895,18 @@ public final class CommanderFeatures {
             return List.copyOf(out);
         }
 
+        private boolean isEdge(Cell cell) {
+            return isEdgeCell(cell.gridX(), cell.gridZ(), countX, countZ);
+        }
+
         /**
          * Destination reachability filter: a destination already inside a
-         * walkable cell reachable from the maid's start cell is kept. Any
-         * other destination (non-walkable cell, unreachable cell, or outside
-         * the arena box) snaps to the nearest reachable walkable cell center.
-         * When no reachable cell exists the original destination is kept and
-         * counted/logged.
+         * walkable non-edge cell reachable from the maid's start cell is kept.
+         * Any other destination (non-walkable cell, unreachable cell, arena
+         * edge-ring cell, or outside the arena box) snaps to the nearest
+         * reachable walkable non-edge cell center. When no such cell exists
+         * the original destination is kept and counted/logged. Edge cells
+         * remain present in the feature grid and visualization.
          */
         private Vec3 snapDestination(EntityMaid maid, String source, Vec3 destination) {
             Cell start = startCell(maid);
@@ -884,13 +919,14 @@ public final class CommanderFeatures {
             }
             boolean[] reachable = reachableFrom(start);
             Cell current = cellAt(destination.x, destination.z);
-            if (current != null && current.walkable() && reachable[index(current)]) {
+            boolean edgeSource = current != null && isEdge(current);
+            if (current != null && !edgeSource && current.walkable() && reachable[index(current)]) {
                 return destination;
             }
             Cell best = null;
             double bestDistance = INF;
             for (Cell cell : cells) {
-                if (!cell.walkable() || !reachable[index(cell)]) continue;
+                if (isEdge(cell) || !cell.walkable() || !reachable[index(cell)]) continue;
                 double dx = cell.centerX() - destination.x;
                 double dz = cell.centerZ() - destination.z;
                 double distance = dx * dx + dz * dz;
@@ -902,16 +938,25 @@ public final class CommanderFeatures {
             if (best == null) {
                 long count = KEPT_UNREACHABLE_DESTINATIONS.incrementAndGet();
                 MaidMind.LOGGER.warn(
-                        "[CommanderFeatures] no reachable cell for destination, keeping original source={} maid={} dest=({},{},{}) keptUnreachable={}",
-                        source, maid.getUUID(), destination.x, destination.y, destination.z, count);
+                        "[CommanderFeatures] no reachable non-edge cell for destination, keeping original source={} maid={} dest=({},{},{}) edgeSource={} keptUnreachable={}",
+                        source, maid.getUUID(), destination.x, destination.y, destination.z,
+                        edgeSource, count);
                 return destination;
             }
             Vec3 snapped = new Vec3(best.centerX(), centerY, best.centerZ());
             long count = SNAPPED_DESTINATIONS.incrementAndGet();
-            MaidMind.LOGGER.debug(
-                    "[CommanderFeatures] destination snapped source={} maid={} from=({},{},{}) to=({},{},{}) snapped={}",
-                    source, maid.getUUID(), destination.x, destination.y, destination.z,
-                    snapped.x, snapped.y, snapped.z, count);
+            long edgeCount = edgeSource ? EDGE_SNAPPED_DESTINATIONS.incrementAndGet() : 0L;
+            if (edgeSource) {
+                MaidMind.LOGGER.debug(
+                        "[CommanderFeatures] edge destination snapped source={} maid={} from=({},{},{}) to=({},{},{}) snapped={} edgeSnapped={}",
+                        source, maid.getUUID(), destination.x, destination.y, destination.z,
+                        snapped.x, snapped.y, snapped.z, count, edgeCount);
+            } else {
+                MaidMind.LOGGER.debug(
+                        "[CommanderFeatures] destination snapped source={} maid={} from=({},{},{}) to=({},{},{}) snapped={}",
+                        source, maid.getUUID(), destination.x, destination.y, destination.z,
+                        snapped.x, snapped.y, snapped.z, count);
+            }
             return snapped;
         }
 
@@ -1300,7 +1345,7 @@ public final class CommanderFeatures {
                 double escapeExposure = escape.exposure(targetIndex);
                 double targetDistance = distance[targetIndex];
                 String weaponKind = profile.kind().jsonName();
-                if (targetDistance == INF) {
+                if (targetDistance == INF || isEdge(target)) {
                     return new PathCandidate(target.gridX(), target.gridZ(),
                             target.centerX(), target.centerZ(), false,
                             0.0, 0.0, 0.0, target.exposure(),

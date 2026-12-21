@@ -745,6 +745,8 @@ public final class CommanderOutcomeStats {
                     .append(CommanderFeatures.snappedDestinationCount())
                     .append(",\"keptUnreachableDestinations\":")
                     .append(CommanderFeatures.keptUnreachableDestinationCount())
+                    .append(",\"edgeSnappedDestinations\":")
+                    .append(CommanderFeatures.edgeSnappedDestinationCount())
                     .append(",\"weaponTableCap\":").append(MAX_WEAPON_TABLE_ENTRIES)
                     .append(",\"weaponCostNote\":\"ammo consumption not observable; attacks recorded\"")
                     .append(",\"weaponTable\":[");
