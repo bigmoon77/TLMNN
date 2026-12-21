@@ -74,10 +74,19 @@ public final class CommanderDebugCommand {
                                                 .executes(ctx -> moveArena(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "terrain")))))
                                 .then(Commands.literal("row")
-                                        .executes(ctx -> arenaRow(ctx.getSource(), null))
+                                        .executes(ctx -> arenaRow(ctx.getSource(), null,
+                                                ARENA_ROW_ENEMIES, "row"))
                                         .then(Commands.argument("weaponItemId", ResourceLocationArgument.id())
                                                 .executes(ctx -> arenaRow(ctx.getSource(),
-                                                        ResourceLocationArgument.getId(ctx, "weaponItemId").toString()))))
+                                                        ResourceLocationArgument.getId(ctx, "weaponItemId").toString(),
+                                                        ARENA_ROW_ENEMIES, "row"))))
+                                .then(Commands.literal("row5")
+                                        .executes(ctx -> arenaRow(ctx.getSource(), null,
+                                                ARENA_ROW_ENEMIES_LEGACY_FIVE, "row5"))
+                                        .then(Commands.argument("weaponItemId", ResourceLocationArgument.id())
+                                                .executes(ctx -> arenaRow(ctx.getSource(),
+                                                        ResourceLocationArgument.getId(ctx, "weaponItemId").toString(),
+                                                        ARENA_ROW_ENEMIES_LEGACY_FIVE, "row5"))))
                                 .then(Commands.argument("enemy", ResourceLocationArgument.id())
                                         .executes(ctx -> arena(ctx.getSource(),
                                                 ResourceLocationArgument.getId(ctx, "enemy").toString(), 2))
@@ -114,18 +123,57 @@ public final class CommanderDebugCommand {
     }
 
     /**
-     * TF enemy entity ids from the ResurrectTF jar in the tm08-tm32 series.
-     * TFEntities registers tm11, tm18, tm26a, tm26b and tm26c in that range
-     * (tm04/tm05/tm07 and tm45a are outside it); the letter variants are
-     * distinct registered entity types with their own models, so each gets
-     * its own arena.
+     * Original five tm08-tm32 arena row enemies, kept available as
+     * {@code arena row5} for quick runs.
      */
-    private static final List<String> ARENA_ROW_ENEMIES = List.of(
+    private static final List<String> ARENA_ROW_ENEMIES_LEGACY_FIVE = List.of(
             "resurrecttf:tm11",
             "resurrecttf:tm18",
             "resurrecttf:tm26a",
             "resurrecttf:tm26b",
             "resurrecttf:tm26c");
+
+    /**
+     * Every non-boss ResurrectTF hostile mob entity type in the jar. Bosses
+     * (the seven ServerBossEvent types in GenericGunMobEntity, including
+     * savinya1, t_s_fzui and both tyrannus forms) are excluded, as are
+     * projectiles, placed bomb/shield entities, swordbit parts, vehicles and
+     * allied/tameable/trader creature entities. Each entry gets one arena.
+     */
+    private static final List<String> ARENA_ROW_ENEMIES = List.of(
+            "resurrecttf:tm04",
+            "resurrecttf:tm05",
+            "resurrecttf:tm07",
+            "resurrecttf:tm11",
+            "resurrecttf:tm18",
+            "resurrecttf:tm26a",
+            "resurrecttf:tm26b",
+            "resurrecttf:tm26c",
+            "resurrecttf:tm45a",
+            "resurrecttf:assalt_wolf",
+            "resurrecttf:cheingirl",
+            "resurrecttf:heli",
+            "resurrecttf:heli2",
+            "resurrecttf:launcher_spider",
+            "resurrecttf:meca_cannon",
+            "resurrecttf:meca_fencer",
+            "resurrecttf:meca_sword",
+            "resurrecttf:roflauncher",
+            "resurrecttf:t_s_f1",
+            "resurrecttf:t_s_f2",
+            "resurrecttf:t_s_f3",
+            "resurrecttf:t_s_f_sky1",
+            "resurrecttf:t_s_f_sky2",
+            "resurrecttf:t_s_f_sky3",
+            "resurrecttf:t_s_ffloat",
+            "resurrecttf:t_s_fkinzhal",
+            "resurrecttf:t_s_ftake2",
+            "resurrecttf:t_s_ftake3",
+            "resurrecttf:t_s_ftank",
+            "resurrecttf:t_s_fwada",
+            "resurrecttf:takao",
+            "resurrecttf:tank1",
+            "resurrecttf:tank2");
     /** Gap in blocks between adjacent arena outer walls in a row. */
     private static final int ARENA_ROW_GAP = 9;
     /**
@@ -171,11 +219,13 @@ public final class CommanderDebugCommand {
     }
 
     /**
-     * Build a row of arenas along +X, one per TF enemy type in the tm08-tm32
-     * series. Each arena owns its own scoped commander and episode loop; the
-     * existing arena save/restore persists every entry in the row.
+     * Build a row of arenas along +X, one per supplied TF enemy type. Each
+     * arena owns its own scoped commander and episode loop; the existing arena
+     * save/restore persists every entry in the row, and chunk force-load
+     * references are shared/ref-counted across the whole row.
      */
-    private static int arenaRow(CommandSourceStack source, String weapon) {
+    private static int arenaRow(CommandSourceStack source, String weapon,
+                                List<String> enemyTypes, String rowName) {
         ServerLevel level = source.getLevel();
         BlockPos base = BlockPos.containing(source.getPosition());
         ResourceLocation weaponId = parseWeaponId(weapon);
@@ -191,8 +241,8 @@ public final class CommanderDebugCommand {
         List<String> failures = new ArrayList<>();
         long totalBuildMs = 0;
         int created = 0;
-        for (int i = 0; i < ARENA_ROW_ENEMIES.size(); i++) {
-            ResourceLocation enemyId = ResourceLocation.tryParse(ARENA_ROW_ENEMIES.get(i));
+        for (int i = 0; i < enemyTypes.size(); i++) {
+            ResourceLocation enemyId = ResourceLocation.tryParse(enemyTypes.get(i));
             if (enemyId == null || ForgeRegistries.ENTITY_TYPES.getValue(enemyId) == null) {
                 failures.add(enemyId + " missing entity type");
                 continue;
@@ -214,12 +264,12 @@ public final class CommanderDebugCommand {
         final int arenaCount = created;
         final String failureText = failures.isEmpty() ? "" : " failures=" + failures;
         if (created == 0) {
-            source.sendFailure(Component.literal("[Commander] arena row created 0 arenas"
-                    + failureText));
+            source.sendFailure(Component.literal("[Commander] arena " + rowName
+                    + " created 0 arenas" + failureText));
             return 0;
         }
         source.sendSuccess(() -> Component.literal(
-                "[Commander] arena row ready count=" + arenaCount + " centers=" + centers
+                "[Commander] arena " + rowName + " ready count=" + arenaCount + " centers=" + centers
                         + " size=" + arenaSize + " height=" + ArenaController.WALL_HEIGHT
                         + " stride=" + stride + " buildMs=" + buildMs
                         + " maids=3 enemyCount=2 per arena"
