@@ -393,3 +393,18 @@ for the full workflow and interpretation.
 This is teacher-forced action prediction evaluation, not a live Minecraft win-rate
 benchmark. A controlled in-game arena benchmark remains a separate future task.
 
+
+## Commander BC exclusion and RL graded collection
+
+The commander exporters support skipping lethal-melee matchups (tank-family types and effective melee damage >= 100):
+
+```powershell
+py tools/commander/export_dataset.py --trajectory run/commander_trajectory.jsonl --output run/commander_nn2_v5_dataset_no_lethal.json --exclude-min-melee-damage 100
+py tools/commander/export_transformer_dataset.py --trajectory run/commander_trajectory.jsonl --output run/commander_transformer_dataset_no_lethal.npz --exclude-min-melee-damage 100
+```
+
+For RL data collection, run an arena row with mask-respecting role exploration (`epsilon 0.1`), for example `maidmind commander auto nn2 40 commander_weights2_v5_no_lethal.json 0.1`. The trajectory records per-decision reward v0 components and the episode log records grades S/A/B/C plus terminal reward. Split the collected trajectory into graded datasets with:
+
+```powershell
+py tools/commander/split_graded_dataset.py --trajectory run/commander_trajectory_rl.jsonl --episodes run/commander_episodes.jsonl --out-dir run/rl_graded
+```

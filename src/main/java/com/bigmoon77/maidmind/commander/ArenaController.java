@@ -224,6 +224,11 @@ public final class ArenaController {
     }
 
     public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile) {
+        return setNeural2Enabled(enabled, decisionIntervalTicks, weightsFile, 0.0);
+    }
+
+    public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile,
+                                     double explorationEpsilon) {
         if (!enabled) {
             for (Arena arena : arenas) {
                 if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
@@ -234,7 +239,7 @@ public final class ArenaController {
         boolean ok = true;
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
-            arena.neuralCommander.configure(decisionIntervalTicks, weightsFile);
+            arena.neuralCommander.configure(decisionIntervalTicks, weightsFile, explorationEpsilon);
             if (!arena.neuralCommander.setEnabled(true)) {
                 ok = false;
                 break;
@@ -259,6 +264,11 @@ public final class ArenaController {
     /** auto tf: switch every arena's scoped commander to the Transformer commander. */
     public boolean setTransformerEnabled(boolean enabled, int decisionIntervalTicks,
                                          String weightsFile) {
+        return setTransformerEnabled(enabled, decisionIntervalTicks, weightsFile, 0.0);
+    }
+
+    public boolean setTransformerEnabled(boolean enabled, int decisionIntervalTicks,
+                                         String weightsFile, double explorationEpsilon) {
         if (!enabled) {
             for (Arena arena : arenas) {
                 if (!arena.movementArena) arena.transformerCommander.setEnabled(false);
@@ -269,7 +279,7 @@ public final class ArenaController {
         boolean ok = true;
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
-            arena.transformerCommander.configure(decisionIntervalTicks, weightsFile);
+            arena.transformerCommander.configure(decisionIntervalTicks, weightsFile, explorationEpsilon);
             if (!arena.transformerCommander.setEnabled(true)) {
                 ok = false;
                 break;
@@ -329,7 +339,11 @@ public final class ArenaController {
                     .append(a.transformerCommander.decisionIntervalTicks())
                     .append(",\"tfWeightsFile\":\"")
                     .append(a.transformerCommander.weightsFile().replace("\\", "\\\\").replace("\"", "\\\""))
-                    .append("\"}");
+                    .append("\",\"nn2ExplorationEpsilon\":")
+                    .append(a.neuralCommander.explorationEpsilon())
+                    .append(",\"tfExplorationEpsilon\":")
+                    .append(a.transformerCommander.explorationEpsilon())
+                    .append("}");
         }
         json.append("]}");
         try {
@@ -393,7 +407,9 @@ public final class ArenaController {
                         String tfWeights = obj.has("tfWeightsFile")
                                 ? obj.get("tfWeightsFile").getAsString()
                                 : TransformerCommander.DEFAULT_WEIGHTS_FILE;
-                        arena.transformerCommander.configure(tfTicks, tfWeights);
+                        double tfEpsilon = obj.has("tfExplorationEpsilon")
+                                ? obj.get("tfExplorationEpsilon").getAsDouble() : 0.0;
+                        arena.transformerCommander.configure(tfTicks, tfWeights, tfEpsilon);
                         if (!arena.transformerCommander.setEnabled(true)) {
                             arena.commander.setEnabled(true);
                         }
@@ -404,7 +420,9 @@ public final class ArenaController {
                         String nn2Weights = obj.has("nn2WeightsFile")
                                 ? obj.get("nn2WeightsFile").getAsString()
                                 : NeuralCommander2.DEFAULT_WEIGHTS_FILE;
-                        arena.neuralCommander.configure(nn2Ticks, nn2Weights);
+                        double nn2Epsilon = obj.has("nn2ExplorationEpsilon")
+                                ? obj.get("nn2ExplorationEpsilon").getAsDouble() : 0.0;
+                        arena.neuralCommander.configure(nn2Ticks, nn2Weights, nn2Epsilon);
                         if (!arena.neuralCommander.setEnabled(true)) {
                             arena.commander.setEnabled(true);
                         }
@@ -498,6 +516,15 @@ public final class ArenaController {
             if (arena.ownsMaid(maid)) return arena.id;
         }
         return null;
+    }
+
+    /** Current episode number of the arena owning this maid, or -1. */
+    public int episodeFor(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return -1;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) return arena.episode;
+        }
+        return -1;
     }
 
     /**
@@ -1213,7 +1240,6 @@ public final class ArenaController {
                 resetMovementEpisode(level, reason, floorY);
                 return;
             }
-            CommanderOutcomeStats.INSTANCE.onEpisodeStart(id, episode);
             double spawnOffset = HALF * 0.625;
             double spawnSpacing = 3.5 * (HALF / 20.0);
             for (int i = 0; i < maidCount; i++) {
@@ -1245,6 +1271,20 @@ public final class ArenaController {
                 }
             }
             lastSpawnedEnemies = spawned;
+            double enemyMaxHealthTotal = 0.0;
+            for (UUID enemyId : enemyIds) {
+                if (level.getEntity(enemyId) instanceof LivingEntity living) {
+                    enemyMaxHealthTotal += Math.max(0.0, living.getMaxHealth());
+                }
+            }
+            double maidMaxHealthTotal = 0.0;
+            for (UUID maidId : maidIds) {
+                if (level.getEntity(maidId) instanceof EntityMaid maid) {
+                    maidMaxHealthTotal += Math.max(0.0, maid.getMaxHealth());
+                }
+            }
+            CommanderOutcomeStats.INSTANCE.onEpisodeStart(
+                    id, episode, episodeStartTick, enemyMaxHealthTotal, maidMaxHealthTotal);
             MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} weapon={}",
                     id, episode, reason, maidCount, spawned, enemyTypeId, armWeaponId);
         }

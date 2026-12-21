@@ -5,7 +5,7 @@ from export_dataset import (
     FEATURE_COUNT, FEATURE_NAMES, FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
     FEATURE_SCHEMA_V5, RISK_FEATURE_COUNT, RISK_FEATURE_NAMES,
     V4_FEATURE_COUNT, V4_FEATURE_NAMES, V5_FEATURE_COUNT, V5_FEATURE_NAMES,
-    build_features, build_risk_features, export_dataset,
+    build_features, build_risk_features, export_dataset, is_lethal_melee_record,
 )
 
 
@@ -273,6 +273,32 @@ class ExportDatasetTests(unittest.TestCase):
         self.assertEqual(len(features), 109)
         for expected, actual in zip(risk, features[101:109]):
             self.assertAlmostEqual(expected, actual)
+
+    def test_lethal_melee_exclusion(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        safe = _sample_record(role="engage-ranged", dest=[17.0, -60.0, 2.0])
+        safe["enemyFeatures"][0]["meleeDamage"] = 25.0
+        lethal = _sample_record(role="engage-ranged", dest=[17.0, -60.0, 2.0])
+        lethal["enemyFeatures"][0]["type"] = "resurrecttf:t_s_ftank"
+        lethal["enemyFeatures"][0]["meleeDamage"] = 200.0
+        damage_only = _sample_record(role="rally", dest=None)
+        damage_only["enemyFeatures"][0]["meleeDamage"] = 120.0
+        self.assertFalse(is_lethal_melee_record(safe, 100.0))
+        self.assertTrue(is_lethal_melee_record(lethal, 100.0))
+        self.assertTrue(is_lethal_melee_record(damage_only, 100.0))
+        self.assertFalse(is_lethal_melee_record(lethal, 0.0))
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text("\n".join(json.dumps(r) for r in (safe, lethal, damage_only)) + "\n",
+                            encoding="utf-8")
+            dataset = export_dataset(traj, exclude_min_melee_damage=100.0)
+        self.assertEqual(dataset["source_decisions"], 3)
+        self.assertEqual(dataset["excluded_lethal_rows"], 2)
+        self.assertEqual(len(dataset["samples"]), 1)
+        self.assertEqual(dataset["samples"][0]["role"], "engage-ranged")
 
 
 if __name__ == "__main__":

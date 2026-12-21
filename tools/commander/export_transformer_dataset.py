@@ -44,9 +44,9 @@ except ImportError:  # pragma: no cover - when imported as package
     )
 
 try:
-    from export_dataset import build_features as build_nn2_features
+    from export_dataset import build_features as build_nn2_features, is_lethal_melee_record
 except ImportError:  # pragma: no cover
-    from tools.commander.export_dataset import build_features as build_nn2_features
+    from tools.commander.export_dataset import build_features as build_nn2_features, is_lethal_melee_record
 
 DATASET_SCHEMA = "commander_transformer_dataset_v1"
 
@@ -315,7 +315,8 @@ def build_labels(record: dict, far_distance: float = 6.0):
     return role_labels, enemy_labels, candidate_labels
 
 
-def export_transformer_dataset(trajectory_path: Path, far_distance: float = 6.0):
+def export_transformer_dataset(trajectory_path: Path, far_distance: float = 6.0,
+                               exclude_min_melee_damage: float = 0.0):
     contents = []
     positions = []
     masks = []
@@ -324,6 +325,7 @@ def export_transformer_dataset(trajectory_path: Path, far_distance: float = 6.0)
     candidate_labels = []
     candidate_cells = []
     total_rows = 0
+    excluded_lethal_rows = 0
     skipped_without_transformer_fields = 0
     with Path(trajectory_path).open(encoding="utf-8") as handle:
         for line in handle:
@@ -335,6 +337,9 @@ def export_transformer_dataset(trajectory_path: Path, far_distance: float = 6.0)
             except json.JSONDecodeError:
                 continue
             total_rows += 1
+            if is_lethal_melee_record(record, exclude_min_melee_damage):
+                excluded_lethal_rows += 1
+                continue
             if "spatialRegions" not in record or "transformerCandidates" not in record:
                 skipped_without_transformer_fields += 1
                 continue
@@ -365,6 +370,8 @@ def export_transformer_dataset(trajectory_path: Path, far_distance: float = 6.0)
         "schema": DATASET_SCHEMA,
         "source": str(trajectory_path),
         "source_decisions": total_rows,
+        "excluded_lethal_rows": excluded_lethal_rows,
+        "exclude_min_melee_damage": exclude_min_melee_damage,
         "skipped_without_transformer_fields": skipped_without_transformer_fields,
         "samples": n,
         "far_distance": far_distance,
@@ -431,11 +438,16 @@ def main():
     parser.add_argument("--output", default="run/commander_transformer_dataset.npz")
     parser.add_argument("--far-distance", type=float, default=6.0,
                         help="mask destination loss when teacher destination is farther than this from every candidate")
+    parser.add_argument("--exclude-min-melee-damage", type=float, default=0.0,
+                        help="skip trajectory decisions against enemies with effective melee damage >= this value "
+                             "(also always skips resurrecttf tank-family types; 0 disables filtering)")
     args = parser.parse_args()
-    dataset = export_transformer_dataset(Path(args.trajectory), args.far_distance)
+    dataset = export_transformer_dataset(Path(args.trajectory), args.far_distance,
+                                         args.exclude_min_melee_damage)
     save_dataset(dataset, Path(args.output))
     meta = dataset["meta"]
     print(f"decisions={meta['source_decisions']} samples={meta['samples']} "
+          f"excluded_lethal_rows={meta['excluded_lethal_rows']} "
           f"skipped_without_transformer_fields={meta['skipped_without_transformer_fields']}")
     print(f"role_counts={json.dumps(meta['role_counts'])} "
           f"enemy_labels={meta['enemy_label_valid']} candidate_labels={meta['candidate_label_valid']}")

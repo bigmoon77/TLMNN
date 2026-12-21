@@ -164,8 +164,13 @@ configuration pins to `run/`:
   assignment until the next decision.
 - **Non-arena maids**: deliberately excluded, so there are no global-scope
   aggregates.
-- **Rewards**: the stats table does not attempt to reproduce reward values;
-  no reward weights are derived yet.
+- **Rewards**: the fixed order-key table does not derive reward values. RL
+  collection uses the separate reward v0 (`CommanderRewardV0`): episode lines
+  carry `grade` (S/A/B/C), `rewardComponents`, and `reward`, while RL
+  trajectory decision rows carry interval `rewardComponents` (outcome,
+  damage_dealt, damage_taken, maid_deaths, time, bandage, apple, role, total).
+  Damage components are normalized by the episode's summed enemy/maid maximum
+  health captured at spawn; role reward is always zero.
 
 ## Observed enemy hit damage (v5 risk features)
 

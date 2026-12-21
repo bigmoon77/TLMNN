@@ -118,7 +118,13 @@ public final class CommanderDebugCommand {
                                                                 StringArgumentType.word())
                                                         .executes(ctx -> autoNn2(ctx.getSource(),
                                                                 IntegerArgumentType.getInteger(ctx, "decisionTicks"),
-                                                                StringArgumentType.getString(ctx, "weightsFile"))))))
+                                                                StringArgumentType.getString(ctx, "weightsFile")))
+                                                        .then(Commands.argument("explorationEpsilon",
+                                                                        DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                                .executes(ctx -> autoNn2(ctx.getSource(),
+                                                                        IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                        StringArgumentType.getString(ctx, "weightsFile"),
+                                                                        DoubleArgumentType.getDouble(ctx, "explorationEpsilon")))))))
                                 .then(Commands.literal("tf")
                                         .executes(ctx -> autoTf(ctx.getSource(),
                                                 TransformerCommander.DEFAULT_DECISION_INTERVAL_TICKS,
@@ -132,7 +138,13 @@ public final class CommanderDebugCommand {
                                                                 StringArgumentType.word())
                                                         .executes(ctx -> autoTf(ctx.getSource(),
                                                                 IntegerArgumentType.getInteger(ctx, "decisionTicks"),
-                                                                StringArgumentType.getString(ctx, "weightsFile"))))))
+                                                                StringArgumentType.getString(ctx, "weightsFile")))
+                                                        .then(Commands.argument("explorationEpsilon",
+                                                                        DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                                .executes(ctx -> autoTf(ctx.getSource(),
+                                                                        IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                        StringArgumentType.getString(ctx, "weightsFile"),
+                                                                        DoubleArgumentType.getDouble(ctx, "explorationEpsilon")))))))
                                 .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
     }
 
@@ -464,17 +476,23 @@ public final class CommanderDebugCommand {
     }
 
     private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile) {
+        return autoNn2(source, decisionTicks, weightsFile, 0.0);
+    }
+
+    private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile,
+                               double explorationEpsilon) {
         RuleCommander.INSTANCE.setEnabled(false);
         NeuralCommander.INSTANCE.setEnabled(false);
         boolean ok;
         long decisions;
         TransformerCommander.INSTANCE.setEnabled(false);
         if (ArenaController.INSTANCE.isActive()) {
-            ok = ArenaController.INSTANCE.setNeural2Enabled(true, decisionTicks, weightsFile);
+            ok = ArenaController.INSTANCE.setNeural2Enabled(
+                    true, decisionTicks, weightsFile, explorationEpsilon);
             decisions = -1;
         } else {
             NeuralCommander2.INSTANCE.setEnabled(false);
-            NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile);
+            NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile, explorationEpsilon);
             ok = NeuralCommander2.INSTANCE.setEnabled(true);
             decisions = NeuralCommander2.INSTANCE.decisionIndex();
         }
@@ -483,7 +501,8 @@ public final class CommanderDebugCommand {
         if (success) {
             source.sendSuccess(() -> Component.literal(
                     "[NeuralCommander2] enabled=true decisions=" + decisionCount
-                            + " interval=" + decisionTicks + " weights=" + weightsFile), false);
+                            + " interval=" + decisionTicks + " weights=" + weightsFile
+                            + " explorationEpsilon=" + explorationEpsilon), false);
             return 1;
         }
         source.sendFailure(Component.literal(
@@ -492,17 +511,23 @@ public final class CommanderDebugCommand {
     }
 
     private static int autoTf(CommandSourceStack source, int decisionTicks, String weightsFile) {
+        return autoTf(source, decisionTicks, weightsFile, 0.0);
+    }
+
+    private static int autoTf(CommandSourceStack source, int decisionTicks, String weightsFile,
+                              double explorationEpsilon) {
         RuleCommander.INSTANCE.setEnabled(false);
         NeuralCommander.INSTANCE.setEnabled(false);
         NeuralCommander2.INSTANCE.setEnabled(false);
         boolean ok;
         long decisions;
         if (ArenaController.INSTANCE.isActive()) {
-            ok = ArenaController.INSTANCE.setTransformerEnabled(true, decisionTicks, weightsFile);
+            ok = ArenaController.INSTANCE.setTransformerEnabled(
+                    true, decisionTicks, weightsFile, explorationEpsilon);
             decisions = -1;
         } else {
             TransformerCommander.INSTANCE.setEnabled(false);
-            TransformerCommander.INSTANCE.configure(decisionTicks, weightsFile);
+            TransformerCommander.INSTANCE.configure(decisionTicks, weightsFile, explorationEpsilon);
             ok = TransformerCommander.INSTANCE.setEnabled(true);
             decisions = TransformerCommander.INSTANCE.decisionIndex();
         }
@@ -513,7 +538,8 @@ public final class CommanderDebugCommand {
             source.sendSuccess(() -> Component.literal(
                     "[TransformerCommander] enabled=true decisions=" + decisionCount
                             + " interval=" + decisionTicks + " weights=" + weightsFile
-                            + " sidecar=" + sidecar), false);
+                            + " sidecar=" + sidecar
+                            + " explorationEpsilon=" + explorationEpsilon), false);
             return 1;
         }
         source.sendFailure(Component.literal(

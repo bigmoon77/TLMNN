@@ -685,13 +685,42 @@ def _base_features(record: dict, maid: dict) -> list[float]:
     return build_features(record, maid)
 
 
-def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5):
+LETHAL_MELEE_ENEMY_TYPES = frozenset({
+    "resurrecttf:t_s_ftank",
+    "resurrecttf:t_s_fkinzhal",
+    "resurrecttf:tank1",
+    "resurrecttf:tank2",
+})
+
+
+def is_lethal_melee_record(record: dict, min_melee_damage: float = 100.0) -> bool:
+    """True when any observed enemy is a lethal-melee matchup.
+
+    Matches the explicitly named tank-family entity types and any enemy whose
+    effective ``meleeDamage`` (or, for legacy rows, ``attackDamage``) reaches
+    ``min_melee_damage``. A non-positive threshold disables the filter.
+    """
+    if min_melee_damage is None or min_melee_damage <= 0.0:
+        return False
+    for enemy in record.get("enemyFeatures") or []:
+        if str(enemy.get("type", "")) in LETHAL_MELEE_ENEMY_TYPES:
+            return True
+        damage = max(_number(enemy.get("meleeDamage"), 0.0),
+                     _number(enemy.get("attackDamage"), 0.0))
+        if damage >= min_melee_damage:
+            return True
+    return False
+
+
+def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
+                   exclude_min_melee_damage: float = 0.0):
     if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5):
         raise ValueError(f"unsupported schema: {schema}")
     use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5)
     use_risk = schema == FEATURE_SCHEMA_V5
     role_counts = Counter()
     skipped_no_materials = 0
+    excluded_lethal_rows = 0
     samples = []
     total_rows = 0
     history_states = {}
@@ -705,6 +734,9 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5):
             except json.JSONDecodeError:
                 continue
             total_rows += 1
+            if is_lethal_melee_record(record, exclude_min_melee_damage):
+                excluded_lethal_rows += 1
+                continue
             for maid in record.get("maids", []):
                 role = maid.get("role")
                 if role not in CANONICAL_ROLES:
@@ -749,6 +781,8 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5):
         "role_distribution": {role: role_counts[role] for role in present_roles},
         "source": str(trajectory_path),
         "source_decisions": total_rows,
+        "excluded_lethal_rows": excluded_lethal_rows,
+        "exclude_min_melee_damage": exclude_min_melee_damage,
         "skipped_without_materials": skipped_no_materials,
         "samples": samples,
     }
@@ -760,12 +794,17 @@ def main():
     parser.add_argument("--output", default="run/commander_nn2_v5_dataset.json")
     parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5],
                         default=FEATURE_SCHEMA_V5)
+    parser.add_argument("--exclude-min-melee-damage", type=float, default=0.0,
+                        help="skip trajectory decisions against enemies with effective melee damage >= this value "
+                             "(also always skips resurrecttf tank-family types; 0 disables filtering)")
     args = parser.parse_args()
-    dataset = export_dataset(Path(args.trajectory), args.schema)
+    dataset = export_dataset(Path(args.trajectory), args.schema,
+                             args.exclude_min_melee_damage)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(dataset, ensure_ascii=False), encoding="utf-8")
     print(f"decisions={dataset['source_decisions']} samples={len(dataset['samples'])} "
+          f"excluded_lethal_rows={dataset['excluded_lethal_rows']} "
           f"skipped_without_materials={dataset['skipped_without_materials']}")
     print(f"feature_count={dataset['feature_count']} schema={dataset['schema']}")
     print("roles_present=" + json.dumps(dataset["role_distribution"], ensure_ascii=False))

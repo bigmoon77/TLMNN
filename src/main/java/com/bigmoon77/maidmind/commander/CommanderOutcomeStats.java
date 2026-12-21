@@ -223,17 +223,41 @@ public final class CommanderOutcomeStats {
     /** Totals accumulated for the currently running episode of one arena. */
     private static final class EpisodeTotals {
         private final int episode;
+        private long startTick;
+        private double enemyMaxHealthTotal;
+        private double maidMaxHealthTotal;
         private double damageDealt;
         private double damageTaken;
         private long kills;
         private long maidDeaths;
+        private long bandagesUsed;
+        private long applesUsed;
+        // Snapshot taken at the previous commander decision so each trajectory
+        // row can carry the reward components for its own decision interval.
+        private long lastDecisionTick;
+        private double lastDamageDealt;
+        private double lastDamageTaken;
+        private long lastMaidDeaths;
+        private long lastBandagesUsed;
+        private long lastApplesUsed;
 
         private EpisodeTotals(int episode) { this.episode = episode; }
+
+        private void snapshotDecision(long tick) {
+            lastDecisionTick = tick;
+            lastDamageDealt = damageDealt;
+            lastDamageTaken = damageTaken;
+            lastMaidDeaths = maidDeaths;
+            lastBandagesUsed = bandagesUsed;
+            lastApplesUsed = applesUsed;
+        }
     }
 
     private final Bucket[] buckets = new Bucket[KEY_COUNT];
     private final Map<UUID, Assignment> assignments = new HashMap<>();
     private final Map<String, EpisodeTotals> episodes = new HashMap<>();
+    /** Latest per-decision reward v0 components JSON (scope -> components). */
+    private final Map<String, String> latestDecisionReward = new HashMap<>();
     private final Map<String, WeaponAggregate> weaponTable = new LinkedHashMap<>();
     /** Observed melee/attack damage received per hit, keyed by enemy entity type id. */
     private final Map<String, Aggregate> damageTakenByEnemyType = new LinkedHashMap<>();
@@ -288,14 +312,39 @@ public final class CommanderOutcomeStats {
      */
     public void beginDecision(String scopeId, long decisionIndex, long tick) {
         try {
+            String scope = scopeId == null ? "global" : scopeId;
+            EpisodeTotals totals = episodes.get(scope);
+            if (totals != null) {
+                long elapsedTicks = Math.max(0L, tick - totals.lastDecisionTick);
+                CommanderRewardV0.Components components = CommanderRewardV0.decisionInterval(
+                        elapsedTicks,
+                        totals.damageDealt - totals.lastDamageDealt,
+                        totals.damageTaken - totals.lastDamageTaken,
+                        totals.maidDeaths - totals.lastMaidDeaths,
+                        (int) Math.max(0L, totals.bandagesUsed - totals.lastBandagesUsed),
+                        (int) Math.max(0L, totals.applesUsed - totals.lastApplesUsed),
+                        totals.enemyMaxHealthTotal,
+                        totals.maidMaxHealthTotal);
+                latestDecisionReward.put(scope, components.toJson());
+                totals.snapshotDecision(tick);
+            }
             sampling = decisionIndex % SAMPLE_EVERY == 0;
-            pendingScope = scopeId == null ? "global" : scopeId;
+            pendingScope = scope;
             pendingDecision = decisionIndex;
             pendingTick = tick;
             pendingMaids.clear();
         } catch (RuntimeException e) {
             reportFailure("beginDecision", e);
         }
+    }
+
+    /** Reward v0 components accumulated since the previous decision for one scope. */
+    public String latestDecisionRewardJson(String scopeId) {
+        String scope = scopeId == null ? "global" : scopeId;
+        String value = latestDecisionReward.get(scope);
+        return value == null
+                ? new CommanderRewardV0.Components(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0).toJson()
+                : value;
     }
 
     /**
@@ -560,8 +609,23 @@ public final class CommanderOutcomeStats {
             if (maid == null || stack == null || !stack.isEdible()) return;
             Bucket bucket = bucketFor(maid);
             if (bucket != null) bucket.foodUsed++;
+            if (isAppleItem(stack)) {
+                EpisodeTotals totals = episodeTotals(maid);
+                if (totals != null) totals.applesUsed++;
+            }
         } catch (RuntimeException e) {
             reportFailure("onFoodUsed", e);
+        }
+    }
+
+    private static boolean isAppleItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        try {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            return id != null && "minecraft".equals(id.getNamespace())
+                    && id.getPath().endsWith("apple");
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
@@ -571,6 +635,8 @@ public final class CommanderOutcomeStats {
             if (maid == null || stack == null || stack.isEmpty()) return;
             Bucket bucket = bucketFor(maid);
             if (bucket != null) bucket.bandageUsed++;
+            EpisodeTotals totals = episodeTotals(maid);
+            if (totals != null) totals.bandagesUsed++;
         } catch (RuntimeException e) {
             reportFailure("onBandageUsed", e);
         }
@@ -711,9 +777,24 @@ public final class CommanderOutcomeStats {
 
     /** Begin (or restart) the per-episode totals for one arena. */
     public void onEpisodeStart(String arenaId, int episode) {
+        onEpisodeStart(arenaId, episode, lastTick, 0.0, 0.0);
+    }
+
+    /**
+     * Begin an episode with the health pools used to normalize reward v0
+     * damage components.
+     */
+    public void onEpisodeStart(String arenaId, int episode, long startTick,
+                               double enemyMaxHealthTotal, double maidMaxHealthTotal) {
         try {
             if (arenaId == null) return;
-            episodes.put(arenaId, new EpisodeTotals(episode));
+            EpisodeTotals totals = new EpisodeTotals(episode);
+            totals.startTick = startTick;
+            totals.enemyMaxHealthTotal = Math.max(0.0, enemyMaxHealthTotal);
+            totals.maidMaxHealthTotal = Math.max(0.0, maidMaxHealthTotal);
+            totals.snapshotDecision(startTick);
+            episodes.put(arenaId, totals);
+            latestDecisionReward.remove(arenaId);
         } catch (RuntimeException e) {
             reportFailure("onEpisodeStart", e);
         }
@@ -762,22 +843,38 @@ public final class CommanderOutcomeStats {
                                      long durationTicks, String result) {
         EpisodeTotals totals = episodes.remove(arenaId);
         if (totals == null) totals = new EpisodeTotals(episode);
+        String grade = CommanderRewardV0.grade(result, totals.maidDeaths, totals.kills);
+        CommanderRewardV0.Components reward = CommanderRewardV0.episode(
+                result, durationTicks, totals.damageDealt, totals.damageTaken,
+                totals.maidDeaths, (int) totals.bandagesUsed, (int) totals.applesUsed,
+                totals.enemyMaxHealthTotal, totals.maidMaxHealthTotal);
+        long startTick = totals.startTick > 0L ? totals.startTick
+                : lastTick - Math.max(0L, durationTicks);
         StringBuilder line = new StringBuilder();
         line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
                 .append(",\"episode\":").append(episode)
                 .append(",\"enemyType\":\"").append(enemyType).append('"')
                 .append(",\"enemyCount\":").append(enemyCount)
                 .append(",\"result\":\"").append(result).append('"')
+                .append(",\"grade\":\"").append(grade).append('"')
                 .append(",\"durationTicks\":").append(durationTicks)
+                .append(",\"startTick\":").append(startTick)
                 .append(",\"maidsAlive\":").append(maidsAlive)
                 .append(",\"totalMaidHealth\":").append(totalMaidHealth)
                 .append(",\"damageDealt\":").append(totals.damageDealt)
                 .append(",\"damageTaken\":").append(totals.damageTaken)
+                .append(",\"enemyMaxHealthTotal\":").append(totals.enemyMaxHealthTotal)
+                .append(",\"maidMaxHealthTotal\":").append(totals.maidMaxHealthTotal)
+                .append(",\"bandagesUsed\":").append(totals.bandagesUsed)
+                .append(",\"applesUsed\":").append(totals.applesUsed)
                 .append(",\"kills\":").append(totals.kills)
                 .append(",\"maidDeaths\":").append(totals.maidDeaths)
+                .append(",\"reward\":").append(reward.total())
+                .append(",\"rewardComponents\":").append(reward.toJson())
                 .append(",\"tick\":").append(lastTick)
                 .append('}');
         append(EPISODE_FILE, line.toString());
+        latestDecisionReward.remove(arenaId);
         episodesCompleted++;
         if ("win".equals(result)) episodeWins++;
         else if ("loss".equals(result)) episodeLosses++;

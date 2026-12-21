@@ -13,7 +13,9 @@ from transformer_commander_model import (  # noqa: E402
     MAX_ENEMIES, MAX_CANDIDATES, ROLES, COMMANDER_INDEX, MAID_START,
     ENEMY_START, SPATIAL_START, CANDIDATE_START, MAID_START,
 )
-from export_transformer_dataset import build_tokens, build_labels  # noqa: E402
+from export_transformer_dataset import (  # noqa: E402
+    build_tokens, build_labels, export_transformer_dataset,
+)
 
 
 def sample_record():
@@ -111,6 +113,26 @@ class TransformerCommanderTest(unittest.TestCase):
         self.assertEqual(out1["candidate_logits"].shape, (2, MAX_MAIDS, MAX_CANDIDATES))
         self.assertEqual(out1["value"].shape, (2,))
         np.testing.assert_allclose(out1["role_logits"], out2["role_logits"])
+
+    def test_lethal_melee_exclusion(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        safe = sample_record()
+        safe["enemyFeatures"][0]["type"] = "resurrecttf:tm05"
+        safe["enemyFeatures"][0]["meleeDamage"] = 25.0
+        safe["enemyFeatures"][0]["attackDamage"] = 25.0
+        lethal = sample_record()
+        lethal["enemyFeatures"][0]["type"] = "resurrecttf:tank1"
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text("\n".join(json.dumps(r) for r in (safe, lethal)) + "\n",
+                            encoding="utf-8")
+            dataset = export_transformer_dataset(traj, exclude_min_melee_damage=100.0)
+        self.assertEqual(dataset["meta"]["source_decisions"], 2)
+        self.assertEqual(dataset["meta"]["excluded_lethal_rows"], 1)
+        self.assertEqual(dataset["meta"]["samples"], 1)
 
     def test_loss_grad_smoke(self):
         rng = np.random.default_rng(1)

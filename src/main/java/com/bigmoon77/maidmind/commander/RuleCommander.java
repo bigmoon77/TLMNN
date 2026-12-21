@@ -245,6 +245,9 @@ public final class RuleCommander {
                     .append(",\"transformerCandidates\":")
                     .append(features.transformerCandidatesJson());
         }
+        record.append(",\"rewardComponents\":")
+                .append(CommanderOutcomeStats.INSTANCE.latestDecisionRewardJson(
+                        scope == null ? "global" : scope.id()));
         record.append('}');
         decisionIndex++;
         CommanderOutcomeStats.INSTANCE.endDecision();
