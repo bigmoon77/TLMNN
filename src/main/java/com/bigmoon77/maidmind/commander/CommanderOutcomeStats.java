@@ -245,6 +245,8 @@ public final class CommanderOutcomeStats {
     private long episodesCompleted;
     private long episodeWins;
     private long episodeLosses;
+    private long episodeStalemates;
+    private long stallBreaks;
 
     private CommanderOutcomeStats() {
         for (int i = 0; i < buckets.length; i++) buckets[i] = new Bucket();
@@ -413,6 +415,9 @@ public final class CommanderOutcomeStats {
     public void onDamageDealt(EntityMaid attacker, LivingEntity victim, float amount) {
         try {
             if (amount <= 0.0F || attacker == null || victim == null) return;
+            if (ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) {
+                ArenaController.INSTANCE.onArenaDamageDealt(attacker, victim);
+            }
             Bucket bucket = bucketFor(attacker);
             if (bucket == null || !ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) return;
             bucket.damageDealt.add(amount);
@@ -669,6 +674,15 @@ public final class CommanderOutcomeStats {
         }
     }
 
+    /** One stall-break reposition was forced by the commander-layer stall breaker. */
+    public void onStallBreak(String arenaId) {
+        try {
+            stallBreaks++;
+        } catch (RuntimeException e) {
+            reportFailure("onStallBreak", e);
+        }
+    }
+
     /**
      * One summary line per finished episode: {@code run/commander_episodes.jsonl}.
      * The snapshot is refreshed at the same time.
@@ -677,30 +691,53 @@ public final class CommanderOutcomeStats {
                              int maidsAlive, double totalMaidHealth, long durationTicks,
                              boolean win) {
         try {
-            EpisodeTotals totals = episodes.remove(arenaId);
-            if (totals == null) totals = new EpisodeTotals(episode);
-            StringBuilder line = new StringBuilder();
-            line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
-                    .append(",\"episode\":").append(episode)
-                    .append(",\"enemyType\":\"").append(enemyType).append('"')
-                    .append(",\"enemyCount\":").append(enemyCount)
-                    .append(",\"result\":\"").append(win ? "win" : "loss").append('"')
-                    .append(",\"durationTicks\":").append(durationTicks)
-                    .append(",\"maidsAlive\":").append(maidsAlive)
-                    .append(",\"totalMaidHealth\":").append(totalMaidHealth)
-                    .append(",\"damageDealt\":").append(totals.damageDealt)
-                    .append(",\"damageTaken\":").append(totals.damageTaken)
-                    .append(",\"kills\":").append(totals.kills)
-                    .append(",\"maidDeaths\":").append(totals.maidDeaths)
-                    .append(",\"tick\":").append(lastTick)
-                    .append('}');
-            append(EPISODE_FILE, line.toString());
-            episodesCompleted++;
-            if (win) episodeWins++; else episodeLosses++;
-            writeSnapshot();
+            recordEpisodeResult(arenaId, episode, enemyType, enemyCount, maidsAlive,
+                    totalMaidHealth, durationTicks, win ? "win" : "loss");
         } catch (RuntimeException e) {
             reportFailure("onEpisodeEnd", e);
         }
+    }
+
+    /**
+     * No damage was dealt for 400 ticks after the forced stall-break
+     * reposition: log a separate STALEMATE result (not a win or loss).
+     */
+    public void onEpisodeStalemate(String arenaId, int episode, String enemyType, int enemyCount,
+                                   int maidsAlive, double totalMaidHealth, long durationTicks) {
+        try {
+            recordEpisodeResult(arenaId, episode, enemyType, enemyCount, maidsAlive,
+                    totalMaidHealth, durationTicks, "stalemate");
+        } catch (RuntimeException e) {
+            reportFailure("onEpisodeStalemate", e);
+        }
+    }
+
+    private void recordEpisodeResult(String arenaId, int episode, String enemyType,
+                                     int enemyCount, int maidsAlive, double totalMaidHealth,
+                                     long durationTicks, String result) {
+        EpisodeTotals totals = episodes.remove(arenaId);
+        if (totals == null) totals = new EpisodeTotals(episode);
+        StringBuilder line = new StringBuilder();
+        line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
+                .append(",\"episode\":").append(episode)
+                .append(",\"enemyType\":\"").append(enemyType).append('"')
+                .append(",\"enemyCount\":").append(enemyCount)
+                .append(",\"result\":\"").append(result).append('"')
+                .append(",\"durationTicks\":").append(durationTicks)
+                .append(",\"maidsAlive\":").append(maidsAlive)
+                .append(",\"totalMaidHealth\":").append(totalMaidHealth)
+                .append(",\"damageDealt\":").append(totals.damageDealt)
+                .append(",\"damageTaken\":").append(totals.damageTaken)
+                .append(",\"kills\":").append(totals.kills)
+                .append(",\"maidDeaths\":").append(totals.maidDeaths)
+                .append(",\"tick\":").append(lastTick)
+                .append('}');
+        append(EPISODE_FILE, line.toString());
+        episodesCompleted++;
+        if ("win".equals(result)) episodeWins++;
+        else if ("loss".equals(result)) episodeLosses++;
+        else if ("stalemate".equals(result)) episodeStalemates++;
+        writeSnapshot();
     }
 
     /** Arena stop: drop per-episode state, keep aggregates, refresh snapshot. */
@@ -741,6 +778,8 @@ public final class CommanderOutcomeStats {
                     .append(",\"episodesCompleted\":").append(episodesCompleted)
                     .append(",\"episodeWins\":").append(episodeWins)
                     .append(",\"episodeLosses\":").append(episodeLosses)
+                    .append(",\"episodeStalemates\":").append(episodeStalemates)
+                    .append(",\"stallBreaks\":").append(stallBreaks)
                     .append(",\"snappedDestinations\":")
                     .append(CommanderFeatures.snappedDestinationCount())
                     .append(",\"keptUnreachableDestinations\":")

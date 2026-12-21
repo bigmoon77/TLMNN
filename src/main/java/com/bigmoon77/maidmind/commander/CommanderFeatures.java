@@ -456,6 +456,23 @@ public final class CommanderFeatures {
                 return destination;
             }
         }
+
+        /**
+         * Stall-break reposition destination: snap {@code desired} to the
+         * nearest reachable non-edge cell that has line of sight to
+         * {@code enemy} when any such cell exists, otherwise fall back to the
+         * normal destination snap.
+         */
+        Vec3 stallRepositionDestination(EntityMaid maid, LivingEntity enemy, Vec3 desired) {
+            if (grid == null || desired == null) return desired;
+            try {
+                return grid.stallRepositionDestination(maid, enemy, desired);
+            } catch (RuntimeException e) {
+                MaidMind.LOGGER.warn("[CommanderFeatures] stall destination search failed, snapping normally: {}",
+                        e.toString());
+                return snapDestination(maid, "stall-break", desired);
+            }
+        }
     }
 
     /** Cumulative destination reachability snap counters for stats/logs. */
@@ -607,18 +624,23 @@ public final class CommanderFeatures {
         return sum.scale(1.0 / maids.size());
     }
 
+    /** True when the maid carries a usable ranged weapon with matching ammo. */
+    static boolean hasUsableRangedWeapon(EntityMaid maid) {
+        boolean hasBow = hasItem(maid, CommanderFeatures::isBow);
+        boolean hasArrows = hasItem(maid, stack -> stack.getItem() instanceof ArrowItem);
+        return (hasBow && hasArrows) || hasUsableTfFirearm(maid);
+    }
+
     private static ActionMask actionMask(ServerLevel level, EntityMaid maid,
                                          List<LivingEntity> enemies, CellGrid grid) {
         boolean canHeal = maid.getHealth() < maid.getMaxHealth()
                 && hasItem(maid, ItemStack::isEdible);
         boolean hasShield = hasItem(maid, CommanderFeatures::isShield);
-        boolean hasBow = hasItem(maid, CommanderFeatures::isBow);
-        boolean hasArrows = hasItem(maid, stack -> stack.getItem() instanceof ArrowItem);
         // Ranged requires a usable launched weapon (bow+arrows, crossbow+arrows
         // or a ResurrectTF firearm / arena arm weapon with ammo) plus an enemy
         // the maid can actually see (見通し) from her eye position. Including
         // TF guns here fixes the earlier bow-only mask bug.
-        boolean hasRangedWeapon = (hasBow && hasArrows) || hasUsableTfFirearm(maid);
+        boolean hasRangedWeapon = hasUsableRangedWeapon(maid);
         boolean canRanged = hasRangedWeapon && hasVisibleEnemy(level, maid, enemies);
         // Melee needs an enemy that can be reached: in arena scope this is
         // approximated by enemy cell reachability on the cell graph; outside
@@ -790,6 +812,7 @@ public final class CommanderFeatures {
      * Dijkstra on 4-neighbour walkable cells; edge cost is one cell width.
      */
     private static final class CellGrid {
+        private final ServerLevel level;
         private final int countX;
         private final int countZ;
         private final double originX;
@@ -799,8 +822,9 @@ public final class CommanderFeatures {
         /** Lazily computed once per grid: one multi-source search for all candidates. */
         private EscapeRouteResult escapeRoutes;
 
-        private CellGrid(int countX, int countZ, double originX, double originZ,
-                         double centerY, Cell[] cells) {
+        private CellGrid(ServerLevel level, int countX, int countZ, double originX,
+                         double originZ, double centerY, Cell[] cells) {
+            this.level = level;
             this.countX = countX;
             this.countZ = countZ;
             this.originX = originX;
@@ -870,7 +894,7 @@ public final class CommanderFeatures {
                             distEnemy, losToTarget);
                 }
             }
-            return new CellGrid(countX, countZ, originX, originZ, centerY, cells);
+            return new CellGrid(level, countX, countZ, originX, originZ, centerY, cells);
         }
 
         private static boolean isWalkable(ServerLevel level, double x, double y, double z) {
@@ -958,6 +982,38 @@ public final class CommanderFeatures {
                         snapped.x, snapped.y, snapped.z, count);
             }
             return snapped;
+        }
+
+        /**
+         * Nearest reachable walkable non-edge cell center to {@code desired}
+         * that has unobstructed line of sight to {@code enemy}; when no cell
+         * can see the enemy, use the normal edge/reachability snap of
+         * {@code desired}.
+         */
+        private Vec3 stallRepositionDestination(EntityMaid maid, LivingEntity enemy,
+                                                Vec3 desired) {
+            if (enemy == null) return snapDestination(maid, "stall-break", desired);
+            Cell start = startCell(maid);
+            if (start == null) return snapDestination(maid, "stall-break", desired);
+            boolean[] reachable = reachableFrom(start);
+            Cell best = null;
+            double bestDistance = INF;
+            for (Cell cell : cells) {
+                if (isEdge(cell) || !cell.walkable() || !reachable[index(cell)]) continue;
+                Vec3 cellCenter = new Vec3(cell.centerX(), centerY, cell.centerZ());
+                if (!hasLineOfSight(level, enemy, cellCenter)) continue;
+                double dx = cell.centerX() - desired.x;
+                double dz = cell.centerZ() - desired.z;
+                double distance = dx * dx + dz * dz;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = cell;
+                }
+            }
+            if (best != null) {
+                return new Vec3(best.centerX(), centerY, best.centerZ());
+            }
+            return snapDestination(maid, "stall-break", desired);
         }
 
         private Cell cellAt(double x, double z) {

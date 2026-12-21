@@ -58,7 +58,8 @@ class CommanderMlp2:
         return h, logits, dest
 
     def train(self, x, dest_target, roles, use_dest, epochs=150, lr=0.01,
-              batch=128, dest_weight=5.0, seed=1):
+              batch=128, dest_weight=5.0, seed=1,
+              history_start=None, history_count=0, history_dropout=0.0):
         rng = np.random.default_rng(seed)
         params = []
         for W, b in zip(self.weights, self.biases):
@@ -73,6 +74,14 @@ class CommanderMlp2:
             for start in range(0, n_total, batch):
                 idx = perm[start:start + batch]
                 xb = x[idx]
+                if (history_dropout > 0.0 and history_start is not None
+                        and history_count > 0):
+                    # Zero the whole previous-decision history block on a
+                    # random fraction of training samples each epoch so the
+                    # policy cannot rely on self-reinforcing history loops.
+                    xb = xb.copy()
+                    drop = rng.random(len(idx)) < history_dropout
+                    xb[drop, history_start:history_start + history_count] = 0.0
                 rb = roles[idx]
                 yb = dest_target[idx]
                 active = use_dest[idx]
@@ -167,6 +176,17 @@ def stratified_split(roles: np.ndarray, test_fraction: float, seed: int):
     return np.array(train_idx, dtype=np.int64), np.array(test_idx, dtype=np.int64)
 
 
+def zero_history_block(features: np.ndarray, history_start: int,
+                       history_count: int, probability: float, rng) -> np.ndarray:
+    """Return a copy with the history block zeroed on sampled rows."""
+    out = np.array(features, dtype=np.float64, copy=True)
+    if probability <= 0.0 or history_count <= 0:
+        return out
+    drop = rng.random(len(out)) < probability
+    out[drop, history_start:history_start + history_count] = 0.0
+    return out
+
+
 def evaluate(model, x, dest_target, roles, use_dest, role_names):
     h, logits, dest = model.forward(x)
     predicted = logits.argmax(axis=1)
@@ -215,6 +235,8 @@ def main():
     parser.add_argument("--dest-weight", type=float, default=5.0)
     parser.add_argument("--test-fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--history-dropout", type=float, default=0.0,
+                        help="zero the previous-decision history block on this fraction of training samples")
     args = parser.parse_args()
 
     dataset = json.loads(Path(args.dataset).read_text(encoding="utf-8"))
@@ -237,12 +259,20 @@ def main():
         hidden = [int(part.strip()) for part in args.hidden_layers.split(",") if part.strip()]
     else:
         hidden = args.hidden
+    history_start = None
+    history_count = 0
+    if dataset.get("schema") == "commander_nn2_v4" and x.shape[1] == 101:
+        history_start = 85
+        history_count = 16
     model = CommanderMlp2(x.shape[1], hidden, len(roles), seed=args.seed)
-    print(f"hidden_layers={model.hidden_layers}")
+    print(f"hidden_layers={model.hidden_layers} history_dropout={args.history_dropout} "
+          f"history_start={history_start} history_count={history_count}")
     model.train(
         x[train_idx], dest_target[train_idx], role_labels[train_idx],
         use_dest[train_idx], epochs=args.epochs, lr=args.lr,
         batch=args.batch, dest_weight=args.dest_weight, seed=args.seed + 1,
+        history_start=history_start, history_count=history_count,
+        history_dropout=args.history_dropout,
     )
     train_metrics = evaluate(
         model, x[train_idx], dest_target[train_idx], role_labels[train_idx],
@@ -256,6 +286,17 @@ def main():
     print(f"heldout_role_acc={heldout_metrics['role_accuracy']:.4f}")
     print("heldout_per_role=" + json.dumps(heldout_metrics["per_role"]))
     print("heldout_destination=" + json.dumps(heldout_metrics["destination"]))
+    zeroed_metrics = None
+    if history_start is not None and history_count > 0:
+        x_zero = x.copy()
+        x_zero[:, history_start:history_start + history_count] = 0.0
+        zeroed_metrics = evaluate(
+            model, x_zero[test_idx], dest_target[test_idx], role_labels[test_idx],
+            use_dest[test_idx], roles,
+        )
+        print(f"heldout_zeroed_history_role_acc={zeroed_metrics['role_accuracy']:.4f}")
+        print("heldout_zeroed_history_destination="
+              + json.dumps(zeroed_metrics["destination"]))
 
     weights = model.to_dict(
         roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v4"))
@@ -266,7 +307,13 @@ def main():
         "heldout_destination": heldout_metrics["destination"],
         "train_samples": int(len(train_idx)),
         "heldout_samples": int(len(test_idx)),
+        "history_dropout": args.history_dropout,
     }
+    if zeroed_metrics is not None:
+        weights["metrics"]["heldout_zeroed_history_role_accuracy"] = (
+            zeroed_metrics["role_accuracy"])
+        weights["metrics"]["heldout_zeroed_history_destination"] = (
+            zeroed_metrics["destination"])
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(weights), encoding="utf-8")

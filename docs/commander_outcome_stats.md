@@ -115,12 +115,16 @@ configuration pins to `run/`:
 
 - `run/commander_episodes.jsonl` — appended, one JSON line per arena episode
   end: `arena`, `episode`, `enemyType`, `enemyCount`, `result` (`win` when
-  all registered 敵 are gone and a maid is alive, otherwise `loss`),
+  all registered 敵 are gone and a maid is alive, `loss` when a maid side is
+  gone with 敵 remaining, or `stalemate` when the commander-layer stall
+  breaker ended the episode after two 400-tick no-damage windows; stalemate
+  is not counted as a win or loss),
   `durationTicks`, `maidsAlive`, `totalMaidHealth` (sum of live registered
   maids' health), `damageDealt`, `damageTaken`, `kills`, `maidDeaths`, `tick`.
 - `run/commander_stats.json` — overwritten in full (never appended) at every
   episode end, on arena stop, and on server stop: `generatedAtTick`,
-  `episodesCompleted`, `episodeWins`, `episodeLosses`, `weaponTableCap`,
+  `episodesCompleted`, `episodeWins`, `episodeLosses`, `episodeStalemates`,
+  `stallBreaks`, `weaponTableCap`,
   `weaponCostNote`, a bounded `weaponTable` array (weapon id, enemy type,
   damage class, special flag, configured cost per shot, attacks,
   actualDamage, kills, mean actual damage per hit), `weaponSwitchesByMaid`,

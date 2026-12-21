@@ -49,6 +49,10 @@ public final class ArenaController {
     public static final int WALL_HEIGHT = 60;
     private static final long MIN_EPISODE_TICKS = 100;
     private static final long RESET_DELAY_TICKS = 60;
+    /** No damage dealt for this long with enemies alive triggers one stall break. */
+    private static final long STALL_DAMAGE_TIMEOUT_TICKS = 400;
+    /** How long the forced stall-break orders run before the commander resumes. */
+    private static final long STALL_REPOSITION_TICKS = 80;
     /** Movement-only arena episode: sequential MOVE legs per maid. */
     private static final int MOVEMENT_LEGS_PER_EPISODE = 3;
     private static final long MOVEMENT_LEG_TIMEOUT_TICKS = 500;
@@ -457,10 +461,32 @@ public final class ArenaController {
         return List.of();
     }
 
+    /**
+     * Record damage dealt by an arena maid to a registered enemy of her arena.
+     * Feeds the per-arena stall timer for the commander-layer stall breaker.
+     */
+    public void onArenaDamageDealt(EntityMaid attacker, LivingEntity victim) {
+        if (attacker == null || victim == null) return;
+        try {
+            long now = victim.level().getGameTime();
+            for (Arena arena : arenas) {
+                if (arena.maidIds.contains(attacker.getUUID())
+                        && arena.enemyIds.contains(victim.getUUID())
+                        && arena.dimension.equals(victim.level().dimension())) {
+                    arena.recordDamageDealt(now);
+                    return;
+                }
+            }
+        } catch (RuntimeException e) {
+            MaidMind.LOGGER.warn("[Arena] stall damage tracker failed: {}", e.toString());
+        }
+    }
+
     public void tick(MinecraftServer server) {
         if (!restored) restore(server);
+        long now = server.overworld().getGameTime();
         for (Arena arena : List.copyOf(arenas)) {
-            if (!arena.movementArena) {
+            if (!arena.movementArena && !arena.isStallRepositionActive(now)) {
                 arena.commander.tick(server);
                 arena.neuralCommander.tick(server);
             }
@@ -488,6 +514,11 @@ public final class ArenaController {
         private int lastSpawnedEnemies;
         private long episodeStartTick;
         private long resetAtTick = -1;
+        // Stall breaker state (combat arenas only).
+        private long lastDamageDealtTick;
+        private boolean stallBreakIssued;
+        private long stallBreakTick = -1;
+        private long stallRepositionUntilTick = -1;
 
         // Movement-only arena live episode state.
         private final Map<UUID, MoveState> moveStates = new HashMap<>();
@@ -635,21 +666,135 @@ public final class ArenaController {
                 tickMovement(level, now);
                 return;
             }
-            if (now % 20 != 0 || now - episodeStartTick < MIN_EPISODE_TICKS) return;
-            long maids = maidIds.stream()
-                    .map(level::getEntity)
-                    .filter(e -> e != null && e.isAlive() && !e.isRemoved()).count();
-            long enemies = enemyIds.stream()
-                    .map(level::getEntity)
-                    .filter(e -> e != null && e.isAlive() && !e.isRemoved()).count();
-            if (enemies == 0 || maids == 0) {
-                MaidMind.LOGGER.info("[Arena {}] episode {} ended maids={} enemies={} durationTicks={}",
-                        id, episode, maids, enemies, now - episodeStartTick);
-                // Outcome statistics: one episode summary line plus a snapshot refresh.
-                CommanderOutcomeStats.INSTANCE.onEpisodeEnd(id, episode, enemyTypeId.toString(),
-                        enemyCount, (int) maids, aliveMaidHealth(level),
-                        now - episodeStartTick, enemies == 0 && maids > 0);
+            if (now - episodeStartTick < MIN_EPISODE_TICKS) return;
+            if (now % 20 == 0) {
+                long maids = aliveRegisteredCount(level, maidIds);
+                long enemies = aliveRegisteredCount(level, enemyIds);
+                if (enemies == 0 || maids == 0) {
+                    MaidMind.LOGGER.info("[Arena {}] episode {} ended maids={} enemies={} durationTicks={}",
+                            id, episode, maids, enemies, now - episodeStartTick);
+                    // Outcome statistics: one episode summary line plus a snapshot refresh.
+                    CommanderOutcomeStats.INSTANCE.onEpisodeEnd(id, episode, enemyTypeId.toString(),
+                            enemyCount, (int) maids, aliveMaidHealth(level),
+                            now - episodeStartTick, enemies == 0 && maids > 0);
+                    resetAtTick = now + RESET_DELAY_TICKS;
+                    return;
+                }
+            }
+            if (!commander.isEnabled() && !neuralCommander.isEnabled()) return;
+            if (now - lastDamageDealtTick < STALL_DAMAGE_TIMEOUT_TICKS) return;
+            long liveMaids = aliveRegisteredCount(level, maidIds);
+            long liveEnemies = aliveRegisteredCount(level, enemyIds);
+            if (liveMaids == 0 || liveEnemies == 0) return;
+            if (!stallBreakIssued) {
+                forceStallReposition(level, now, liveEnemies);
+                stallBreakIssued = true;
+                stallBreakTick = now;
+                stallRepositionUntilTick = now + STALL_REPOSITION_TICKS;
+                CommanderOutcomeStats.INSTANCE.onStallBreak(id);
+            } else if (now - stallBreakTick >= STALL_DAMAGE_TIMEOUT_TICKS) {
+                MaidMind.LOGGER.info(
+                        "[Arena {}] episode {} ended result=STALEMATE maids={} enemies={} durationTicks={} stallBreakTick={} lastDamageTick={}",
+                        id, episode, liveMaids, liveEnemies, now - episodeStartTick,
+                        stallBreakTick, lastDamageDealtTick);
+                CommanderOutcomeStats.INSTANCE.onEpisodeStalemate(id, episode,
+                        enemyTypeId.toString(), enemyCount, (int) liveMaids,
+                        aliveMaidHealth(level), now - episodeStartTick);
+                stallBreakIssued = false;
+                stallRepositionUntilTick = -1;
                 resetAtTick = now + RESET_DELAY_TICKS;
+            }
+        }
+
+        private long aliveRegisteredCount(ServerLevel level, Set<UUID> ids) {
+            return ids.stream()
+                    .map(level::getEntity)
+                    .filter(e -> e != null && e.isAlive() && !e.isRemoved()).count();
+        }
+
+        private void recordDamageDealt(long now) {
+            lastDamageDealtTick = now;
+            // A successful hit ends the current no-damage stall window; any
+            // later stall starts a fresh one-reposition attempt.
+            if (stallBreakIssued) {
+                stallBreakIssued = false;
+                stallBreakTick = -1;
+                stallRepositionUntilTick = -1;
+            }
+        }
+
+        private boolean isStallRepositionActive(long now) {
+            return stallRepositionUntilTick > now;
+        }
+
+        /**
+         * Commander-layer stall breaker: give every living maid one forced
+         * engage-ranged order (or engage when no usable ranged weapon exists)
+         * against her nearest living registered enemy, with the firing
+         * destination snapped to a reachable non-edge cell that can see the
+         * enemy when possible.
+         */
+        private void forceStallReposition(ServerLevel level, long now, long liveEnemies) {
+            List<EntityMaid> maids = new ArrayList<>();
+            for (UUID maidId : maidIds) {
+                Entity entity = level.getEntity(maidId);
+                if (entity instanceof EntityMaid maid && maid.isAlive() && !maid.isRemoved()) {
+                    maids.add(maid);
+                }
+            }
+            List<LivingEntity> enemies = new ArrayList<>();
+            for (UUID enemyId : enemyIds) {
+                Entity entity = level.getEntity(enemyId);
+                if (entity instanceof LivingEntity living && living.isAlive()
+                        && !living.isRemoved()) {
+                    enemies.add(living);
+                }
+            }
+            if (maids.isEmpty() || enemies.isEmpty()) return;
+            maids.sort(java.util.Comparator.comparing(maid -> maid.getUUID().toString()));
+            enemies.sort(java.util.Comparator.comparing(living -> living.getUUID().toString()));
+            CommanderFeatures.DecisionFeatures features =
+                    CommanderFeatures.compute(level, commander.scope(), maids, enemies);
+            for (EntityMaid maid : maids) {
+                LivingEntity nearest = null;
+                double best = Double.POSITIVE_INFINITY;
+                for (LivingEntity enemy : enemies) {
+                    double dist = maid.distanceToSqr(enemy);
+                    if (dist < best) {
+                        best = dist;
+                        nearest = enemy;
+                    }
+                }
+                if (nearest == null) continue;
+                boolean ranged = CommanderFeatures.hasUsableRangedWeapon(maid);
+                Vec3 horizontal = maid.position().subtract(nearest.position());
+                horizontal = new Vec3(horizontal.x, 0.0, horizontal.z);
+                if (horizontal.lengthSqr() < 0.01) horizontal = new Vec3(1.0, 0.0, 0.0);
+                Vec3 desired = nearest.position().add(horizontal.normalize().scale(8.0));
+                Vec3 destination = features.stallRepositionDestination(maid, nearest, desired);
+                CommanderCommand command;
+                String role;
+                if (ranged) {
+                    command = CommanderCommand.attackRanged(maid.getUUID(), nearest.getUUID(),
+                            destination, now, STALL_REPOSITION_TICKS).withRole("engage-ranged");
+                    role = "engage-ranged";
+                } else {
+                    command = CommanderCommand.attack(maid.getUUID(), nearest.getUUID(),
+                            now, STALL_REPOSITION_TICKS).withRole("engage");
+                    role = "engage";
+                }
+                CommanderController.Status status =
+                        CommanderController.INSTANCE.issue(maid, command);
+                CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, command);
+                double[] baseFeatures = CommanderNn2Features.build(
+                        maid, maids, enemies, features, nearest.getUUID());
+                CommanderNn2History.recordDecision(maid, role, command.destination(),
+                        now, (int) liveEnemies, baseFeatures);
+                MaidMind.LOGGER.info(
+                        "[Arena {}] episode {} STALL_BREAK maid={} role={} target={} dest=({},{},{}) status={} noDamageTicks={}",
+                        id, episode, maid.getUUID(), role, nearest.getUUID(),
+                        destination.x, destination.y, destination.z, status,
+                        now - lastDamageDealtTick);
             }
         }
 
@@ -967,6 +1112,10 @@ public final class ArenaController {
         private void resetEpisode(ServerLevel level, String reason) {
             episode++;
             episodeStartTick = level.getGameTime();
+            lastDamageDealtTick = episodeStartTick;
+            stallBreakIssued = false;
+            stallBreakTick = -1;
+            stallRepositionUntilTick = -1;
             int floorY = center.getY() - 1;
             AABB box = arenaBox();
             for (UUID id : memberIds) {

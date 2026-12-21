@@ -186,6 +186,13 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   inference and `RuleCommander` trajectory snapshots; `export_dataset.py`
   reconstructs the block per maid in decision order. The v4 weights use hidden
   layers 512x512 (`commander_weights2_v4.json`, 6,827,769 bytes).
+- C2 follow-up (2026-12-21): commander-layer stall breaker added for combat
+  arenas (per-arena last damage-dealt tick / episode start; 400 ticks without
+  damage forces one `engage-ranged` or `engage` reposition with line-of-sight
+  reachable non-edge destination, another 400 ticks marks the episode
+  `stalemate` separately from win/loss and resets; stats count `stallBreaks`
+  and `episodeStalemates`). v4 retrained with 30% history-block dropout
+  (`commander_weights2_v4_dropout.json`) keeping all 101 features.
 - 8-minute 33-arena row measurements (new targeting conditions): baseline NN2
   40-tick v3 was 95.10% wins / 1,386 episodes / 350 maid deaths; variant A
   (v3 weights at 10 ticks with keep-if-same) was 94.99% / 1,517 / 417; variant
