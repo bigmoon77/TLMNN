@@ -59,8 +59,13 @@ class CommanderMlp2:
 
     def train(self, x, dest_target, roles, use_dest, epochs=150, lr=0.01,
               batch=128, dest_weight=5.0, seed=1,
-              history_start=None, history_count=0, history_dropout=0.0):
+              history_start=None, history_count=0, history_dropout=0.0,
+              sample_weights=None):
         rng = np.random.default_rng(seed)
+        if sample_weights is None:
+            sample_weights = np.ones(len(x), dtype=np.float64)
+        else:
+            sample_weights = np.asarray(sample_weights, dtype=np.float64)
         params = []
         for W, b in zip(self.weights, self.biases):
             params.extend([W, b])
@@ -85,7 +90,11 @@ class CommanderMlp2:
                 rb = roles[idx]
                 yb = dest_target[idx]
                 active = use_dest[idx]
+                wb = sample_weights[idx]
                 n = len(idx)
+                weight_sum = float(wb.sum())
+                if weight_sum <= 0.0:
+                    continue
                 activations, h = self._hidden_forward(xb)
                 logits = h @ self.Wr + self.br
                 dest = (h @ self.Wd + self.bd).reshape(-1, self.role_count, 2)
@@ -94,17 +103,19 @@ class CommanderMlp2:
                 probs /= probs.sum(axis=1, keepdims=True)
                 dlogits = probs
                 dlogits[np.arange(n), rb] -= 1.0
-                dlogits /= n
+                dlogits *= (wb / weight_sum)[:, None]
 
                 dpred_dest = np.zeros_like(dest)
                 active_count = int(active.sum())
-                if active_count > 0:
+                active_weight = float(wb[active].sum()) if active_count > 0 else 0.0
+                if active_count > 0 and active_weight > 0.0:
                     rows = np.where(active)[0]
                     pred_active = dest[rows, rb[rows]]
                     diff = pred_active - yb[rows]
-                    # Mean squared error over both offset components on active rows.
+                    # Weighted mean squared error over both offset components.
                     dpred_dest[rows, rb[rows]] = (
-                        dest_weight * 2.0 * diff / (active_count * 2.0)
+                        dest_weight * 2.0 * diff * wb[rows, None]
+                        / (active_weight * 2.0)
                     )
                 dest_dense = dpred_dest.reshape(n, self.role_count * 2)
 
@@ -221,9 +232,25 @@ def evaluate(model, x, dest_target, roles, use_dest, role_names):
     }
 
 
+def parse_extra_dataset(spec: str):
+    """Parse ``path`` or ``path@weight`` into (path, weight)."""
+    text = spec.strip()
+    if "@" in text:
+        path_part, weight_part = text.rsplit("@", 1)
+        try:
+            return path_part, float(weight_part)
+        except ValueError:
+            pass
+    return text, 1.0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train NN commander v2 MLP")
     parser.add_argument("--dataset", default="run/commander_nn2_v4_dataset.json")
+    parser.add_argument("--dataset-weight", type=float, default=1.0,
+                        help="sample weight applied to the primary --dataset")
+    parser.add_argument("--extra-dataset", action="append", default=[],
+                        help="additional dataset path or path@weight appended to training")
     parser.add_argument("--out", default="run/commander_weights2_v4.json")
     parser.add_argument("--copy-tools", default="tools/commander/commander_weights2_v4.json")
     parser.add_argument("--hidden", type=int, default=128)
@@ -239,21 +266,66 @@ def main():
                         help="zero the previous-decision history block on this fraction of training samples")
     args = parser.parse_args()
 
-    dataset = json.loads(Path(args.dataset).read_text(encoding="utf-8"))
-    roles = dataset["roles"]
+    dataset_specs = [(args.dataset, args.dataset_weight)]
+    for spec in args.extra_dataset:
+        dataset_specs.append(parse_extra_dataset(spec))
+    datasets = []
+    primary_feature_names = None
+    primary_schema = None
+    roles = []
+    seen_roles = set()
+    for path_text, weight in dataset_specs:
+        loaded = json.loads(Path(path_text).read_text(encoding="utf-8"))
+        if primary_feature_names is None:
+            primary_feature_names = loaded["feature_names"]
+            primary_schema = loaded.get("schema")
+        elif loaded["feature_names"] != primary_feature_names:
+            raise ValueError(f"feature_names mismatch in {path_text}")
+        elif loaded.get("schema") != primary_schema:
+            raise ValueError(
+                f"schema mismatch in {path_text}: {loaded.get('schema')} vs {primary_schema}")
+        for role_name in loaded.get("roles", []):
+            if role_name not in seen_roles:
+                seen_roles.add(role_name)
+                roles.append(role_name)
+        datasets.append((path_text, weight, loaded))
     role_to_index = {name: i for i, name in enumerate(roles)}
-    samples = dataset["samples"]
-    mind = [s for s in samples if s["role"] in role_to_index]
-    x = np.array([s["features"] for s in mind], dtype=np.float64)
-    dest_target = np.array([s["dest_offset"] for s in mind], dtype=np.float64)
-    role_labels = np.array([role_to_index[s["role"]] for s in mind], dtype=np.int64)
-    use_dest = np.array([bool(s.get("use_destination", True)) for s in mind], dtype=bool)
+    feature_names = primary_feature_names
+    x_rows = []
+    dest_rows = []
+    role_rows = []
+    use_dest_rows = []
+    weight_rows = []
+    dataset_usage = []
+    for path_text, weight, loaded in datasets:
+        count = 0
+        for sample in loaded["samples"]:
+            role_name = sample["role"]
+            if role_name not in role_to_index:
+                continue
+            x_rows.append(sample["features"])
+            dest_rows.append(sample["dest_offset"])
+            role_rows.append(role_to_index[role_name])
+            use_dest_rows.append(bool(sample.get("use_destination", True)))
+            weight_rows.append(float(weight))
+            count += 1
+        dataset_usage.append({
+            "dataset": str(path_text), "weight": float(weight), "samples": count,
+            "schema": loaded.get("schema"),
+        })
+    x = np.array(x_rows, dtype=np.float64)
+    dest_target = np.array(dest_rows, dtype=np.float64)
+    role_labels = np.array(role_rows, dtype=np.int64)
+    use_dest = np.array(use_dest_rows, dtype=bool)
+    sample_weights = np.array(weight_rows, dtype=np.float64)
 
     train_idx, test_idx = stratified_split(role_labels, args.test_fraction, args.seed)
-    print(f"schema={dataset.get('schema')} feature_count={len(dataset['feature_names'])} "
-          f"samples={len(mind)} train={len(train_idx)} heldout={len(test_idx)} "
+    print(f"schema={primary_schema} feature_count={len(feature_names)} "
+          f"samples={len(x)} train={len(train_idx)} heldout={len(test_idx)} "
           f"roles={roles}")
-    print("distribution=" + json.dumps(dataset.get("role_distribution", {})))
+    print("datasets=" + json.dumps(dataset_usage))
+    print("weight_sum=" + json.dumps(
+        {str(item["dataset"]): item["weight"] for item in dataset_usage}))
 
     if args.hidden_layers:
         hidden = [int(part.strip()) for part in args.hidden_layers.split(",") if part.strip()]
@@ -261,19 +333,25 @@ def main():
         hidden = args.hidden
     history_start = None
     history_count = 0
-    if (dataset.get("schema") in ("commander_nn2_v4", "commander_nn2_v5")
+    outcome_start = None
+    outcome_count = 0
+    if (primary_schema in ("commander_nn2_v4", "commander_nn2_v5", "commander_nn2_v6")
             and x.shape[1] >= 101):
         history_start = 85
         history_count = 16
+    if primary_schema == "commander_nn2_v6" and x.shape[1] >= 113:
+        outcome_start = 109
+        outcome_count = 4
     model = CommanderMlp2(x.shape[1], hidden, len(roles), seed=args.seed)
     print(f"hidden_layers={model.hidden_layers} history_dropout={args.history_dropout} "
-          f"history_start={history_start} history_count={history_count}")
+          f"history_start={history_start} history_count={history_count} "
+          f"outcome_start={outcome_start} outcome_count={outcome_count}")
     model.train(
         x[train_idx], dest_target[train_idx], role_labels[train_idx],
         use_dest[train_idx], epochs=args.epochs, lr=args.lr,
         batch=args.batch, dest_weight=args.dest_weight, seed=args.seed + 1,
         history_start=history_start, history_count=history_count,
-        history_dropout=args.history_dropout,
+        history_dropout=args.history_dropout, sample_weights=sample_weights[train_idx],
     )
     train_metrics = evaluate(
         model, x[train_idx], dest_target[train_idx], role_labels[train_idx],
@@ -298,9 +376,21 @@ def main():
         print(f"heldout_zeroed_history_role_acc={zeroed_metrics['role_accuracy']:.4f}")
         print("heldout_zeroed_history_destination="
               + json.dumps(zeroed_metrics["destination"]))
+    zeroed_outcome_metrics = None
+    if outcome_start is not None and outcome_count > 0:
+        x_zero_outcome = x.copy()
+        x_zero_outcome[:, outcome_start:outcome_start + outcome_count] = 0.0
+        zeroed_outcome_metrics = evaluate(
+            model, x_zero_outcome[test_idx], dest_target[test_idx],
+            role_labels[test_idx], use_dest[test_idx], roles,
+        )
+        print(f"heldout_zeroed_outcome_role_acc="
+              f"{zeroed_outcome_metrics['role_accuracy']:.4f}")
+        print("heldout_zeroed_outcome_destination="
+              + json.dumps(zeroed_outcome_metrics["destination"]))
 
     weights = model.to_dict(
-        roles, dataset["feature_names"], dataset.get("schema", "commander_nn2_v4"))
+        roles, feature_names, primary_schema or "commander_nn2_v4")
     weights["metrics"] = {
         "train_role_accuracy": train_metrics["role_accuracy"],
         "heldout_role_accuracy": heldout_metrics["role_accuracy"],
@@ -309,12 +399,18 @@ def main():
         "train_samples": int(len(train_idx)),
         "heldout_samples": int(len(test_idx)),
         "history_dropout": args.history_dropout,
+        "datasets": dataset_usage,
     }
     if zeroed_metrics is not None:
         weights["metrics"]["heldout_zeroed_history_role_accuracy"] = (
             zeroed_metrics["role_accuracy"])
         weights["metrics"]["heldout_zeroed_history_destination"] = (
             zeroed_metrics["destination"])
+    if zeroed_outcome_metrics is not None:
+        weights["metrics"]["heldout_zeroed_outcome_role_accuracy"] = (
+            zeroed_outcome_metrics["role_accuracy"])
+        weights["metrics"]["heldout_zeroed_outcome_destination"] = (
+            zeroed_outcome_metrics["destination"])
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(weights), encoding="utf-8")

@@ -3,9 +3,11 @@ import unittest
 
 from export_dataset import (
     FEATURE_COUNT, FEATURE_NAMES, FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
-    FEATURE_SCHEMA_V5, RISK_FEATURE_COUNT, RISK_FEATURE_NAMES,
+    FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6, OUTCOME_FEATURE_COUNT,
+    OUTCOME_FEATURE_NAMES, RISK_FEATURE_COUNT, RISK_FEATURE_NAMES,
     V4_FEATURE_COUNT, V4_FEATURE_NAMES, V5_FEATURE_COUNT, V5_FEATURE_NAMES,
-    build_features, build_risk_features, export_dataset, is_lethal_melee_record,
+    V6_FEATURE_COUNT, V6_FEATURE_NAMES, build_features, build_outcome_features,
+    build_risk_features, export_dataset, is_lethal_melee_record,
 )
 
 
@@ -266,13 +268,49 @@ class ExportDatasetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             traj = Path(tmp) / "traj.jsonl"
             traj.write_text(json.dumps(record) + "\n", encoding="utf-8")
-            dataset = export_dataset(traj)
+            dataset = export_dataset(traj, FEATURE_SCHEMA_V5)
         self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V5)
         self.assertEqual(dataset["feature_count"], 109)
         features = dataset["samples"][0]["features"]
         self.assertEqual(len(features), 109)
         for expected, actual in zip(risk, features[101:109]):
             self.assertAlmostEqual(expected, actual)
+
+    def test_v6_outcome_context_features_and_export(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        self.assertEqual(OUTCOME_FEATURE_COUNT, 4)
+        self.assertEqual(V6_FEATURE_COUNT, 113)
+        self.assertEqual(V6_FEATURE_NAMES[109:], OUTCOME_FEATURE_NAMES)
+        record = _sample_record(role="engage-ranged", dest=[17.0, -60.0, 2.0])
+        maid = record["maids"][0]
+        maid["nn2OutcomeFeatures"] = [1.0, 2.0 / 3.0, 0.75, 0.25]
+        outcome = build_outcome_features(record, maid)
+        self.assertEqual(outcome, [1.0, 2.0 / 3.0, 0.75, 0.25])
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text(json.dumps(record) + "\n", encoding="utf-8")
+            dataset = export_dataset(traj)
+        self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V6)
+        self.assertEqual(dataset["feature_count"], 113)
+        features = dataset["samples"][0]["features"]
+        self.assertEqual(len(features), 113)
+        for expected, actual in zip(outcome, features[109:113]):
+            self.assertAlmostEqual(expected, actual)
+        # Rows with only raw outcomeContext convert with the same normalization.
+        raw = _sample_record(role="rally", dest=None)
+        raw["maids"][0]["outcomeContext"] = {
+            "lastEpisodeResult": "loss", "lastEpisodeMaidDeaths": 3,
+            "recentMaxDamageTakenPerHit": 100.0, "episodesVsEnemyType": 8,
+        }
+        self.assertEqual(build_outcome_features(raw, raw["maids"][0]),
+                         [0.0, 1.0, 0.5, 0.25])
+        # Legacy rows without outcome fields use neutral defaults.
+        legacy = _sample_record(role="rally", dest=None)
+        self.assertEqual(build_outcome_features(legacy, legacy["maids"][0]),
+                         [0.5, 0.0, 0.0, 0.0])
 
     def test_lethal_melee_exclusion(self):
         import json

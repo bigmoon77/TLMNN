@@ -195,6 +195,7 @@ public final class ArenaController {
         arenas.clear();
         forcedChunkRefs.clear();
         CommanderNn2History.clear();
+        CommanderNn2Outcome.clear();
         save();
         CommanderOutcomeStats.INSTANCE.onArenasStopped();
         long tick = server == null ? 0L : server.overworld().getGameTime();
@@ -514,6 +515,17 @@ public final class ArenaController {
         if (maid == null || maid.level().isClientSide) return null;
         for (Arena arena : arenas) {
             if (arena.ownsMaid(maid)) return arena.id;
+        }
+        return null;
+    }
+
+    /** Configured enemy entity type id of the arena owning this maid, or null. */
+    public String arenaEnemyTypeFor(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return null;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) {
+                return arena.enemyTypeId == null ? null : arena.enemyTypeId.toString();
+            }
         }
         return null;
     }

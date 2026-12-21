@@ -108,6 +108,18 @@ table entries and their attacks; a class with no data reports `-1`. Enemy
 features in `commander_trajectory.jsonl` include this lookup as
 `weaponClassDamage` (`normal`/`beam`/`explosive`, `-1` when no data).
 
+## Recent per-arena outcome context (NN2 v6)
+
+`CommanderNn2Outcome` keeps bounded in-memory context for the NN2 schema v6
+feature block, keyed by arena id plus configured enemy entity type and cleared
+on `arena stop`. `CommanderOutcomeStats.recordEpisodeResult` records the latest
+completed episode result and maid deaths plus the completed-episode count;
+registered-enemy `LivingHurtEvent` damage updates a 1,200-tick single-hit
+maximum window. The four normalized values are read at decision time and
+written to trajectory rows as `nn2OutcomeFeatures` with a raw
+`outcomeContext` companion object. They are observation-only and do not change
+order selection or reward.
+
 ## Files
 
 All paths are relative to the server working directory, which the Forge run

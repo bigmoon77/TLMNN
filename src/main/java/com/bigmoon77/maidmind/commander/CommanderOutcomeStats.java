@@ -512,6 +512,7 @@ public final class CommanderOutcomeStats {
                     damageTakenByEnemyType.computeIfAbsent(type, ignored -> new Aggregate())
                             .add(amount);
                 }
+                CommanderNn2Outcome.recordDamageTakenHit(maid, amount);
             }
         } catch (RuntimeException e) {
             reportFailure("onDamageTaken", e);
@@ -843,6 +844,8 @@ public final class CommanderOutcomeStats {
                                      long durationTicks, String result) {
         EpisodeTotals totals = episodes.remove(arenaId);
         if (totals == null) totals = new EpisodeTotals(episode);
+        CommanderNn2Outcome.recordEpisodeOutcome(arenaId, enemyType, result,
+                (int) totals.maidDeaths, lastTick);
         String grade = CommanderRewardV0.grade(result, totals.maidDeaths, totals.kills);
         CommanderRewardV0.Components reward = CommanderRewardV0.episode(
                 result, durationTicks, totals.damageDealt, totals.damageTaken,

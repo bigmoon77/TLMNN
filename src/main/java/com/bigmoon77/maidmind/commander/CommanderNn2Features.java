@@ -119,11 +119,15 @@ public final class CommanderNn2Features {
     public static final String SCHEMA = "commander_nn2_v3";
     public static final String SCHEMA_V4 = "commander_nn2_v4";
     public static final String SCHEMA_V5 = "commander_nn2_v5";
+    public static final String SCHEMA_V6 = "commander_nn2_v6";
     public static final int FEATURE_COUNT = 85;
     public static final int FEATURE_COUNT_V4 = FEATURE_COUNT + CommanderNn2History.FEATURE_COUNT;
     /** v5 appends the 8-value enemy-melee / cell approach-risk block after v4. */
     public static final int RISK_FEATURE_COUNT = 8;
     public static final int FEATURE_COUNT_V5 = FEATURE_COUNT_V4 + RISK_FEATURE_COUNT;
+    /** v6 appends the 4-value recent per-arena outcome context block after v5. */
+    public static final int OUTCOME_FEATURE_COUNT = CommanderNn2Outcome.FEATURE_COUNT;
+    public static final int FEATURE_COUNT_V6 = FEATURE_COUNT_V5 + OUTCOME_FEATURE_COUNT;
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -224,6 +228,7 @@ public final class CommanderNn2Features {
             "any_reachable_safe_cell"
     };
     public static final String[] FEATURE_NAMES_V5 = buildFeatureNamesV5();
+    public static final String[] FEATURE_NAMES_V6 = buildFeatureNamesV6();
 
     private static String[] buildFeatureNamesV4() {
         String[] names = new String[FEATURE_COUNT_V4];
@@ -238,6 +243,14 @@ public final class CommanderNn2Features {
         System.arraycopy(FEATURE_NAMES_V4, 0, names, 0, FEATURE_COUNT_V4);
         System.arraycopy(RISK_FEATURE_NAMES, 0, names, FEATURE_COUNT_V4,
                 RISK_FEATURE_COUNT);
+        return names;
+    }
+
+    private static String[] buildFeatureNamesV6() {
+        String[] names = new String[FEATURE_COUNT_V6];
+        System.arraycopy(FEATURE_NAMES_V5, 0, names, 0, FEATURE_COUNT_V5);
+        System.arraycopy(CommanderNn2Outcome.FEATURE_NAMES, 0, names, FEATURE_COUNT_V5,
+                OUTCOME_FEATURE_COUNT);
         return names;
     }
 
@@ -274,6 +287,33 @@ public final class CommanderNn2Features {
         if (riskFeatures != null) {
             for (int i = 0; i < RISK_FEATURE_COUNT && i < riskFeatures.length; i++) {
                 out[FEATURE_COUNT_V4 + i] = clamp01(riskFeatures[i]);
+            }
+        }
+        return out;
+    }
+
+    /** Append base + history + risk + the 4-value v6 outcome context (113 values). */
+    public static double[] appendV6(double[] baseFeatures, double[] historyFeatures,
+                                    double[] riskFeatures, double[] outcomeFeatures) {
+        double[] out = new double[FEATURE_COUNT_V6];
+        if (baseFeatures != null) {
+            System.arraycopy(baseFeatures, 0, out, 0,
+                    Math.min(FEATURE_COUNT, baseFeatures.length));
+        }
+        if (historyFeatures != null) {
+            for (int i = 0; i < CommanderNn2History.FEATURE_COUNT
+                    && i < historyFeatures.length; i++) {
+                out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
+            }
+        }
+        if (riskFeatures != null) {
+            for (int i = 0; i < RISK_FEATURE_COUNT && i < riskFeatures.length; i++) {
+                out[FEATURE_COUNT_V4 + i] = clamp01(riskFeatures[i]);
+            }
+        }
+        if (outcomeFeatures != null) {
+            for (int i = 0; i < OUTCOME_FEATURE_COUNT && i < outcomeFeatures.length; i++) {
+                out[FEATURE_COUNT_V5 + i] = clamp01(outcomeFeatures[i]);
             }
         }
         return out;

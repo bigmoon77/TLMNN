@@ -759,7 +759,20 @@ Sequence JSONL files, schema sidecars, converted datasets, and online episodic-m
 | 107 | best_min_approach_risk | minimum `approachRisk` over reachable candidate cells / 200 |
 | 108 | any_reachable_safe_cell | 1 when at least one reachable candidate is not lethal, else 0 |
 
-`tools/commander/export_dataset.py --schema commander_nn2_v5` (default) emits the 109-value dataset to `run/commander_nn2_v5_dataset.json`; v4/v3 exports remain available. `tools/commander/train_nn2.py` detects the history block at 85-100 and applies `--history-dropout` there. `CommanderOutcomeStats.enemyDamageStatsFor(enemyType)` aggregates observed arena damage received per hit by attacker entity type (mean/max/hit count, bounded to 256 type keys).
+`tools/commander/export_dataset.py --schema commander_nn2_v5` emits the 109-value dataset to `run/commander_nn2_v5_dataset.json`; v4/v3 exports remain available. `tools/commander/train_nn2.py` detects the history block at 85-100 and applies `--history-dropout` there. `CommanderOutcomeStats.enemyDamageStatsFor(enemyType)` aggregates observed arena damage received per hit by attacker entity type (mean/max/hit count, bounded to 256 type keys).
+
+### NN commander per-arena outcome context (schema `commander_nn2_v6`, 113 values)
+
+`commander_nn2_v6` keeps all 109 v5 values and appends four recent outcome-context values at 109-112. `CommanderNn2Outcome` keeps bounded in-memory state on the logical server thread keyed by arena id plus configured enemy entity type, and is cleared with `ArenaController.stop`. Episode end records the result and maid deaths (`CommanderOutcomeStats.recordEpisodeResult`); registered-enemy hit events record single-hit damage taken within the recent 1,200-tick (60 s) window.
+
+| Index | Name | Definition |
+|---|---|---|
+| 109 | last_episode_result_vs_enemy_type | most recent completed episode result for this arena/enemy type: win 1.0, loss 0.0, stalemate or no prior episode 0.5 |
+| 110 | last_episode_maid_deaths | maid deaths in the most recent completed episode / 3, clamped |
+| 111 | recent_max_damage_taken_per_hit | largest single-hit damage received from a registered arena enemy in the last 1,200 ticks / 200 |
+| 112 | episodes_vs_enemy_type | completed episodes against this enemy type / 32 |
+
+`RuleCommander` and `NeuralCommander2` trajectory rows record the Java-computed four-value block as `nn2OutcomeFeatures` plus a raw `outcomeContext` object. `tools/commander/export_dataset.py --schema commander_nn2_v6` (default) emits the 113-value dataset; rows without the array fall back to `outcomeContext` conversion or neutral defaults. `NeuralCommander2` loads v6 weights alongside legacy v3/v4/v5. `tools/commander/train_nn2.py` accepts repeatable `--extra-dataset path@weight` inputs with `--dataset-weight` for grade-weighted BC; sample weights scale both the role and destination losses. `tools/commander/split_graded_dataset.py` defaults to exporting v6 grade datasets (`--schema commander_nn2_v5` remains available).
 
 ### Transformer commander v1 (entity tokens, no history)
 

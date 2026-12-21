@@ -29,7 +29,8 @@ from pathlib import Path
 FEATURE_SCHEMA_V3 = "commander_nn2_v3"
 FEATURE_SCHEMA_V4 = "commander_nn2_v4"
 FEATURE_SCHEMA_V5 = "commander_nn2_v5"
-FEATURE_SCHEMA = FEATURE_SCHEMA_V5
+FEATURE_SCHEMA_V6 = "commander_nn2_v6"
+FEATURE_SCHEMA = FEATURE_SCHEMA_V6
 FEATURE_NAMES = [
     "health_ratio",
     "mask_melee",
@@ -152,6 +153,15 @@ RISK_FEATURE_NAMES = [
 RISK_FEATURE_COUNT = len(RISK_FEATURE_NAMES)
 V5_FEATURE_NAMES = V4_FEATURE_NAMES + RISK_FEATURE_NAMES
 V5_FEATURE_COUNT = len(V5_FEATURE_NAMES)
+OUTCOME_FEATURE_NAMES = [
+    "last_episode_result_vs_enemy_type",
+    "last_episode_maid_deaths",
+    "recent_max_damage_taken_per_hit",
+    "episodes_vs_enemy_type",
+]
+OUTCOME_FEATURE_COUNT = len(OUTCOME_FEATURE_NAMES)
+V6_FEATURE_NAMES = V5_FEATURE_NAMES + OUTCOME_FEATURE_NAMES
+V6_FEATURE_COUNT = len(V6_FEATURE_NAMES)
 DAMAGE_SCALE = 24.0
 CANONICAL_ROLES = [
     "engage",
@@ -675,6 +685,37 @@ def build_risk_features(record: dict, maid: dict) -> list[float]:
     return out
 
 
+def build_outcome_features(record: dict, maid: dict) -> list[float]:
+    """Replicate CommanderNn2Outcome.snapshot from one trajectory record.
+
+    New trajectory rows carry the Java-computed four-value array directly in
+    ``nn2OutcomeFeatures``. Rows with only the raw ``outcomeContext`` object are
+    converted with the same normalization; legacy rows use neutral defaults.
+    """
+    precomputed = maid.get("nn2OutcomeFeatures")
+    if isinstance(precomputed, list) and len(precomputed) >= OUTCOME_FEATURE_COUNT:
+        return [clamp01(v) for v in precomputed[:OUTCOME_FEATURE_COUNT]]
+    context = maid.get("outcomeContext")
+    if not isinstance(context, dict):
+        return [0.5, 0.0, 0.0, 0.0]
+    result = context.get("lastEpisodeResult")
+    if result == "win":
+        result_scalar = 1.0
+    elif result == "loss":
+        result_scalar = 0.0
+    else:
+        result_scalar = 0.5
+    deaths = max(0.0, _number(context.get("lastEpisodeMaidDeaths"), 0.0))
+    recent_max = max(0.0, _number(context.get("recentMaxDamageTakenPerHit"), 0.0))
+    episodes = max(0.0, _number(context.get("episodesVsEnemyType"), 0.0))
+    return [
+        clamp01(result_scalar),
+        clamp01(deaths / 3.0),
+        clamp01(recent_max / 200.0),
+        clamp01(episodes / 32.0),
+    ]
+
+
 def _base_features(record: dict, maid: dict) -> list[float]:
     precomputed = maid.get("nn2Features")
     if isinstance(precomputed, list) and len(precomputed) == FEATURE_COUNT:
@@ -712,12 +753,14 @@ def is_lethal_melee_record(record: dict, min_melee_damage: float = 100.0) -> boo
     return False
 
 
-def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
+def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V6,
                    exclude_min_melee_damage: float = 0.0):
-    if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5):
+    if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5,
+                      FEATURE_SCHEMA_V6):
         raise ValueError(f"unsupported schema: {schema}")
-    use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5)
-    use_risk = schema == FEATURE_SCHEMA_V5
+    use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6)
+    use_risk = schema in (FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6)
+    use_outcome = schema == FEATURE_SCHEMA_V6
     role_counts = Counter()
     skipped_no_materials = 0
     excluded_lethal_rows = 0
@@ -755,6 +798,8 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
                         features.extend(history_features)
                     if use_risk:
                         features.extend(build_risk_features(record, maid))
+                    if use_outcome:
+                        features.extend(build_outcome_features(record, maid))
                     dx, dz, use_dest = destination_label(record, maid, role)
                     samples.append({
                         "features": features,
@@ -767,7 +812,9 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
                     history_states[maid_id] = _update_history_state(
                         state, record, maid, base_features)
     present_roles = [role for role in CANONICAL_ROLES if role_counts.get(role, 0) > 0]
-    if use_risk:
+    if use_outcome:
+        feature_names = V6_FEATURE_NAMES
+    elif use_risk:
         feature_names = V5_FEATURE_NAMES
     elif use_history:
         feature_names = V4_FEATURE_NAMES
@@ -777,6 +824,7 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
         "schema": schema,
         "feature_count": len(feature_names),
         "feature_names": feature_names,
+        "outcome_feature_names": OUTCOME_FEATURE_NAMES if use_outcome else [],
         "roles": present_roles,
         "role_distribution": {role: role_counts[role] for role in present_roles},
         "source": str(trajectory_path),
@@ -791,9 +839,10 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5,
 def main():
     parser = argparse.ArgumentParser(description="Export NN commander v2 dataset")
     parser.add_argument("--trajectory", default="run/commander_trajectory.jsonl")
-    parser.add_argument("--output", default="run/commander_nn2_v5_dataset.json")
-    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5],
-                        default=FEATURE_SCHEMA_V5)
+    parser.add_argument("--output", default="run/commander_nn2_v6_dataset.json")
+    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
+                                             FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6],
+                        default=FEATURE_SCHEMA_V6)
     parser.add_argument("--exclude-min-melee-damage", type=float, default=0.0,
                         help="skip trajectory decisions against enemies with effective melee damage >= this value "
                              "(also always skips resurrecttf tank-family types; 0 disables filtering)")

@@ -143,6 +143,7 @@ public final class NeuralCommander2 {
             schema = root.has("schema")
                     ? root.get("schema").getAsString() : CommanderNn2Features.SCHEMA;
             inputFeatureCount = switch (schema) {
+                case CommanderNn2Features.SCHEMA_V6 -> CommanderNn2Features.FEATURE_COUNT_V6;
                 case CommanderNn2Features.SCHEMA_V5 -> CommanderNn2Features.FEATURE_COUNT_V5;
                 case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
                 default -> CommanderNn2Features.FEATURE_COUNT;
@@ -310,19 +311,21 @@ public final class NeuralCommander2 {
         final CommanderController.Status status;
         final double[] baseFeatures;
         final double[] riskFeatures;
+        final CommanderNn2Outcome.Snapshot outcome;
         final CommanderNn2History.Snapshot history;
         final boolean explored;
 
         MaidTrajectory(EntityMaid maid, String role, CommanderCommand command,
                        CommanderController.Status status, double[] baseFeatures,
-                       double[] riskFeatures, CommanderNn2History.Snapshot history,
-                       boolean explored) {
+                       double[] riskFeatures, CommanderNn2Outcome.Snapshot outcome,
+                       CommanderNn2History.Snapshot history, boolean explored) {
             this.maid = maid;
             this.role = role;
             this.command = command;
             this.status = status;
             this.baseFeatures = baseFeatures;
             this.riskFeatures = riskFeatures;
+            this.outcome = outcome;
             this.history = history;
             this.explored = explored;
         }
@@ -340,7 +343,8 @@ public final class NeuralCommander2 {
             }
         }
         boolean usesHistory = inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4
-                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5;
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6;
         CommanderNn2History.Snapshot history = null;
         if (usesHistory) {
             history = CommanderNn2History.snapshot(maid, now, livingEnemies);
@@ -350,8 +354,12 @@ public final class NeuralCommander2 {
                 maid, maids, enemies, decisionFeatures, featureTargetUuid);
         double[] riskFeatures = CommanderNn2Features.buildRiskFeatures(
                 maid, maids, enemies, decisionFeatures, featureTargetUuid);
+        CommanderNn2Outcome.Snapshot outcome = CommanderNn2Outcome.snapshot(maid);
         double[] x;
-        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5) {
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6) {
+            x = CommanderNn2Features.appendV6(baseX, history.features, riskFeatures,
+                    outcome.features);
+        } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5) {
             x = CommanderNn2Features.appendV5(baseX, history.features, riskFeatures);
         } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
             x = CommanderNn2Features.appendHistory(baseX, history.features);
@@ -475,7 +483,7 @@ public final class NeuralCommander2 {
         timingForwardNanos += Math.max(0L, forwardNanos);
         timingModelNanos += Math.max(0L, policyInferenceNanos);
         return new MaidTrajectory(maid, role, effective, issueResult.status(),
-                baseX, riskFeatures, history, explored);
+                baseX, riskFeatures, outcome, history, explored);
     }
 
     private void appendTrajectoryRecord(ServerLevel level, long now, String scopeId,
@@ -530,6 +538,26 @@ public final class NeuralCommander2 {
                 record.append(row.riskFeatures[f]);
             }
             record.append(']');
+            if (row.outcome != null) {
+                record.append(",\"nn2OutcomeFeatures\":[");
+                for (int f = 0; f < row.outcome.features.length; f++) {
+                    if (f > 0) record.append(',');
+                    record.append(row.outcome.features[f]);
+                }
+                record.append(']');
+                record.append(",\"outcomeContext\":{\"lastEpisodeResult\":")
+                        .append(row.outcome.lastEpisodeResult == null ? "null"
+                                : "\"" + row.outcome.lastEpisodeResult + "\"")
+                        .append(",\"lastEpisodeMaidDeaths\":")
+                        .append(row.outcome.lastEpisodeMaidDeaths)
+                        .append(",\"recentMaxDamageTakenPerHit\":")
+                        .append(row.outcome.recentMaxDamageTakenPerHit)
+                        .append(",\"episodesVsEnemyType\":")
+                        .append(row.outcome.episodesVsEnemyType)
+                        .append(",\"recentWindowTicks\":")
+                        .append(row.outcome.recentWindowTicks)
+                        .append('}');
+            }
             if (row.history != null) {
                 CommanderNn2History.Snapshot history = row.history;
                 record.append(",\"history\":{\"previousRole\":")

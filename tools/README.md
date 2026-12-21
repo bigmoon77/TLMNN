@@ -408,3 +408,11 @@ For RL data collection, run an arena row with mask-respecting role exploration (
 ```powershell
 py tools/commander/split_graded_dataset.py --trajectory run/commander_trajectory_rl.jsonl --episodes run/commander_episodes.jsonl --out-dir run/rl_graded
 ```
+
+Grade-weighted NN2 BC combines the no-lethal teacher export with the graded RL datasets using repeatable `--extra-dataset path@weight` inputs:
+
+```powershell
+py tools/commander/train_nn2.py --dataset run/commander_nn2_v5_dataset_no_lethal.json --dataset-weight 1.0 --extra-dataset "run/rl_graded/commander_nn2_grade_S.json@2.0" --extra-dataset "run/rl_graded/commander_nn2_grade_A.json@1.0" --extra-dataset "run/rl_graded/commander_nn2_grade_B.json@0.3" --extra-dataset "run/rl_graded/commander_nn2_grade_C.json@0.1" --out run/commander_weights2_v5_grade_weighted.json --copy-tools tools/commander/commander_weights2_v5_grade_weighted.json --epochs 150 --history-dropout 0.3
+```
+
+`commander_nn2_v6` (113 values) appends four recent per-arena outcome-context values to v5: last episode result versus the same enemy type, last episode maid deaths, recent maximum single-hit damage taken in a 1,200-tick window, and completed episodes versus that enemy type. New trajectory rows record them as `nn2OutcomeFeatures`; `export_dataset.py` defaults to v6 and `split_graded_dataset.py` exports v6 grade datasets by default (`--schema commander_nn2_v5` remains available for v5).

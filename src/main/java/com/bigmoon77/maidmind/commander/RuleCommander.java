@@ -184,6 +184,7 @@ public final class RuleCommander {
             double[] nn2RiskFeatures = CommanderNn2Features.buildRiskFeatures(
                     maid, maids, enemies, features,
                     target == null ? null : target.getUUID());
+            CommanderNn2Outcome.Snapshot outcome = CommanderNn2Outcome.snapshot(maid);
             CommanderNn2History.recordDecision(maid, role, command.destination(),
                     now, livingEnemies, nn2Features);
             if (i > 0) record.append(',');
@@ -208,6 +209,21 @@ public final class RuleCommander {
                 record.append(nn2RiskFeatures[f]);
             }
             record.append(']');
+            record.append(",\"nn2OutcomeFeatures\":[");
+            for (int f = 0; f < outcome.features.length; f++) {
+                if (f > 0) record.append(',');
+                record.append(outcome.features[f]);
+            }
+            record.append(']');
+            record.append(",\"outcomeContext\":{\"lastEpisodeResult\":")
+                    .append(outcome.lastEpisodeResult == null ? "null"
+                            : "\"" + outcome.lastEpisodeResult + "\"")
+                    .append(",\"lastEpisodeMaidDeaths\":").append(outcome.lastEpisodeMaidDeaths)
+                    .append(",\"recentMaxDamageTakenPerHit\":")
+                    .append(outcome.recentMaxDamageTakenPerHit)
+                    .append(",\"episodesVsEnemyType\":").append(outcome.episodesVsEnemyType)
+                    .append(",\"recentWindowTicks\":").append(outcome.recentWindowTicks)
+                    .append('}');
             // v4 previous-decision history snapshot (raw values plus the
             // Java-computed 16-value feature block). export_dataset.py
             // reconstructs the block per maid in decision order and only uses

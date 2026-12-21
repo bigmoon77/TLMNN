@@ -21,10 +21,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 try:
-    from export_dataset import export_dataset, FEATURE_SCHEMA_V5
+    from export_dataset import (
+        export_dataset, FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6,
+    )
     from export_transformer_dataset import export_transformer_dataset, save_dataset
 except ImportError:  # pragma: no cover
-    from tools.commander.export_dataset import export_dataset, FEATURE_SCHEMA_V5
+    from tools.commander.export_dataset import (
+        export_dataset, FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6,
+    )
     from tools.commander.export_transformer_dataset import (
         export_transformer_dataset, save_dataset,
     )
@@ -54,7 +58,8 @@ def load_episode_grades(episodes_path: Path, since_tick: int | None = None):
     return grades, episode_rows
 
 
-def split_trajectory(trajectory_path: Path, episodes_path: Path, out_dir: Path):
+def split_trajectory(trajectory_path: Path, episodes_path: Path, out_dir: Path,
+                     schema: str = FEATURE_SCHEMA_V6):
     out_dir.mkdir(parents=True, exist_ok=True)
     records = []
     min_tick = None
@@ -119,7 +124,7 @@ def split_trajectory(trajectory_path: Path, episodes_path: Path, out_dir: Path):
             for row in rows:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
         nn2_out = out_dir / f"commander_nn2_grade_{grade}.json"
-        nn2_dataset = export_dataset(traj_out, FEATURE_SCHEMA_V5)
+        nn2_dataset = export_dataset(traj_out, schema)
         nn2_out.write_text(json.dumps(nn2_dataset, ensure_ascii=False), encoding="utf-8")
         tf_out = out_dir / f"commander_transformer_grade_{grade}.npz"
         tf_dataset = export_transformer_dataset(traj_out)
@@ -170,9 +175,11 @@ def main():
     parser.add_argument("--trajectory", required=True)
     parser.add_argument("--episodes", default="run/commander_episodes.jsonl")
     parser.add_argument("--out-dir", default="run/rl_graded")
+    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6],
+                        default=FEATURE_SCHEMA_V6)
     args = parser.parse_args()
     summary = split_trajectory(Path(args.trajectory), Path(args.episodes),
-                               Path(args.out_dir))
+                               Path(args.out_dir), args.schema)
     print("graded_decisions=" + json.dumps(summary["graded_decisions"]))
     print(f"ungraded_decisions={summary['ungraded_decisions']}")
     print("files=" + json.dumps({
