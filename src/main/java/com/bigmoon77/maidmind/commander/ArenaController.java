@@ -56,12 +56,13 @@ public final class ArenaController {
     private static final double MOVEMENT_STUCK_PROGRESS_THRESHOLD = 0.25;
     private static final int MOVEMENT_STUCK_SKIP_AFTER = 4;
     /** Full ammo stacks given per required ammo item for an arena arm weapon. */
-    private static final int ARM_AMMO_STACKS = 4;
+    private static final int ARM_AMMO_STACKS = 16;
     /**
-     * Single-item boxenergy ammo is given as individual copies across several
-     * slots instead of only four singles.
+     * Single-item boxenergy ammo copies given to each arena maid. Because the
+     * inventory is slot-limited, copies are packed across the available ammo
+     * slots while keeping the total copy count at thirty-two.
      */
-    private static final int BOXENERGY_COPIES = 16;
+    private static final int BOXENERGY_COPIES = 32;
     /** Default ranged arm when no weapon argument is supplied. */
     public static final ResourceLocation DEFAULT_ARM_WEAPON =
             new ResourceLocation("resurrecttf", "beam_rifle");
@@ -94,6 +95,19 @@ public final class ArenaController {
     public boolean isActive() { return !arenas.isEmpty(); }
     public int arenaCount() { return arenas.size(); }
     public int episode() { return arenas.stream().mapToInt(a -> a.episode).sum(); }
+
+    /**
+     * Scope of the active arena that owns {@code maid}, or null when the maid
+     * is not a registered arena combatant (manual commands then keep legacy
+     * behavior unchanged).
+     */
+    public CommanderScope activeScopeFor(EntityMaid maid) {
+        if (maid == null) return null;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) return arena.commander.scope();
+        }
+        return null;
+    }
 
     public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
                        int enemyCount, int maidCount) {
@@ -1068,9 +1082,20 @@ public final class ArenaController {
         int bandageSlot = Math.max(0, appleSlot - 1);
         StringBuilder ammoLog = new StringBuilder();
         List<String> armLogIds = new ArrayList<>();
-        int nextSlot = stockWeapon(inv, 0, bandageSlot, effectiveArm, ammoLog, armLogIds);
+        Item secondaryWeapon = secondaryArm == null || secondaryArm.equals(effectiveArm)
+                ? null : ForgeRegistries.ITEMS.getValue(secondaryArm);
+        int ammoGroups = TfGunSupport.ammoItemsFor(new ItemStack(armWeapon)).size();
+        if (secondaryWeapon != null) {
+            ammoGroups += TfGunSupport.ammoItemsFor(new ItemStack(secondaryWeapon)).size();
+        }
+        int weaponSlots = secondaryWeapon == null ? 1 : 2;
+        int ammoSlotBudget = Math.max(1,
+                (bandageSlot - weaponSlots) / Math.max(1, ammoGroups));
+        int nextSlot = stockWeapon(inv, 0, bandageSlot, effectiveArm, ammoLog, armLogIds,
+                ammoSlotBudget);
         if (secondaryArm != null && !secondaryArm.equals(effectiveArm)) {
-            stockWeapon(inv, nextSlot, bandageSlot, secondaryArm, ammoLog, armLogIds);
+            stockWeapon(inv, nextSlot, bandageSlot, secondaryArm, ammoLog, armLogIds,
+                    ammoSlotBudget);
         }
         String armLogId = armLogIds.isEmpty() ? "none" : armLogIds.get(0);
         String secondaryLogId = armLogIds.size() > 1 ? armLogIds.get(1) : "none";
@@ -1098,29 +1123,39 @@ public final class ArenaController {
 
     /**
      * Place one weapon and its required ammo into empty inventory slots before
-     * {@code reserveStart}. ResurrectTF boxenergy is stocked as several
-     * individual copies; all other ammo keeps the existing four-stack count.
-     * Returns the next unused slot.
+     * {@code reserveStart}. Each ammo item receives up to {@code slotBudget}
+     * slots: normal ammo gets sixteen full stacks worth of items (boxrifle is
+     * a single-item ammo, so sixteen items), while boxenergy gets thirty-two
+     * total copies packed across its slots so the slot-limited maid inventory
+     * still keeps the dual-weapon loadout. Returns the next unused slot.
      */
     private static int stockWeapon(net.minecraftforge.items.ItemStackHandler inv, int slot,
                                    int reserveStart, ResourceLocation weaponId,
-                                   StringBuilder ammoLog, List<String> weaponLog) {
+                                   StringBuilder ammoLog, List<String> weaponLog,
+                                   int slotBudget) {
         Item weapon = ForgeRegistries.ITEMS.getValue(weaponId);
         if (weapon == null || slot >= reserveStart) return slot;
         ItemStack weaponStack = new ItemStack(weapon);
         inv.insertItem(slot++, weaponStack, false);
         weaponLog.add(weaponId.toString());
         for (Item ammo : TfGunSupport.ammoItemsFor(weaponStack)) {
-            int count = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
+            int maxStack = Math.max(1, Math.min(64, ammo.getMaxStackSize()));
             ResourceLocation ammoId = ForgeRegistries.ITEMS.getKey(ammo);
             boolean isBoxEnergy = ammoId != null
                     && "resurrecttf".equals(ammoId.getNamespace())
                     && "boxenergy".equals(ammoId.getPath());
-            // boxenergy is a single-stack item, so stock more copies across
-            // several slots; boxrifle and other ammo keep the old stack count.
-            int placements = isBoxEnergy ? BOXENERGY_COPIES : ARM_AMMO_STACKS;
-            for (int i = 0; i < placements && slot < reserveStart; i++) {
-                inv.insertItem(slot++, new ItemStack(ammo, count), false);
+            int desiredTotal = isBoxEnergy ? BOXENERGY_COPIES : ARM_AMMO_STACKS * maxStack;
+            int placements = Math.min(Math.max(1, slotBudget),
+                    isBoxEnergy ? BOXENERGY_COPIES : ARM_AMMO_STACKS);
+            int perSlot = (desiredTotal + placements - 1) / placements;
+            int remaining = desiredTotal;
+            for (int i = 0; i < placements && slot < reserveStart && remaining > 0; i++) {
+                int count = Math.min(perSlot, remaining);
+                remaining -= count;
+                // Direct slot set allows singleton ammo (boxenergy) to be
+                // packed across a bounded number of slots without losing the
+                // requested total copies.
+                inv.setStackInSlot(slot++, new ItemStack(ammo, count));
                 if (ammoLog.length() > 0) ammoLog.append(',');
                 ammoLog.append(ammoId).append('x').append(count);
             }

@@ -8,7 +8,7 @@
 
 | コマンド | 構文・引数 | 既定値 | 効果 | 例 |
 |---|---|---|---|---|
-| spawn | `/maidmind commander spawn` | 引数なし | 実行者位置の X/Z +0.5 にデバッグ用メイドを1体生成する。固定オーナーUUID（`00000000-0000-0000-0000-000000000001`）、ホームモードON、永続化、MaidWorldData登録。装備はメインハンドに `resurrecttf:tempered_sword`（フォールバックは鉄の剣）、オフハンドに盾、防具に `resurrecttf:army_helmet` / `army_chestplate` / `army_leggings` / `army_boots`、インベントリに既定の遠距離武器 `resurrecttf:beam_rifle` と通常弾武器 `resurrecttf:ak47`、両方の弾薬（`resurrecttf:boxenergy` は16個の単品、`resurrecttf:boxrifle` は4スタック）、`resurrecttf:vantage` 8個、金のリンゴ4。生成したメイドのUUIDと位置を表示する。 | `/maidmind commander spawn` |
+| spawn | `/maidmind commander spawn` | 引数なし | 実行者位置の X/Z +0.5 にデバッグ用メイドを1体生成する。固定オーナーUUID（`00000000-0000-0000-0000-000000000001`）、ホームモードON、永続化、MaidWorldData登録。装備はメインハンドに `resurrecttf:tempered_sword`（フォールバックは鉄の剣）、オフハンドに盾、防具に `resurrecttf:army_helmet` / `army_chestplate` / `army_leggings` / `army_boots`、インベントリに既定の遠距離武器 `resurrecttf:beam_rifle` と通常弾武器 `resurrecttf:ak47`、両方の弾薬（`resurrecttf:boxenergy` は合計32個、`resurrecttf:boxrifle` は16スタック/16個）、`resurrecttf:vantage` 8個、金のリンゴ4。生成したメイドのUUIDと位置を表示する。 | `/maidmind commander spawn` |
 | move | `/maidmind commander move <dx> <dy> <dz> [durationTicks]` | `durationTicks` = 200 | 最寄りメイドへ、現在位置からの相対座標 `(dx, dy, dz)` を目的地とする MOVE 命令を出す。目的地は発行時点の絶対座標に固定。`durationTicks` は 1〜72000 の整数。速度倍率1.0、到達判定距離1.0。 | `/maidmind commander move 5 0 0 100` |
 | hold | `/maidmind commander hold` | 期限200ティック | 最寄りメイドへ HOLD 命令を出す。このコマンドが設定した移動目標だけを解除して Navigation を停止する。既存AIの生存判断は止めず、後から既存AIが移動を書き込む場合はそのまま動く。 | `/maidmind commander hold` |
 | defend | `/maidmind commander defend` | 期限200ティック | 最寄りメイドへ DEFEND 命令を出す。移動を止め、指定対象（なければ16ブロック以内の最寄り敵）の方を向き、既定の近接武器（`resurrecttf:tempered_sword`、フォールバックは鉄の剣）を持って盾を使用状態にする。 | `/maidmind commander defend` |
@@ -37,7 +37,7 @@
 - エピソード: アリーナごとにメイド3体と敵 `count` 体をスポーンする。アリーナ登録メイドは `resurrecttf:tempered_sword`、盾、TFアーミー防具一式（`army_helmet` / `army_chestplate` / `army_leggings` / `army_boots`）、遠距離武器の主武器（省略時は `resurrecttf:beam_rifle`）と副武器（ビーム主武器なら `resurrecttf:ak47`、非ビーム主武器なら `resurrecttf:beam_rifle`）、両方の対応弾薬（最大スタック数1の `resurrecttf:boxenergy` は16個、`resurrecttf:boxrifle` や矢は4スタック）、`resurrecttf:vantage` バンデージ8個、金のリンゴ4を持つ。登録外のメイド・敵・矢・墓石はアリーナ範囲内から除去される。
 - エピソード終了: 最低100ティック経過後、20ティックごとの確認で登録メイドまたは登録敵が0になると終了し、60ティック後に新しいエピソードを開始する。メイド・敵は毎回新しくスポーンし直す。
 - 保存: アリーナ定義は `commander_arenas.json` に保存され、サーバー起動後の最初のティックで復元される。武器ID、エピソード番号、命令有効状態も保存される。
-- 武器（weaponItemId）: 省略時は `resurrecttf:beam_rifle`（TF jar が無い場合は弓）。`minecraft:bow` も明示指定できる。指定時はインベントリ先頭にその武器を主武器として入れ、続けて副武器（もう一方のクラスの既定武器）と両方の対応弾薬を追加する（最大スタック数1の弾薬は16個の単品、それ以外は4スタックずつ）。バンデージ8個と金のリンゴ4を予約スロットに入れる。ルール自動命令は主武器で射撃し、主武器のマガジンが0かつ対応弾薬アイテムも残っていない場合は副武器へ自動で持ち替える（持ち替えは `weaponSwitchesByMaid` に記録される）。武器IDが未登録なら失敗する。
+- 武器（weaponItemId）: 省略時は `resurrecttf:beam_rifle`（TF jar が無い場合は弓）。`minecraft:bow` も明示指定できる。指定時はインベントリ先頭にその武器を主武器として入れ、続けて副武器（もう一方のクラスの既定武器）と両方の対応弾薬を追加する（`resurrecttf:boxenergy` は合計32個、それ以外は16スタックずつ、1個スタックの `resurrecttf:boxrifle` は16個）。バンデージ8個と金のリンゴ4を予約スロットに入れる。ルール自動命令は主武器で射撃し、主武器のマガジンが0かつ対応弾薬アイテムも残っていない場合は副武器へ自動で持ち替える（持ち替えは `weaponSwitchesByMaid` に記録される）。武器IDが未登録なら失敗する。
 
 ## 自動命令の判断内容
 

@@ -741,6 +741,10 @@ public final class CommanderOutcomeStats {
                     .append(",\"episodesCompleted\":").append(episodesCompleted)
                     .append(",\"episodeWins\":").append(episodeWins)
                     .append(",\"episodeLosses\":").append(episodeLosses)
+                    .append(",\"snappedDestinations\":")
+                    .append(CommanderFeatures.snappedDestinationCount())
+                    .append(",\"keptUnreachableDestinations\":")
+                    .append(CommanderFeatures.keptUnreachableDestinationCount())
                     .append(",\"weaponTableCap\":").append(MAX_WEAPON_TABLE_ENTRIES)
                     .append(",\"weaponCostNote\":\"ammo consumption not observable; attacks recorded\"")
                     .append(",\"weaponTable\":[");

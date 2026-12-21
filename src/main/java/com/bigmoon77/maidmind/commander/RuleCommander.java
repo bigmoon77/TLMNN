@@ -130,6 +130,7 @@ public final class RuleCommander {
                 away = new Vec3(away.x, 0, away.z);
                 if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
                 Vec3 dest = maid.position().add(away.normalize().scale(RETREAT_DISTANCE));
+                dest = features.snapDestination(maid, "retreat", dest);
                 command = CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);
                 role = "retreat";
             } else if (target != null) {
@@ -150,6 +151,7 @@ public final class RuleCommander {
                     double firingAngle = 2.0 * Math.PI * i / maids.size();
                     Vec3 firingPos = target.position().add(
                             Math.cos(firingAngle) * 12.0, 0, Math.sin(firingAngle) * 12.0);
+                    firingPos = features.snapDestination(maid, "engage-ranged", firingPos);
                     command = CommanderCommand.attackRanged(maid.getUUID(), target.getUUID(),
                             firingPos, now, ORDER_DURATION_TICKS);
                     role = "engage-ranged";
@@ -160,6 +162,7 @@ public final class RuleCommander {
             } else {
                 double angle = 2.0 * Math.PI * i / maids.size();
                 Vec3 dest = centroid.add(Math.cos(angle) * 2.0, 0, Math.sin(angle) * 2.0);
+                dest = features.snapDestination(maid, "rally", dest);
                 command = maid.position().distanceTo(dest) <= 1.5
                         ? CommanderCommand.hold(maid.getUUID(), now, ORDER_DURATION_TICKS)
                         : CommanderCommand.moveFixed(maid.getUUID(), dest, now, ORDER_DURATION_TICKS);

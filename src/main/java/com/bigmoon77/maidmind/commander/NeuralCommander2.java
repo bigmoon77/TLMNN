@@ -245,6 +245,7 @@ public final class NeuralCommander2 {
         }
         Vec3 dest = new Vec3(maid.getX() + destOffsets[0] * 16.0,
                 maid.getY(), maid.getZ() + destOffsets[1] * 16.0);
+        dest = decisionFeatures.snapDestination(maid, role, dest);
 
         CommanderCommand command;
         switch (role) {

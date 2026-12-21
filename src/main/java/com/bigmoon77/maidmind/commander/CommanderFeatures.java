@@ -1,5 +1,6 @@
 package com.bigmoon77.maidmind.commander;
 
+import com.bigmoon77.maidmind.MaidMind;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -375,12 +376,36 @@ public final class CommanderFeatures {
 
     record MaidFeature(ActionMask mask, List<PathCandidate> candidates) {}
 
-    /** Features for one commander decision, keyed by maid UUID. */
-    record DecisionFeatures(Map<UUID, MaidFeature> maids,
-                            List<EnemyFeature> enemyFeatures,
-                            boolean arena) {
+    /**
+     * Features for one commander decision, keyed by maid UUID. Keeps the
+     * decision's arena cell grid so destination reachability snapping reuses
+     * the same walkability/reachability graph instead of rebuilding it.
+     */
+    static final class DecisionFeatures {
+        private final Map<UUID, MaidFeature> maids;
+        private final List<EnemyFeature> enemyFeatures;
+        private final boolean arena;
+        private final CellGrid grid;
+
+        DecisionFeatures(Map<UUID, MaidFeature> maids,
+                         List<EnemyFeature> enemyFeatures,
+                         boolean arena, CellGrid grid) {
+            this.maids = maids;
+            this.enemyFeatures = enemyFeatures;
+            this.arena = arena;
+            this.grid = grid;
+        }
+
         MaidFeature maid(UUID id) {
             return maids.get(id);
+        }
+
+        boolean arena() {
+            return arena;
+        }
+
+        List<EnemyFeature> enemyFeatures() {
+            return enemyFeatures;
         }
 
         String maskJson(UUID id) {
@@ -406,6 +431,54 @@ public final class CommanderFeatures {
                 json.append(enemyFeatures.get(i).toJson());
             }
             return json.append(']').toString();
+        }
+
+        /**
+         * Exclude a destination whose cell is non-walkable, unreachable from
+         * the maid's cell, or outside the arena box; snap it to the nearest
+         * reachable walkable cell center. Non-arena scopes have no cell graph
+         * and keep the destination unchanged.
+         */
+        Vec3 snapDestination(EntityMaid maid, String source, Vec3 destination) {
+            if (grid == null || destination == null) return destination;
+            try {
+                return grid.snapDestination(maid, source, destination);
+            } catch (RuntimeException e) {
+                MaidMind.LOGGER.warn("[CommanderFeatures] destination snap failed, keeping original: {}",
+                        e.toString());
+                return destination;
+            }
+        }
+    }
+
+    /** Cumulative destination reachability snap counters for stats/logs. */
+    private static final java.util.concurrent.atomic.AtomicLong SNAPPED_DESTINATIONS =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong KEPT_UNREACHABLE_DESTINATIONS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    static long snappedDestinationCount() {
+        return SNAPPED_DESTINATIONS.get();
+    }
+
+    static long keptUnreachableDestinationCount() {
+        return KEPT_UNREACHABLE_DESTINATIONS.get();
+    }
+
+    /**
+     * Standalone destination snap for callers without a cached decision grid
+     * (manual MOVE commands inside an active arena scope).
+     */
+    public static Vec3 snapDestination(ServerLevel level, CommanderScope scope, EntityMaid maid,
+                                       String source, Vec3 destination) {
+        if (scope == null || level == null || maid == null || destination == null) return destination;
+        try {
+            CellGrid grid = CellGrid.build(level, scope, registeredEnemies(level, scope));
+            return grid.snapDestination(maid, source, destination);
+        } catch (RuntimeException e) {
+            MaidMind.LOGGER.warn("[CommanderFeatures] manual destination snap failed, keeping original: {}",
+                    e.toString());
+            return destination;
         }
     }
 
@@ -437,7 +510,7 @@ public final class CommanderFeatures {
                     : grid.candidatesFor(maid, maids, aimTarget, profile);
             perMaid.put(maid.getUUID(), new MaidFeature(mask, candidates));
         }
-        return new DecisionFeatures(perMaid, enemyFeatures, arena);
+        return new DecisionFeatures(perMaid, enemyFeatures, arena, grid);
     }
 
     /**
@@ -783,6 +856,56 @@ public final class CommanderFeatures {
                         c.meleeThreat(), c.distEnemy(), c.losToTarget()));
             }
             return out;
+        }
+
+        /**
+         * Destination reachability filter: a destination already inside a
+         * walkable cell reachable from the maid's start cell is kept. Any
+         * other destination (non-walkable cell, unreachable cell, or outside
+         * the arena box) snaps to the nearest reachable walkable cell center.
+         * When no reachable cell exists the original destination is kept and
+         * counted/logged.
+         */
+        private Vec3 snapDestination(EntityMaid maid, String source, Vec3 destination) {
+            Cell start = startCell(maid);
+            if (start == null) {
+                long count = KEPT_UNREACHABLE_DESTINATIONS.incrementAndGet();
+                MaidMind.LOGGER.warn(
+                        "[CommanderFeatures] destination snap skipped (no start cell) source={} maid={} dest=({},{},{}) keptUnreachable={}",
+                        source, maid.getUUID(), destination.x, destination.y, destination.z, count);
+                return destination;
+            }
+            boolean[] reachable = reachableFrom(start);
+            Cell current = cellAt(destination.x, destination.z);
+            if (current != null && current.walkable() && reachable[index(current)]) {
+                return destination;
+            }
+            Cell best = null;
+            double bestDistance = INF;
+            for (Cell cell : cells) {
+                if (!cell.walkable() || !reachable[index(cell)]) continue;
+                double dx = cell.centerX() - destination.x;
+                double dz = cell.centerZ() - destination.z;
+                double distance = dx * dx + dz * dz;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = cell;
+                }
+            }
+            if (best == null) {
+                long count = KEPT_UNREACHABLE_DESTINATIONS.incrementAndGet();
+                MaidMind.LOGGER.warn(
+                        "[CommanderFeatures] no reachable cell for destination, keeping original source={} maid={} dest=({},{},{}) keptUnreachable={}",
+                        source, maid.getUUID(), destination.x, destination.y, destination.z, count);
+                return destination;
+            }
+            Vec3 snapped = new Vec3(best.centerX(), centerY, best.centerZ());
+            long count = SNAPPED_DESTINATIONS.incrementAndGet();
+            MaidMind.LOGGER.debug(
+                    "[CommanderFeatures] destination snapped source={} maid={} from=({},{},{}) to=({},{},{}) snapped={}",
+                    source, maid.getUUID(), destination.x, destination.y, destination.z,
+                    snapped.x, snapped.y, snapped.z, count);
+            return snapped;
         }
 
         private Cell cellAt(double x, double z) {

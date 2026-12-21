@@ -4,6 +4,8 @@ import com.bigmoon77.maidmind.commander.ArenaController;
 import com.bigmoon77.maidmind.commander.ArenaTerrainBuilder;
 import com.bigmoon77.maidmind.commander.CommanderCommand;
 import com.bigmoon77.maidmind.commander.CommanderController;
+import com.bigmoon77.maidmind.commander.CommanderFeatures;
+import com.bigmoon77.maidmind.commander.CommanderScope;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.NeuralCommander2;
 import com.bigmoon77.maidmind.commander.RuleCommander;
@@ -487,10 +489,16 @@ public final class CommanderDebugCommand {
         if (maid == null) { source.sendFailure(Component.literal("近くにメイドがいない")); return 0; }
         long now = source.getLevel().getGameTime();
         Vec3 destination = maid.position().add(dx, dy, dz);
+        CommanderScope manualScope = ArenaController.INSTANCE.activeScopeFor(maid);
+        if (manualScope != null) {
+            destination = CommanderFeatures.snapDestination(source.getLevel(), manualScope,
+                    maid, "manual", destination);
+        }
+        final Vec3 resolvedDestination = destination;
         CommanderController.Status status = CommanderController.INSTANCE.issue(maid,
                 CommanderCommand.moveFixed(maid.getUUID(), destination, now, duration));
         source.sendSuccess(() -> Component.literal("[Commander] MOVE maid=" + maid.getUUID()
-                + " dest=" + destination + " status=" + status), false);
+                + " dest=" + resolvedDestination + " status=" + status), false);
         return 1;
     }
 
