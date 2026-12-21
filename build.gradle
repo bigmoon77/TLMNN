@@ -160,6 +160,17 @@ tasks.named('jar', Jar).configure {
     finalizedBy 'reobfJar'
 }
 
+tasks.register('runTransformerParity', JavaExec) {
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.bigmoon77.maidmind.commander.TransformerCommanderParityMain'
+    workingDir project.projectDir
+    def parityArgs = (project.findProperty('parityArgs') ?: '').toString().trim()
+    if (parityArgs) {
+        args parityArgs.split('\\s+').toList()
+    }
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {

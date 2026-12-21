@@ -299,6 +299,13 @@ public final class MaidMindConfig {
                     )
                     .defineInRange("learning_episodic_background_interval_samples", 4096, 1, 1000000);
 
+    public static final ForgeConfigSpec.BooleanValue COMMANDER_STALL_BREAKER_ENABLED =
+            BUILDER.comment(
+                            "Enables the commander-layer no-damage stall breaker for combat arenas.",
+                            "When disabled (default), no forced stall reposition or stalemate timeout is applied."
+                    )
+                    .define("commander_stall_breaker_enabled", false);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {

@@ -9,6 +9,7 @@ import com.bigmoon77.maidmind.commander.CommanderScope;
 import com.bigmoon77.maidmind.commander.NeuralCommander;
 import com.bigmoon77.maidmind.commander.NeuralCommander2;
 import com.bigmoon77.maidmind.commander.RuleCommander;
+import com.bigmoon77.maidmind.commander.TransformerCommander;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -116,6 +117,20 @@ public final class CommanderDebugCommand {
                                                 .then(Commands.argument("weightsFile",
                                                                 StringArgumentType.word())
                                                         .executes(ctx -> autoNn2(ctx.getSource(),
+                                                                IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                StringArgumentType.getString(ctx, "weightsFile"))))))
+                                .then(Commands.literal("tf")
+                                        .executes(ctx -> autoTf(ctx.getSource(),
+                                                TransformerCommander.DEFAULT_DECISION_INTERVAL_TICKS,
+                                                TransformerCommander.DEFAULT_WEIGHTS_FILE))
+                                        .then(Commands.argument("decisionTicks",
+                                                        IntegerArgumentType.integer(1, 200))
+                                                .executes(ctx -> autoTf(ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                        TransformerCommander.DEFAULT_WEIGHTS_FILE))
+                                                .then(Commands.argument("weightsFile",
+                                                                StringArgumentType.word())
+                                                        .executes(ctx -> autoTf(ctx.getSource(),
                                                                 IntegerArgumentType.getInteger(ctx, "decisionTicks"),
                                                                 StringArgumentType.getString(ctx, "weightsFile"))))))
                                 .then(Commands.literal("off").executes(ctx -> auto(ctx.getSource(), false))))));
@@ -453,6 +468,7 @@ public final class CommanderDebugCommand {
         NeuralCommander.INSTANCE.setEnabled(false);
         boolean ok;
         long decisions;
+        TransformerCommander.INSTANCE.setEnabled(false);
         if (ArenaController.INSTANCE.isActive()) {
             ok = ArenaController.INSTANCE.setNeural2Enabled(true, decisionTicks, weightsFile);
             decisions = -1;
@@ -475,10 +491,39 @@ public final class CommanderDebugCommand {
         return 0;
     }
 
+    private static int autoTf(CommandSourceStack source, int decisionTicks, String weightsFile) {
+        RuleCommander.INSTANCE.setEnabled(false);
+        NeuralCommander.INSTANCE.setEnabled(false);
+        NeuralCommander2.INSTANCE.setEnabled(false);
+        boolean ok;
+        long decisions;
+        if (ArenaController.INSTANCE.isActive()) {
+            ok = ArenaController.INSTANCE.setTransformerEnabled(true, decisionTicks, weightsFile);
+            decisions = -1;
+        } else {
+            TransformerCommander.INSTANCE.setEnabled(false);
+            TransformerCommander.INSTANCE.configure(decisionTicks, weightsFile);
+            ok = TransformerCommander.INSTANCE.setEnabled(true);
+            decisions = TransformerCommander.INSTANCE.decisionIndex();
+        }
+        final boolean success = ok;
+        final long decisionCount = decisions;
+        if (success) {
+            source.sendSuccess(() -> Component.literal(
+                    "[TransformerCommander] enabled=true decisions=" + decisionCount
+                            + " interval=" + decisionTicks + " weights=" + weightsFile), false);
+            return 1;
+        }
+        source.sendFailure(Component.literal(
+                "[TransformerCommander] weights load failed: " + weightsFile));
+        return 0;
+    }
+
     private static int auto(CommandSourceStack source, boolean enabled) {
         if (enabled) {
             NeuralCommander.INSTANCE.setEnabled(false);
             NeuralCommander2.INSTANCE.setEnabled(false);
+            TransformerCommander.INSTANCE.setEnabled(false);
         }
         if (ArenaController.INSTANCE.isActive()) {
             ArenaController.INSTANCE.setCommandersEnabled(enabled);

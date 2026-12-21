@@ -249,7 +249,8 @@ public final class NeuralCommander2 {
                         e -> (e instanceof Enemy
                                 || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER)
                                 && e.isAlive() && !e.isRemoved());
-        enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
+        enemies.sort(Comparator.comparingDouble((LivingEntity e) -> e.distanceToSqr(squadCentroid))
+                .thenComparing(e -> e.getUUID().toString()));
         LivingEntity squadTarget = enemies.isEmpty() ? null : enemies.get(0);
 
         CommanderFeatures.DecisionFeatures decisionFeatures =

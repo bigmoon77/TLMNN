@@ -99,7 +99,8 @@ public final class RuleCommander {
                         e -> (e instanceof Enemy
                                 || e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER)
                                 && e.isAlive() && !e.isRemoved());
-        enemies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(squadCentroid)));
+        enemies.sort(Comparator.comparingDouble((LivingEntity e) -> e.distanceToSqr(squadCentroid))
+                .thenComparing(e -> e.getUUID().toString()));
         LivingEntity target = enemies.isEmpty() ? null : enemies.get(0);
 
         // Observation-only judgment materials; decisions below are unchanged.
@@ -230,7 +231,10 @@ public final class RuleCommander {
         }
         record.append(']');
         if (features.arena()) {
-            record.append(",\"enemyFeatures\":").append(features.enemyFeaturesJson());
+            record.append(",\"enemyFeatures\":").append(features.enemyFeaturesJson())
+                    .append(",\"spatialRegions\":").append(features.spatialRegionsJson())
+                    .append(",\"transformerCandidates\":")
+                    .append(features.transformerCandidatesJson());
         }
         record.append('}');
         decisionIndex++;

@@ -1,6 +1,7 @@
 package com.bigmoon77.maidmind.commander;
 
 import com.bigmoon77.maidmind.MaidMind;
+import com.bigmoon77.maidmind.config.MaidMindConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.world.data.MaidWorldData;
 import net.minecraft.core.BlockPos;
@@ -173,6 +174,7 @@ public final class ArenaController {
         for (Arena old : replaced) {
             old.commander.setEnabled(false);
             old.neuralCommander.setEnabled(false);
+            old.transformerCommander.setEnabled(false);
             old.releaseChunks(level);
         }
         save();
@@ -184,6 +186,7 @@ public final class ArenaController {
         for (Arena arena : arenas) {
             arena.commander.setEnabled(false);
             arena.neuralCommander.setEnabled(false);
+            arena.transformerCommander.setEnabled(false);
             ServerLevel level = server == null ? null : server.getLevel(arena.dimension);
             if (level != null) {
                 arena.releaseChunks(level);
@@ -202,7 +205,10 @@ public final class ArenaController {
     public void setCommandersEnabled(boolean enabled) {
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
-            if (enabled) arena.neuralCommander.setEnabled(false);
+            if (enabled) {
+                arena.neuralCommander.setEnabled(false);
+                arena.transformerCommander.setEnabled(false);
+            }
             arena.commander.setEnabled(enabled);
         }
         save();
@@ -241,7 +247,45 @@ public final class ArenaController {
             return false;
         }
         for (Arena arena : arenas) {
-            if (!arena.movementArena) arena.commander.setEnabled(false);
+            if (!arena.movementArena) {
+                arena.commander.setEnabled(false);
+                arena.transformerCommander.setEnabled(false);
+            }
+        }
+        save();
+        return true;
+    }
+
+    /** auto tf: switch every arena's scoped commander to the Transformer commander. */
+    public boolean setTransformerEnabled(boolean enabled, int decisionIntervalTicks,
+                                         String weightsFile) {
+        if (!enabled) {
+            for (Arena arena : arenas) {
+                if (!arena.movementArena) arena.transformerCommander.setEnabled(false);
+            }
+            save();
+            return true;
+        }
+        boolean ok = true;
+        for (Arena arena : arenas) {
+            if (arena.movementArena) continue;
+            arena.transformerCommander.configure(decisionIntervalTicks, weightsFile);
+            if (!arena.transformerCommander.setEnabled(true)) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) {
+            for (Arena arena : arenas) {
+                if (!arena.movementArena) arena.transformerCommander.setEnabled(false);
+            }
+            return false;
+        }
+        for (Arena arena : arenas) {
+            if (!arena.movementArena) {
+                arena.commander.setEnabled(false);
+                arena.neuralCommander.setEnabled(false);
+            }
         }
         save();
         return true;
@@ -272,13 +316,19 @@ public final class ArenaController {
                     .append(",\"episode\":").append(a.episode)
                     .append(",\"commanderEnabled\":").append(
                             a.movementArena ? false
-                                    : a.commander.isEnabled() || a.neuralCommander.isEnabled())
+                                    : a.commander.isEnabled() || a.neuralCommander.isEnabled()
+                                            || a.transformerCommander.isEnabled())
                     .append(",\"commanderType\":\"")
-                    .append(a.neuralCommander.isEnabled() ? "nn2" : "rule")
+                    .append(a.transformerCommander.isEnabled() ? "tf"
+                            : (a.neuralCommander.isEnabled() ? "nn2" : "rule"))
                     .append("\",\"nn2DecisionTicks\":")
                     .append(a.neuralCommander.decisionIntervalTicks())
                     .append(",\"nn2WeightsFile\":\"")
                     .append(a.neuralCommander.weightsFile().replace("\\", "\\\\").replace("\"", "\\\""))
+                    .append("\",\"tfDecisionTicks\":")
+                    .append(a.transformerCommander.decisionIntervalTicks())
+                    .append(",\"tfWeightsFile\":\"")
+                    .append(a.transformerCommander.weightsFile().replace("\\", "\\\\").replace("\"", "\\\""))
                     .append("\"}");
         }
         json.append("]}");
@@ -336,7 +386,18 @@ public final class ArenaController {
                 if (!movement && obj.has("commanderEnabled") && obj.get("commanderEnabled").getAsBoolean()) {
                     String commanderType = obj.has("commanderType")
                             ? obj.get("commanderType").getAsString() : "rule";
-                    if ("nn2".equals(commanderType)) {
+                    if ("tf".equals(commanderType)) {
+                        int tfTicks = obj.has("tfDecisionTicks")
+                                ? obj.get("tfDecisionTicks").getAsInt()
+                                : TransformerCommander.DEFAULT_DECISION_INTERVAL_TICKS;
+                        String tfWeights = obj.has("tfWeightsFile")
+                                ? obj.get("tfWeightsFile").getAsString()
+                                : TransformerCommander.DEFAULT_WEIGHTS_FILE;
+                        arena.transformerCommander.configure(tfTicks, tfWeights);
+                        if (!arena.transformerCommander.setEnabled(true)) {
+                            arena.commander.setEnabled(true);
+                        }
+                    } else if ("nn2".equals(commanderType)) {
                         int nn2Ticks = obj.has("nn2DecisionTicks")
                                 ? obj.get("nn2DecisionTicks").getAsInt()
                                 : NeuralCommander2.DEFAULT_DECISION_INTERVAL_TICKS;
@@ -489,8 +550,18 @@ public final class ArenaController {
             if (!arena.movementArena && !arena.isStallRepositionActive(now)) {
                 arena.commander.tick(server);
                 arena.neuralCommander.tick(server);
+                arena.transformerCommander.tick(server);
             }
             arena.tick(server);
+        }
+    }
+
+    /** Configurable commander-layer stall breaker; defaults to OFF. */
+    private static boolean stallBreakerEnabled() {
+        try {
+            return MaidMindConfig.COMMANDER_STALL_BREAKER_ENABLED.get();
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -506,6 +577,7 @@ public final class ArenaController {
         private final String terrain;
         private final RuleCommander commander;
         private final NeuralCommander2 neuralCommander;
+        private final TransformerCommander transformerCommander;
         private final Set<UUID> maidIds = new HashSet<>();
         private final Set<UUID> enemyIds = new HashSet<>();
         private final Set<UUID> memberIds = new HashSet<>();
@@ -565,6 +637,7 @@ public final class ArenaController {
             CommanderScope arenaScope = new CommanderScope(id, dimension, arenaBox(), memberIds);
             this.commander = new RuleCommander(arenaScope);
             this.neuralCommander = new NeuralCommander2(arenaScope);
+            this.transformerCommander = new TransformerCommander(arenaScope);
         }
 
         public String id() { return id; }
@@ -681,7 +754,9 @@ public final class ArenaController {
                     return;
                 }
             }
-            if (!commander.isEnabled() && !neuralCommander.isEnabled()) return;
+            if (!commander.isEnabled() && !neuralCommander.isEnabled()
+                    && !transformerCommander.isEnabled()) return;
+            if (!stallBreakerEnabled()) return;
             if (now - lastDamageDealtTick < STALL_DAMAGE_TIMEOUT_TICKS) return;
             long liveMaids = aliveRegisteredCount(level, maidIds);
             long liveEnemies = aliveRegisteredCount(level, enemyIds);

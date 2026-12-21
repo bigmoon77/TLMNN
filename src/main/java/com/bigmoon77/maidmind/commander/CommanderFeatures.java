@@ -29,6 +29,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -292,7 +293,7 @@ public final class CommanderFeatures {
      */
     record EnemyFeature(UUID uuid, String type, boolean ranged, float maxHealth,
                         float health, double speed, double distSquadCentroid,
-                        Map<String, Double> weaponClassDamage) {
+                        Map<String, Double> weaponClassDamage, Vec3 position) {
         String weaponClassDamageJson() {
             StringBuilder json = new StringBuilder("{");
             String[] classes = {"normal", "beam", "explosive"};
@@ -318,6 +319,7 @@ public final class CommanderFeatures {
                     + ",\"health\":" + health
                     + ",\"speed\":" + speed
                     + ",\"distSquadCentroid\":" + distSquadCentroid
+                    + ",\"pos\":[" + position.x + "," + position.y + "," + position.z + "]"
                     + ",\"weaponClassDamage\":" + weaponClassDamageJson() + "}";
         }
     }
@@ -383,6 +385,43 @@ public final class CommanderFeatures {
 
     record MaidFeature(ActionMask mask, List<PathCandidate> candidates) {}
 
+    /** One 4x4 spatial-summary region token for the transformer commander. */
+    public record SpatialRegion(Vec3 position, double walkableRate, double coverRate,
+                                double meanRangedExposure, double maxRangedExposure,
+                                double enemyCount, double allyCount) {
+        public String toJson() {
+            return "{\"pos\":[" + position.x + "," + position.y + "," + position.z + "]"
+                    + ",\"features\":[" + walkableRate + "," + coverRate + ","
+                    + meanRangedExposure + "," + maxRangedExposure + ","
+                    + enemyCount + "," + allyCount + "]}";
+        }
+    }
+
+    /** Global candidate-cell token shared by every maid pointer head. */
+    public record TransformerCandidate(Vec3 cell, boolean reachable,
+                                       double exposure, double rangedExposure,
+                                       double meleeThreat, double distEnemy,
+                                       boolean escapeExists, double escapeTime,
+                                       double escapeExposure, int exits,
+                                       double allyLineDistance, int alliesAtRisk,
+                                       boolean losToTarget) {
+        public String toJson() {
+            return "{\"cell\":[" + cell.x + "," + cell.y + "," + cell.z + "]"
+                    + ",\"reachable\":" + reachable
+                    + ",\"exposure\":" + exposure
+                    + ",\"rangedExposure\":" + rangedExposure
+                    + ",\"meleeThreat\":" + meleeThreat
+                    + ",\"distEnemy\":" + distEnemy
+                    + ",\"escapeExists\":" + escapeExists
+                    + ",\"escapeTime\":" + escapeTime
+                    + ",\"escapeExposure\":" + escapeExposure
+                    + ",\"exits\":" + exits
+                    + ",\"allyLineDistance\":" + allyLineDistance
+                    + ",\"alliesAtRisk\":" + alliesAtRisk
+                    + ",\"losToTarget\":" + losToTarget + "}";
+        }
+    }
+
     /**
      * Features for one commander decision, keyed by maid UUID. Keeps the
      * decision's arena cell grid so destination reachability snapping reuses
@@ -393,14 +432,43 @@ public final class CommanderFeatures {
         private final List<EnemyFeature> enemyFeatures;
         private final boolean arena;
         private final CellGrid grid;
+        private final List<SpatialRegion> spatialRegions;
+        private final List<TransformerCandidate> transformerCandidates;
 
         DecisionFeatures(Map<UUID, MaidFeature> maids,
                          List<EnemyFeature> enemyFeatures,
-                         boolean arena, CellGrid grid) {
+                         boolean arena, CellGrid grid,
+                         List<SpatialRegion> spatialRegions,
+                         List<TransformerCandidate> transformerCandidates) {
             this.maids = maids;
             this.enemyFeatures = enemyFeatures;
             this.arena = arena;
             this.grid = grid;
+            this.spatialRegions = spatialRegions == null ? List.of() : spatialRegions;
+            this.transformerCandidates = transformerCandidates == null
+                    ? List.of() : transformerCandidates;
+        }
+
+        List<SpatialRegion> spatialRegions() { return spatialRegions; }
+
+        List<TransformerCandidate> transformerCandidates() { return transformerCandidates; }
+
+        String spatialRegionsJson() {
+            StringBuilder json = new StringBuilder("[");
+            for (int i = 0; i < spatialRegions.size(); i++) {
+                if (i > 0) json.append(',');
+                json.append(spatialRegions.get(i).toJson());
+            }
+            return json.append(']').toString();
+        }
+
+        String transformerCandidatesJson() {
+            StringBuilder json = new StringBuilder("[");
+            for (int i = 0; i < transformerCandidates.size(); i++) {
+                if (i > 0) json.append(',');
+                json.append(transformerCandidates.get(i).toJson());
+            }
+            return json.append(']').toString();
         }
 
         MaidFeature maid(UUID id) {
@@ -564,7 +632,17 @@ public final class CommanderFeatures {
                     : grid.candidatesFor(maid, maids, aimTarget, profile);
             perMaid.put(maid.getUUID(), new MaidFeature(mask, candidates));
         }
-        return new DecisionFeatures(perMaid, enemyFeatures, arena, grid);
+        List<SpatialRegion> spatialRegions = grid == null
+                ? List.of() : grid.spatialRegions(maids, enemies);
+        List<LivingEntity> candidateEnemies = new ArrayList<>(enemies);
+        Vec3 samplingCentroid = squadCentroid(maids);
+        candidateEnemies.sort(java.util.Comparator
+                .comparingDouble((LivingEntity e) -> e.distanceToSqr(samplingCentroid))
+                .thenComparing(e -> e.getUUID().toString()));
+        List<TransformerCandidate> transformerCandidates = grid == null
+                ? List.of() : grid.transformerCandidates(maids, candidateEnemies);
+        return new DecisionFeatures(perMaid, enemyFeatures, arena, grid,
+                spatialRegions, transformerCandidates);
     }
 
     /**
@@ -767,7 +845,8 @@ public final class CommanderFeatures {
                     enemy.getHealth(),
                     speed == null ? 0.0 : speed.getValue(),
                     Math.sqrt(dx * dx + dy * dy + dz * dz),
-                    weaponClassDamage));
+                    weaponClassDamage,
+                    enemy.position()));
         }
         return features;
     }
@@ -1014,6 +1093,184 @@ public final class CommanderFeatures {
                 return new Vec3(best.centerX(), centerY, best.centerZ());
             }
             return snapDestination(maid, "stall-break", desired);
+        }
+
+        /** 4x4 region summary over the arena cell grid for transformer tokens. */
+        private List<SpatialRegion> spatialRegions(List<EntityMaid> maids,
+                                                   List<LivingEntity> enemies) {
+            List<SpatialRegion> regions = new ArrayList<>(16);
+            for (int rz = 0; rz < 4; rz++) {
+                for (int rx = 0; rx < 4; rx++) {
+                    int gx0 = rx * countX / 4;
+                    int gx1 = Math.max(gx0 + 1, (rx + 1) * countX / 4);
+                    int gz0 = rz * countZ / 4;
+                    int gz1 = Math.max(gz0 + 1, (rz + 1) * countZ / 4);
+                    int total = 0;
+                    int walkable = 0;
+                    int cover = 0;
+                    double exposureSum = 0.0;
+                    double exposureMax = 0.0;
+                    double posSumX = 0.0;
+                    double posSumZ = 0.0;
+                    for (int gz = gz0; gz < gz1 && gz < countZ; gz++) {
+                        for (int gx = gx0; gx < gx1 && gx < countX; gx++) {
+                            Cell cell = cells[gz * countX + gx];
+                            total++;
+                            posSumX += cell.centerX();
+                            posSumZ += cell.centerZ();
+                            if (!cell.walkable()) continue;
+                            walkable++;
+                            if (cell.rangedExposure() <= 0.0) cover++;
+                            exposureSum += cell.rangedExposure();
+                            exposureMax = Math.max(exposureMax, cell.rangedExposure());
+                        }
+                    }
+                    int enemyCount = 0;
+                    for (LivingEntity enemy : enemies) {
+                        Cell cell = cellAt(enemy.getX(), enemy.getZ());
+                        if (cell == null) continue;
+                        if (cell.gridX() >= gx0 && cell.gridX() < gx1
+                                && cell.gridZ() >= gz0 && cell.gridZ() < gz1) enemyCount++;
+                    }
+                    int allyCount = 0;
+                    for (EntityMaid maid : maids) {
+                        Cell cell = cellAt(maid.getX(), maid.getZ());
+                        if (cell == null) continue;
+                        if (cell.gridX() >= gx0 && cell.gridX() < gx1
+                                && cell.gridZ() >= gz0 && cell.gridZ() < gz1) allyCount++;
+                    }
+                    Vec3 pos = total == 0 ? new Vec3(centerY, centerY, originZ)
+                            : new Vec3(posSumX / total, centerY, posSumZ / total);
+                    regions.add(new SpatialRegion(pos,
+                            total == 0 ? 0.0 : walkable / (double) total,
+                            total == 0 ? 0.0 : cover / (double) total,
+                            walkable == 0 ? 0.0 : exposureSum / walkable,
+                            exposureMax,
+                            Math.min(1.0, enemyCount / 8.0),
+                            Math.min(1.0, allyCount / 3.0)));
+                }
+            }
+            return regions;
+        }
+
+        /**
+         * Up to 48 reachable non-edge candidate cells sampled around the squad
+         * target enemy (12 directions at 12 blocks so the rule teacher's firing
+         * ring is exactly represented), low-exposure cover cells, the squad
+         * centroid rally cells, the maids (current cell plus 8 directions at 10
+         * blocks for retreat), other enemies, and finally lowest-exposure cover
+         * cells. Deterministic insertion order; input enemies must be sorted by
+         * distance to the squad centroid then UUID (target first).
+         */
+        private List<TransformerCandidate> transformerCandidates(List<EntityMaid> maids,
+                                                                 List<LivingEntity> enemies) {
+            boolean[] reachable = new boolean[cells.length];
+            for (EntityMaid maid : maids) {
+                Cell start = startCell(maid);
+                if (start == null) continue;
+                boolean[] one = reachableFrom(start);
+                for (int i = 0; i < one.length; i++) reachable[i] |= one[i];
+            }
+            LinkedHashSet<Integer> chosen = new LinkedHashSet<>();
+            Vec3 centroid = squadCentroid(maids);
+            if (!enemies.isEmpty()) {
+                LivingEntity target = enemies.get(0);
+                addNearestCandidate(chosen, reachable, target.getX(), target.getZ());
+                for (int d = 0; d < 12; d++) {
+                    double angle = Math.PI * 2.0 * d / 12.0;
+                    addNearestCandidate(chosen, reachable,
+                            target.getX() + Math.cos(angle) * 12.0,
+                            target.getZ() + Math.sin(angle) * 12.0);
+                }
+            }
+            // Top low-ranged-exposure cover cells near the squad centroid.
+            List<Cell> coverCells = new ArrayList<>();
+            for (int i = 0; i < cells.length; i++) {
+                Cell cell = cells[i];
+                if (isEdge(cell) || !cell.walkable() || !reachable[i]) continue;
+                coverCells.add(cell);
+            }
+            coverCells.sort(java.util.Comparator
+                    .comparingDouble((Cell c) -> c.rangedExposure())
+                    .thenComparingDouble(c -> {
+                        double dx = c.centerX() - centroid.x;
+                        double dz = c.centerZ() - centroid.z;
+                        return dx * dx + dz * dz;
+                    }));
+            for (int i = 0; i < coverCells.size() && i < 4; i++) {
+                chosen.add(index(coverCells.get(i)));
+            }
+            // Rally centroid cells: teacher rally destinations are 2-block ring
+            // points around the centroid.
+            addNearestCandidate(chosen, reachable, centroid.x, centroid.z);
+            for (int d = 0; d < 4; d++) {
+                double angle = Math.PI * 2.0 * d / 4.0;
+                addNearestCandidate(chosen, reachable,
+                        centroid.x + Math.cos(angle) * 2.0,
+                        centroid.z + Math.sin(angle) * 2.0);
+            }
+            // Around each maid: current cell and 8 directions at 10 blocks.
+            for (EntityMaid maid : maids) {
+                addNearestCandidate(chosen, reachable, maid.getX(), maid.getZ());
+                for (int d = 0; d < 8; d++) {
+                    double angle = Math.PI * 2.0 * d / 8.0;
+                    addNearestCandidate(chosen, reachable,
+                            maid.getX() + Math.cos(angle) * 10.0,
+                            maid.getZ() + Math.sin(angle) * 10.0);
+                }
+            }
+            // Other enemies: nearest reachable non-edge cell.
+            for (int i = 1; i < enemies.size() && chosen.size() < 48; i++) {
+                LivingEntity enemy = enemies.get(i);
+                addNearestCandidate(chosen, reachable, enemy.getX(), enemy.getZ());
+            }
+            // Fill remaining slots with lowest-exposure cover cells.
+            for (Cell cell : coverCells) {
+                if (chosen.size() >= 48) break;
+                chosen.add(index(cell));
+            }
+            List<TransformerCandidate> out = new ArrayList<>(chosen.size());
+            EscapeRouteResult escape = escapeRoutes();
+            LivingEntity aimTarget = enemies.isEmpty() ? null : enemies.get(0);
+            WeaponProfile profile = maids.isEmpty() ? WeaponProfile.SINGLE
+                    : heldWeaponProfile(maids.get(0));
+            EntityMaid shooter = maids.isEmpty() ? null : maids.get(0);
+            for (int cellIndex : chosen) {
+                Cell cell = cells[cellIndex];
+                boolean escapeExists = escape.exists(cellIndex);
+                double escapeTime = escape.ticks(cellIndex);
+                double escapeExposure = escape.exposure(cellIndex);
+                FriendlyFire risk = shooter == null
+                        ? new FriendlyFire(-1.0, 0)
+                        : friendlyFireRisk(cell, maids, shooter, aimTarget, profile);
+                out.add(new TransformerCandidate(
+                        new Vec3(cell.centerX(), centerY, cell.centerZ()),
+                        cell.walkable(), cell.exposure(), cell.rangedExposure(),
+                        cell.meleeThreat(), cell.distEnemy(),
+                        escapeExists, escapeTime, escapeExposure, exitCount(cell),
+                        risk.allyLineDistance(), risk.alliesAtRisk(), cell.losToTarget()));
+            }
+            return out;
+        }
+
+        private void addNearestCandidate(LinkedHashSet<Integer> chosen, boolean[] reachable,
+                                         double x, double z) {
+            if (chosen.size() >= 48) return;
+            Cell best = null;
+            double bestDistance = INF;
+            for (int i = 0; i < cells.length; i++) {
+                Cell cell = cells[i];
+                if (isEdge(cell) || !cell.walkable() || !reachable[i]
+                        || chosen.contains(i)) continue;
+                double dx = cell.centerX() - x;
+                double dz = cell.centerZ() - z;
+                double distance = dx * dx + dz * dz;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = cell;
+                }
+            }
+            if (best != null) chosen.add(index(best));
         }
 
         private Cell cellAt(double x, double z) {

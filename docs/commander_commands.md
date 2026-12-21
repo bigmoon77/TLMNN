@@ -106,3 +106,10 @@ Jキーのコマンド表示がONのとき、終了済み（COMPLETED / CLEARED 
 | L | 視線（見通し）デバッグログ切替 | OFF | メイドと16ブロック以内の生存エンティティ間の見通し判定を10ティックごとに更新し、遮蔽ブロックと座標をログ出力 |
 
 キーはMinecraftの「操作設定」で変更可能（カテゴリ: その他）。
+
+
+## Transformer commander (`auto tf`)
+
+- `/maidmind commander auto tf [decisionTicks] [weightsFile]` disables rule/legacy-NN/NN2 commanders and enables the Transformer commander globally, or every combat arena's scoped Transformer commander when arenas are active. Defaults: `decisionTicks = 40`, `weightsFile = commander_transformer_weights.json`.
+- The arena save stores `commanderType` (`rule` / `nn2` / `tf`), `tfDecisionTicks`, and `tfWeightsFile`; existing saves remain loadable and restore the selected commander when weights load successfully (falling back to the rule commander on load failure).
+- The commander-layer stall breaker is gated by server config `commander_stall_breaker_enabled` and defaults to `false` (OFF), so no forced stall reposition or stalemate timeout runs unless explicitly enabled.
