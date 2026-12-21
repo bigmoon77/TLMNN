@@ -193,6 +193,15 @@ NNなし。デバッグコマンド `/maidmind commander move <dx> <dy> <dz> [du
   `stalemate` separately from win/loss and resets; stats count `stallBreaks`
   and `episodeStalemates`). v4 retrained with 30% history-block dropout
   (`commander_weights2_v4_dropout.json`) keeping all 101 features.
+- Five-hidden-layer follow-up (2026-12-21): the same v4 101-feature dataset and
+  30% history dropout trained with 512x5 collapsed to one role at the standard
+  settings (held-out destination error 18.07 blocks), so the 256x5 fallback was
+  trained; it reached 100% held-out role accuracy and 3.50/7.37-block
+  destination error (mean/p95), better than the 512x2 variants, in
+  `commander_weights2_v4_256x5.json` (6,083,503 bytes). At 10-tick decisions
+  with the stall breaker over 33 arenas for 8 minutes it completed 1,679
+  episodes, won 93.21%, lost 114, had 558 maid deaths, 35 stall breaks, 0
+  stalemates, 33/33 arenas completing, and 0.79 ms average per maid decision.
 - 8-minute 33-arena row measurements (new targeting conditions): baseline NN2
   40-tick v3 was 95.10% wins / 1,386 episodes / 350 maid deaths; variant A
   (v3 weights at 10 ticks with keep-if-same) was 94.99% / 1,517 / 417; variant
