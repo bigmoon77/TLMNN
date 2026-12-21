@@ -47,6 +47,48 @@ public final class TransformerCommander {
     private long timingModelNanos;
     private long keptExistingOrders;
 
+    private long sidecarRequests;
+    private long sidecarCompleted;
+    private long sidecarFallbackJava;
+    private long sidecarSkipped;
+    private long sidecarTimeouts;
+    private long sidecarFailures;
+    private long timingSidecarComputeNanos;
+    private long timingSidecarRoundtripNanos;
+
+    private static final class DecisionSnapshot {
+        final long decisionTick;
+        final TransformerCommanderTokens.Tokens tokens;
+        final List<EntityMaid> maids;
+        final List<LivingEntity> enemies;
+        final LivingEntity squadTarget;
+        final CommanderFeatures.DecisionFeatures features;
+
+        DecisionSnapshot(long decisionTick, TransformerCommanderTokens.Tokens tokens,
+                         List<EntityMaid> maids, List<LivingEntity> enemies,
+                         LivingEntity squadTarget,
+                         CommanderFeatures.DecisionFeatures features) {
+            this.decisionTick = decisionTick;
+            this.tokens = tokens;
+            this.maids = maids;
+            this.enemies = enemies;
+            this.squadTarget = squadTarget;
+            this.features = features;
+        }
+    }
+
+    private static final class PendingDecision {
+        final DecisionSnapshot snapshot;
+        final TransformerSidecarClient.Ticket ticket;
+
+        PendingDecision(DecisionSnapshot snapshot, TransformerSidecarClient.Ticket ticket) {
+            this.snapshot = snapshot;
+            this.ticket = ticket;
+        }
+    }
+
+    private PendingDecision pendingSidecar;
+
     private final CommanderScope scope;
 
     public TransformerCommander(CommanderScope scope) { this.scope = scope; }
@@ -66,18 +108,37 @@ public final class TransformerCommander {
         if (enabled && !loadWeights()) return false;
         boolean wasEnabled = this.enabled;
         this.enabled = enabled;
-        if (!enabled && wasEnabled) logTimingSummary();
         if (!enabled) {
+            if (pendingSidecar != null) {
+                pendingSidecar.ticket.cancel();
+                pendingSidecar = null;
+            }
+            if (wasEnabled) logTimingSummary();
             timingDecisions = 0;
             timingMaidDecisions = 0;
             timingFeatureNanos = 0;
             timingForwardNanos = 0;
             timingModelNanos = 0;
             keptExistingOrders = 0;
+            sidecarRequests = 0;
+            sidecarCompleted = 0;
+            sidecarFallbackJava = 0;
+            sidecarSkipped = 0;
+            sidecarTimeouts = 0;
+            sidecarFailures = 0;
+            timingSidecarComputeNanos = 0;
+            timingSidecarRoundtripNanos = 0;
         }
-        MaidMind.LOGGER.info("[TransformerCommander] enabled={} interval={} weights={} schema={}",
+        boolean sidecarMode = enabled && TransformerSidecarClient.sidecarEnabled();
+        if (sidecarMode) {
+            TransformerSidecarClient.INSTANCE.ensureStarted(weightsFile);
+        }
+        MaidMind.LOGGER.info(
+                "[TransformerCommander] enabled={} interval={} weights={} schema={} sidecar={} fallback={}",
                 enabled, decisionIntervalTicks, weightsFile,
-                model == null ? "none" : model.schema());
+                model == null ? "none" : model.schema(),
+                sidecarMode ? TransformerSidecarClient.INSTANCE.describe() : "off",
+                sidecarMode ? TransformerSidecarClient.fallbackMode() : "n/a");
         return true;
     }
 
@@ -100,9 +161,62 @@ public final class TransformerCommander {
     public void tick(MinecraftServer server) {
         if (!enabled || server == null || model == null) return;
         long now = server.overworld().getGameTime();
+        if (pendingSidecar != null) {
+            pollPendingSidecar(now);
+            if (pendingSidecar != null) return;
+        }
         if (now < nextDecisionTick) return;
         nextDecisionTick = now + decisionIntervalTicks;
         for (ServerLevel level : server.getAllLevels()) decide(level, now);
+    }
+
+    private void pollPendingSidecar(long serverTick) {
+        PendingDecision pending = pendingSidecar;
+        if (pending == null) return;
+        TransformerSidecarClient.Ticket ticket = pending.ticket;
+        long observedNanos = System.nanoTime();
+        if (ticket.isDone()) {
+            pendingSidecar = null;
+            if (ticket.output() != null) {
+                sidecarCompleted++;
+                timingSidecarComputeNanos += (long) (ticket.computeMs() * 1_000_000.0);
+                long completedAt = ticket.completedNanos;
+                timingSidecarRoundtripNanos += (completedAt > 0L ? completedAt : observedNanos)
+                        - ticket.submittedNanos();
+                applyDecision(pending.snapshot, ticket.output());
+            } else {
+                sidecarFailures++;
+                MaidMind.LOGGER.debug("[TransformerCommander] sidecar request failed scope={}: {}",
+                        scope == null ? "global" : scope.id(), ticket.error());
+                handleSidecarFailure(pending.snapshot);
+            }
+            return;
+        }
+        long timeoutNanos = TransformerSidecarClient.timeoutMs() * 1_000_000L;
+        if (observedNanos - ticket.submittedNanos() > timeoutNanos) {
+            pendingSidecar = null;
+            ticket.cancel();
+            sidecarTimeouts++;
+            MaidMind.LOGGER.debug("[TransformerCommander] sidecar request timed out scope={} timeoutMs={}",
+                    scope == null ? "global" : scope.id(), TransformerSidecarClient.timeoutMs());
+            handleSidecarFailure(pending.snapshot);
+        }
+    }
+
+    private void handleSidecarFailure(DecisionSnapshot snapshot) {
+        if ("skip".equals(TransformerSidecarClient.fallbackMode())) {
+            sidecarSkipped++;
+            return;
+        }
+        sidecarFallbackJava++;
+        long forwardStart = System.nanoTime();
+        TransformerCommanderModel.Outputs outputs = model.forward(
+                snapshot.tokens.content, snapshot.tokens.pos,
+                snapshot.tokens.types, snapshot.tokens.mask);
+        long forwardNanos = System.nanoTime() - forwardStart;
+        timingForwardNanos += forwardNanos;
+        timingModelNanos += forwardNanos;
+        applyDecision(snapshot, outputs);
     }
 
     private void decide(ServerLevel level, long now) {
@@ -147,12 +261,22 @@ public final class TransformerCommander {
 
         CommanderFeatures.DecisionFeatures features =
                 CommanderFeatures.compute(level, scope, maids, enemies);
-        CommanderOutcomeStats.INSTANCE.beginDecision(
-                scope == null ? "global" : scope.id(), decisionIndex, now);
         long featureStart = System.nanoTime();
         TransformerCommanderTokens.Tokens tokens = TransformerCommanderTokens.build(
                 maids, enemies, features, squadTarget == null ? null : squadTarget.getUUID());
         long featureNanos = System.nanoTime() - featureStart;
+        DecisionSnapshot snapshot = new DecisionSnapshot(now, tokens,
+                new ArrayList<>(maids), new ArrayList<>(enemies), squadTarget, features);
+        if (TransformerSidecarClient.sidecarEnabled()) {
+            timingFeatureNanos += featureNanos;
+            TransformerSidecarClient.Observation observation = new TransformerSidecarClient.Observation(
+                    tokens.content, tokens.pos, tokens.types, tokens.mask);
+            TransformerSidecarClient.Ticket ticket =
+                    TransformerSidecarClient.INSTANCE.submit(observation);
+            pendingSidecar = new PendingDecision(snapshot, ticket);
+            sidecarRequests++;
+            return;
+        }
         long forwardStart = System.nanoTime();
         TransformerCommanderModel.Outputs outputs = model.forward(
                 tokens.content, tokens.pos, tokens.types, tokens.mask);
@@ -160,13 +284,20 @@ public final class TransformerCommander {
         timingFeatureNanos += featureNanos;
         timingForwardNanos += forwardNanos;
         timingModelNanos += featureNanos + forwardNanos;
+        applyDecision(snapshot, outputs);
+    }
 
-        int slots = Math.min(TransformerCommanderModel.MAX_MAIDS, maids.size());
+    private void applyDecision(DecisionSnapshot snapshot,
+                               TransformerCommanderModel.Outputs outputs) {
+        CommanderOutcomeStats.INSTANCE.beginDecision(
+                scope == null ? "global" : scope.id(), decisionIndex, snapshot.decisionTick);
+        int slots = Math.min(TransformerCommanderModel.MAX_MAIDS, snapshot.maids.size());
         for (int slot = 0; slot < slots; slot++) {
-            EntityMaid maid = maids.get(slot);
+            EntityMaid maid = snapshot.maids.get(slot);
+            if (maid == null || !maid.isAlive() || maid.isRemoved()) continue;
             try {
-                issueForMaid(maid, maids, enemies, squadTarget, features,
-                        outputs, slot, now);
+                issueForMaid(maid, snapshot.maids, snapshot.enemies, snapshot.squadTarget,
+                        snapshot.features, outputs, slot, snapshot.decisionTick);
             } catch (RuntimeException e) {
                 MaidMind.LOGGER.warn("[TransformerCommander] decision failed for maid {}: {}",
                         maid.getUUID(), e.toString());
@@ -334,16 +465,27 @@ public final class TransformerCommander {
         double perMaidMs = timingModelNanos / 1_000_000.0 / timingMaidDecisions;
         double perDecisionMs = timingDecisions == 0 ? 0.0
                 : timingModelNanos / 1_000_000.0 / timingDecisions;
+        double sidecarComputeMs = sidecarCompleted == 0 ? 0.0
+                : timingSidecarComputeNanos / 1_000_000.0 / sidecarCompleted;
+        double sidecarRoundtripMs = sidecarCompleted == 0 ? 0.0
+                : timingSidecarRoundtripNanos / 1_000_000.0 / sidecarCompleted;
         MaidMind.LOGGER.info(
                 "[TransformerCommander] timing scope={} weights={} interval={} "
                         + "decisions={} maidDecisions={} avgFeatureMs={} avgForwardMs={} "
-                        + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={}",
+                        + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={} "
+                        + "sidecarRequests={} sidecarCompleted={} sidecarFallbackJava={} "
+                        + "sidecarSkipped={} sidecarTimeouts={} sidecarFailures={} "
+                        + "avgSidecarComputeMs={} avgSidecarRoundtripMs={}",
                 scope == null ? "global" : scope.id(), weightsFile, decisionIntervalTicks,
                 timingDecisions, timingMaidDecisions,
                 String.format(java.util.Locale.ROOT, "%.4f", featureMs),
                 String.format(java.util.Locale.ROOT, "%.4f", forwardMs),
                 String.format(java.util.Locale.ROOT, "%.4f", perMaidMs),
                 String.format(java.util.Locale.ROOT, "%.4f", perDecisionMs),
-                keptExistingOrders);
+                keptExistingOrders,
+                sidecarRequests, sidecarCompleted, sidecarFallbackJava,
+                sidecarSkipped, sidecarTimeouts, sidecarFailures,
+                String.format(java.util.Locale.ROOT, "%.4f", sidecarComputeMs),
+                String.format(java.util.Locale.ROOT, "%.4f", sidecarRoundtripMs));
     }
 }

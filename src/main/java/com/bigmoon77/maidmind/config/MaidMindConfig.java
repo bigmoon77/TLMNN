@@ -306,6 +306,56 @@ public final class MaidMindConfig {
                     )
                     .define("commander_stall_breaker_enabled", false);
 
+    public static final ForgeConfigSpec.BooleanValue COMMANDER_SIDECAR_ENABLED =
+            BUILDER.comment(
+                            "Sends Transformer commander token tensors to the Python TCP sidecar.",
+                            "When disabled (default), inference stays inside the JVM.",
+                            "Requests are asynchronous; if the sidecar is down or slow the configured fallback applies."
+                    )
+                    .define("commander_sidecar_enabled", false);
+
+    public static final ForgeConfigSpec.ConfigValue<String> COMMANDER_SIDECAR_HOST =
+            BUILDER.comment("Localhost address of the Transformer Python sidecar.")
+                    .define("commander_sidecar_host", "127.0.0.1");
+
+    public static final ForgeConfigSpec.IntValue COMMANDER_SIDECAR_PORT =
+            BUILDER.comment("TCP port of the Transformer Python sidecar (default 47113).")
+                    .defineInRange("commander_sidecar_port", 47113, 1, 65535);
+
+    public static final ForgeConfigSpec.BooleanValue COMMANDER_SIDECAR_AUTO_START =
+            BUILDER.comment(
+                            "Starts tools/commander/tf_sidecar.py with ProcessBuilder when sidecar mode is enabled.",
+                            "Disable to connect only to a manually started sidecar."
+                    )
+                    .define("commander_sidecar_auto_start", true);
+
+    public static final ForgeConfigSpec.ConfigValue<String> COMMANDER_SIDECAR_PYTHON =
+            BUILDER.comment("Python executable used to auto-start the Transformer sidecar.")
+                    .define("commander_sidecar_python", "py");
+
+    public static final ForgeConfigSpec.ConfigValue<String> COMMANDER_SIDECAR_SCRIPT =
+            BUILDER.comment(
+                            "Path to tools/commander/tf_sidecar.py. Leave empty to discover it from the server working directory and its parents."
+                    )
+                    .define("commander_sidecar_script", "");
+
+    public static final ForgeConfigSpec.IntValue COMMANDER_SIDECAR_TIMEOUT_MS =
+            BUILDER.comment(
+                            "Maximum asynchronous wait for a sidecar response before falling back or skipping.",
+                            "The logical server thread never blocks waiting for the sidecar."
+                    )
+                    .defineInRange("commander_sidecar_timeout_ms", 1000, 10, 60000);
+
+    public static final ForgeConfigSpec.ConfigValue<String> COMMANDER_SIDECAR_FALLBACK =
+            BUILDER.comment("Sidecar failure/timeout behavior: 'java' (fallback to JVM inference) or 'skip' (issue no new order).")
+                    .define("commander_sidecar_fallback", "java");
+
+    public static final ForgeConfigSpec.IntValue COMMANDER_SIDECAR_BATCH_DELAY_MS =
+            BUILDER.comment(
+                            "Milliseconds the sidecar I/O thread waits after the first queued observation to collect a batch from multiple arenas."
+                    )
+                    .defineInRange("commander_sidecar_batch_delay_ms", 5, 0, 100);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private MaidMindConfig() {

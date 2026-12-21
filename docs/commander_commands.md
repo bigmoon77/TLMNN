@@ -113,3 +113,33 @@ Jキーのコマンド表示がONのとき、終了済み（COMPLETED / CLEARED 
 - `/maidmind commander auto tf [decisionTicks] [weightsFile]` disables rule/legacy-NN/NN2 commanders and enables the Transformer commander globally, or every combat arena's scoped Transformer commander when arenas are active. Defaults: `decisionTicks = 40`, `weightsFile = commander_transformer_weights.json`.
 - The arena save stores `commanderType` (`rule` / `nn2` / `tf`), `tfDecisionTicks`, and `tfWeightsFile`; existing saves remain loadable and restore the selected commander when weights load successfully (falling back to the rule commander on load failure).
 - The commander-layer stall breaker is gated by server config `commander_stall_breaker_enabled` and defaults to `false` (OFF), so no forced stall reposition or stalemate timeout runs unless explicitly enabled.
+
+## Transformer commander Python sidecar
+
+The Transformer commander can send its numeric token tensors to a persistent Python sidecar instead of running the forward pass in the JVM. Enable it in the server config (`world/serverconfig/maidmind-server.toml`):
+
+```toml
+commander_sidecar_enabled = true
+commander_sidecar_host = "127.0.0.1"
+commander_sidecar_port = 47113
+commander_sidecar_auto_start = true
+commander_sidecar_python = "py"
+commander_sidecar_script = ""
+commander_sidecar_timeout_ms = 1000
+commander_sidecar_fallback = "java"   # or "skip"
+commander_sidecar_batch_delay_ms = 5
+```
+
+Then use `/maidmind commander auto tf` as before. With `commander_sidecar_auto_start = true`, Java starts `tools/commander/tf_sidecar.py` with `ProcessBuilder` using the configured Python executable and weights file; output is appended to `run/commander_sidecar.log`. The sidecar loads the weights once and accepts length-prefixed JSON batches on localhost TCP. Requests are asynchronous: the server thread polls for results and never blocks on the socket. If the sidecar is down, fails, or exceeds the timeout, `commander_sidecar_fallback = "java"` runs the existing JVM model for that decision, while `"skip"` issues no new order that interval. Disabling the Transformer commander logs the sidecar compute and roundtrip averages alongside the existing timing summary.
+
+To run the sidecar manually, start it before enabling `auto tf` and set `commander_sidecar_auto_start = false`:
+
+```powershell
+py tools/commander/tf_sidecar.py --weights run/commander_transformer_weights.json --host 127.0.0.1 --port 47113
+```
+
+`commander_sidecar_script` may stay empty to discover `tools/commander/tf_sidecar.py` from the server working directory and its parents. The sidecar only receives numeric token tensors and returns logits/value; Minecraft world access, action masks, and order issuance remain in Java on the logical server thread. Fixed-fixture parity is checked with:
+
+```powershell
+py tools/commander/check_sidecar_parity.py --weights run/commander_transformer_weights.json
+```

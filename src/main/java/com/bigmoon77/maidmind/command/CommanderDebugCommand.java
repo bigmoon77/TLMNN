@@ -509,9 +509,11 @@ public final class CommanderDebugCommand {
         final boolean success = ok;
         final long decisionCount = decisions;
         if (success) {
+            boolean sidecar = com.bigmoon77.maidmind.commander.TransformerSidecarClient.sidecarEnabled();
             source.sendSuccess(() -> Component.literal(
                     "[TransformerCommander] enabled=true decisions=" + decisionCount
-                            + " interval=" + decisionTicks + " weights=" + weightsFile), false);
+                            + " interval=" + decisionTicks + " weights=" + weightsFile
+                            + " sidecar=" + sidecar), false);
             return 1;
         }
         source.sendFailure(Component.literal(
