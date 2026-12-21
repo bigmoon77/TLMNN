@@ -166,3 +166,7 @@ configuration pins to `run/`:
   aggregates.
 - **Rewards**: the stats table does not attempt to reproduce reward values;
   no reward weights are derived yet.
+
+## Observed enemy hit damage (v5 risk features)
+
+`CommanderOutcomeStats` also keeps a bounded per-enemy-type aggregate of damage received per landed hit by registered arena maids, attributed to the attacking enemy entity type. The snapshot exposes it as `enemyDamageTaken` entries with `enemyType`, `hits`, `mean`, and `max`. `CommanderFeatures` reads this via `enemyDamageStatsFor(enemyType)` to populate enemy `observedMeanDamage` / `observedMaxDamage` and the effective `meleeDamage` used for cell `approachRisk` and `lethalRisk`. This is observation-only and does not change orders or rewards.

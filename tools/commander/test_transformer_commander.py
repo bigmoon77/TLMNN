@@ -35,11 +35,14 @@ def sample_record():
         "maxHealth": 25.0, "health": 20.0, "speed": 0.32,
         "distSquadCentroid": 12.0, "pos": [40.0, -60.0, 30.0],
         "weaponClassDamage": {"normal": 12.0, "beam": -1, "explosive": -1},
+        "attackDamage": 200.0, "meleeDamage": 200.0,
+        "observedMeanDamage": 120.0, "observedMaxDamage": 200.0,
+        "observedDamageHits": 3,
     }]
     regions = []
     for r in range(16):
         regions.append({"pos": [r * 2.0, -60.0, 0.0],
-                        "features": [0.5, 0.25, 0.1, 0.4, 0.125, 0.333]})
+                        "features": [0.5, 0.25, 0.1, 0.4, 0.125, 0.333, 75.0]})
     candidates = []
     for k in range(4):
         candidates.append({
@@ -48,6 +51,7 @@ def sample_record():
             "distEnemy": 20.0, "escapeExists": True, "escapeTime": 20.0,
             "escapeExposure": 2.0, "exits": 3, "allyLineDistance": 5.0,
             "alliesAtRisk": 0, "losToTarget": k == 0,
+            "approachRisk": 50.0, "lethalRisk": k == 0,
         })
     return {
         "centroid": [11.0, -60.0, 20.0], "target": "enemy-0",
@@ -69,6 +73,15 @@ class TransformerCommanderTest(unittest.TestCase):
         self.assertTrue(mask[SPATIAL_START:SPATIAL_START + 16].all())
         self.assertTrue(mask[CANDIDATE_START:CANDIDATE_START + 4].all())
         self.assertFalse(mask[CANDIDATE_START + 4:CANDIDATE_START + MAX_CANDIDATES].any())
+        # Enemy melee-damage, spatial max-risk, and candidate risk/lethal columns.
+        self.assertAlmostEqual(float(content[ENEMY_START, 10]), 1.0)
+        self.assertAlmostEqual(float(content[ENEMY_START, 11]), 1.0)
+        self.assertAlmostEqual(float(content[ENEMY_START, 12]), 0.6)
+        self.assertAlmostEqual(float(content[ENEMY_START, 13]), 1.0)
+        self.assertAlmostEqual(float(content[SPATIAL_START, 8]), 75.0 / 200.0)
+        self.assertAlmostEqual(float(content[CANDIDATE_START, 83]), 0.25)
+        self.assertEqual(float(content[CANDIDATE_START, 84]), 1.0)
+        self.assertEqual(float(content[CANDIDATE_START + 1, 84]), 0.0)
         role, enemy, candidate = build_labels(record, far_distance=6.0)
         self.assertEqual(role.tolist(), [ROLES.index("engage-ranged"),
                                           ROLES.index("engage-ranged"),

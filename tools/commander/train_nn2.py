@@ -261,7 +261,8 @@ def main():
         hidden = args.hidden
     history_start = None
     history_count = 0
-    if dataset.get("schema") == "commander_nn2_v4" and x.shape[1] == 101:
+    if (dataset.get("schema") in ("commander_nn2_v4", "commander_nn2_v5")
+            and x.shape[1] >= 101):
         history_start = 85
         history_count = 16
     model = CommanderMlp2(x.shape[1], hidden, len(roles), seed=args.seed)

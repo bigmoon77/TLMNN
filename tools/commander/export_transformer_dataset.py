@@ -180,6 +180,10 @@ def build_tokens(record: dict):
         row[7] = _normalize_damage(damage.get("beam", -1))
         row[8] = _normalize_damage(damage.get("explosive", -1))
         row[9] = 1.0 if target_uuid and enemy.get("uuid") == target_uuid else 0.0
+        row[10] = clamp01(max(0.0, _num(enemy.get("meleeDamage"), 0.0)) / 200.0)
+        row[11] = clamp01(max(0.0, _num(enemy.get("attackDamage"), 0.0)) / 200.0)
+        row[12] = clamp01(max(0.0, _num(enemy.get("observedMeanDamage"), 0.0)) / 200.0)
+        row[13] = clamp01(max(0.0, _num(enemy.get("observedMaxDamage"), 0.0)) / 200.0)
         enemy_pos = _vec3(enemy.get("pos"))
         if enemy_pos is None:
             # Legacy records have no per-enemy position: place on centroid.
@@ -196,6 +200,7 @@ def build_tokens(record: dict):
             row[k] = clamp01(features[k]) if k < len(features) else 0.0
         row[6] = (r // 4) / 3.0
         row[7] = (r % 4) / 3.0
+        row[8] = clamp01(max(0.0, _num(features[6], 0.0)) / 200.0) if len(features) > 6 else 0.0
         _set_position(pos, index, _vec3(region.get("pos")), centroid)
 
     # Candidate cell tokens.
@@ -255,6 +260,8 @@ def build_tokens(record: dict):
             for maid_i in range(MAX_MAIDS):
                 ref = maid_positions[maid_i] if maid_i < len(maid_positions) else None
                 _write_relative(row, 20 + maid_i * 5, cell_pos[0], cell_pos[2], ref)
+        row[83] = clamp01(max(0.0, _num(candidate.get("approachRisk"), 0.0)) / 200.0)
+        row[84] = 1.0 if candidate.get("lethalRisk") else 0.0
         # Candidate slot positional feature (one-hot over the 48 ordered slots).
         if k < MAX_CANDIDATES:
             row[35 + k] = 1.0

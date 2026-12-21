@@ -28,7 +28,8 @@ from pathlib import Path
 
 FEATURE_SCHEMA_V3 = "commander_nn2_v3"
 FEATURE_SCHEMA_V4 = "commander_nn2_v4"
-FEATURE_SCHEMA = FEATURE_SCHEMA_V4
+FEATURE_SCHEMA_V5 = "commander_nn2_v5"
+FEATURE_SCHEMA = FEATURE_SCHEMA_V5
 FEATURE_NAMES = [
     "health_ratio",
     "mask_melee",
@@ -138,6 +139,19 @@ HISTORY_FEATURE_NAMES = [
 HISTORY_FEATURE_COUNT = len(HISTORY_FEATURE_NAMES)
 V4_FEATURE_NAMES = FEATURE_NAMES + HISTORY_FEATURE_NAMES
 V4_FEATURE_COUNT = len(V4_FEATURE_NAMES)
+RISK_FEATURE_NAMES = [
+    "enemy_melee_damage",
+    "enemy_attack_damage",
+    "enemy_observed_mean_damage",
+    "enemy_observed_max_damage",
+    "current_approach_risk",
+    "current_lethal_risk",
+    "best_min_approach_risk",
+    "any_reachable_safe_cell",
+]
+RISK_FEATURE_COUNT = len(RISK_FEATURE_NAMES)
+V5_FEATURE_NAMES = V4_FEATURE_NAMES + RISK_FEATURE_NAMES
+V5_FEATURE_COUNT = len(V5_FEATURE_NAMES)
 DAMAGE_SCALE = 24.0
 CANONICAL_ROLES = [
     "engage",
@@ -629,6 +643,38 @@ def destination_label(record: dict, maid: dict, role: str):
     return dx, dz, True
 
 
+def build_risk_features(record: dict, maid: dict) -> list[float]:
+    """Replicate CommanderNn2Features.buildRiskFeatures from one trajectory record."""
+    precomputed = maid.get("nn2RiskFeatures")
+    if isinstance(precomputed, list) and len(precomputed) >= RISK_FEATURE_COUNT:
+        return [clamp01(v) for v in precomputed[:RISK_FEATURE_COUNT]]
+    out = [0.0] * RISK_FEATURE_COUNT
+    target = _target_enemy(record.get("enemyFeatures") or [], record.get("target"))
+    if target is not None:
+        out[0] = clamp01(max(0.0, _number(target.get("meleeDamage"), 0.0)) / 200.0)
+        out[1] = clamp01(max(0.0, _number(target.get("attackDamage"), 0.0)) / 200.0)
+        out[2] = clamp01(max(0.0, _number(target.get("observedMeanDamage"), 0.0)) / 200.0)
+        out[3] = clamp01(max(0.0, _number(target.get("observedMaxDamage"), 0.0)) / 200.0)
+    candidates = maid.get("candidates") or []
+    current = _nearest_candidate(maid, candidates)
+    if current is not None:
+        out[4] = clamp01(max(0.0, _number(current.get("approachRisk"), 0.0)) / 200.0)
+        out[5] = 1.0 if current.get("lethalRisk") else 0.0
+    reachable = [c for c in candidates if c.get("reachable", True)]
+    pool = reachable if reachable else candidates
+    if pool:
+        min_risk = 1.0
+        any_safe = False
+        for candidate in pool:
+            min_risk = min(min_risk, clamp01(
+                max(0.0, _number(candidate.get("approachRisk"), 0.0)) / 200.0))
+            if not candidate.get("lethalRisk"):
+                any_safe = True
+        out[6] = clamp01(min_risk)
+        out[7] = 1.0 if any_safe else 0.0
+    return out
+
+
 def _base_features(record: dict, maid: dict) -> list[float]:
     precomputed = maid.get("nn2Features")
     if isinstance(precomputed, list) and len(precomputed) == FEATURE_COUNT:
@@ -639,10 +685,11 @@ def _base_features(record: dict, maid: dict) -> list[float]:
     return build_features(record, maid)
 
 
-def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V4):
-    if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4):
+def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V5):
+    if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5):
         raise ValueError(f"unsupported schema: {schema}")
-    use_history = schema == FEATURE_SCHEMA_V4
+    use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5)
+    use_risk = schema == FEATURE_SCHEMA_V5
     role_counts = Counter()
     skipped_no_materials = 0
     samples = []
@@ -674,6 +721,8 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V4):
                     features = list(base_features)
                     if use_history:
                         features.extend(history_features)
+                    if use_risk:
+                        features.extend(build_risk_features(record, maid))
                     dx, dz, use_dest = destination_label(record, maid, role)
                     samples.append({
                         "features": features,
@@ -686,7 +735,12 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V4):
                     history_states[maid_id] = _update_history_state(
                         state, record, maid, base_features)
     present_roles = [role for role in CANONICAL_ROLES if role_counts.get(role, 0) > 0]
-    feature_names = V4_FEATURE_NAMES if use_history else FEATURE_NAMES
+    if use_risk:
+        feature_names = V5_FEATURE_NAMES
+    elif use_history:
+        feature_names = V4_FEATURE_NAMES
+    else:
+        feature_names = FEATURE_NAMES
     return {
         "schema": schema,
         "feature_count": len(feature_names),
@@ -703,9 +757,9 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V4):
 def main():
     parser = argparse.ArgumentParser(description="Export NN commander v2 dataset")
     parser.add_argument("--trajectory", default="run/commander_trajectory.jsonl")
-    parser.add_argument("--output", default="run/commander_nn2_v4_dataset.json")
-    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4],
-                        default=FEATURE_SCHEMA_V4)
+    parser.add_argument("--output", default="run/commander_nn2_v5_dataset.json")
+    parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5],
+                        default=FEATURE_SCHEMA_V5)
     args = parser.parse_args()
     dataset = export_dataset(Path(args.trajectory), args.schema)
     output = Path(args.output)

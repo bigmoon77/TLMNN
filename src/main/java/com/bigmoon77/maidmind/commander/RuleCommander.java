@@ -181,6 +181,9 @@ public final class RuleCommander {
             double[] nn2Features = CommanderNn2Features.build(
                     maid, maids, enemies, features,
                     target == null ? null : target.getUUID());
+            double[] nn2RiskFeatures = CommanderNn2Features.buildRiskFeatures(
+                    maid, maids, enemies, features,
+                    target == null ? null : target.getUUID());
             CommanderNn2History.recordDecision(maid, role, command.destination(),
                     now, livingEnemies, nn2Features);
             if (i > 0) record.append(',');
@@ -197,6 +200,12 @@ public final class RuleCommander {
             for (int f = 0; f < nn2Features.length; f++) {
                 if (f > 0) record.append(',');
                 record.append(nn2Features[f]);
+            }
+            record.append(']');
+            record.append(",\"nn2RiskFeatures\":[");
+            for (int f = 0; f < nn2RiskFeatures.length; f++) {
+                if (f > 0) record.append(',');
+                record.append(nn2RiskFeatures[f]);
             }
             record.append(']');
             // v4 previous-decision history snapshot (raw values plus the

@@ -188,6 +188,10 @@ public final class TransformerCommanderTokens {
             row[8] = (float) normalizeDamage(enemy.weaponClassDamage() == null
                     ? null : enemy.weaponClassDamage().get("explosive"));
             row[9] = targetUuid != null && targetUuid.equals(enemy.uuid()) ? 1.0f : 0.0f;
+            row[10] = (float) clamp01(enemy.meleeDamage() / 200.0);
+            row[11] = (float) clamp01(Math.max(0.0, enemy.attackDamage()) / 200.0);
+            row[12] = (float) clamp01(enemy.observedMeanDamage() / 200.0);
+            row[13] = (float) clamp01(enemy.observedMaxDamage() / 200.0);
             Vec3 enemyPos = enemy.position() == null ? centroid : enemy.position();
             setPosition(pos, index, enemyPos, centroid);
         }
@@ -208,6 +212,7 @@ public final class TransformerCommanderTokens {
             row[5] = (float) clamp01(region.allyCount());
             row[6] = (r / 4) / 3.0f;
             row[7] = (r % 4) / 3.0f;
+            row[8] = (float) clamp01(region.maxApproachRisk() / 200.0);
             setPosition(pos, index, region.position(), centroid);
         }
 
@@ -260,6 +265,10 @@ public final class TransformerCommanderTokens {
                     writeRelative(row, 20 + maidI * 5, cellPos.x, cellPos.z, ref);
                 }
             }
+            // Cell approach-risk features (v1 content columns appended after
+            // the candidate slot one-hot block so earlier columns stay stable).
+            row[83] = (float) clamp01(candidate.approachRisk() / 200.0);
+            row[84] = candidate.lethalRisk() ? 1.0f : 0.0f;
             // Candidate slot positional feature (one-hot over the 48 ordered slots).
             if (k < TransformerCommanderModel.MAX_CANDIDATES) row[35 + k] = 1.0f;
             setPosition(pos, index, cellPos, centroid);

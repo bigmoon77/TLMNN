@@ -152,7 +152,12 @@ public final class MaidMindTlmEvents {
 
         if (victim instanceof EntityMaid maid) {
             CombatRewardTracker.INSTANCE.recordDamageReceived(maid.getUUID(), event.getAmount());
-            CommanderOutcomeStats.INSTANCE.onDamageTaken(maid, event.getAmount());
+            net.minecraft.world.entity.Entity damageSourceEntity = event.getSource().getEntity();
+            if (!(damageSourceEntity instanceof net.minecraft.world.entity.LivingEntity)
+                    && event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.LivingEntity direct) {
+                damageSourceEntity = direct;
+            }
+            CommanderOutcomeStats.INSTANCE.onDamageTaken(maid, event.getAmount(), damageSourceEntity);
             CommanderNn2History.recordDamageTaken(maid, event.getAmount());
             MaidMind.LOGGER.debug(
                     "[CombatReward] DamageReceived: maid={} attacker={} attackerType={} amount={}",

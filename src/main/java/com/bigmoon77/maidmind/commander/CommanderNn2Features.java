@@ -118,8 +118,12 @@ import java.util.UUID;
 public final class CommanderNn2Features {
     public static final String SCHEMA = "commander_nn2_v3";
     public static final String SCHEMA_V4 = "commander_nn2_v4";
+    public static final String SCHEMA_V5 = "commander_nn2_v5";
     public static final int FEATURE_COUNT = 85;
     public static final int FEATURE_COUNT_V4 = FEATURE_COUNT + CommanderNn2History.FEATURE_COUNT;
+    /** v5 appends the 8-value enemy-melee / cell approach-risk block after v4. */
+    public static final int RISK_FEATURE_COUNT = 8;
+    public static final int FEATURE_COUNT_V5 = FEATURE_COUNT_V4 + RISK_FEATURE_COUNT;
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -209,12 +213,31 @@ public final class CommanderNn2Features {
     };
     /** v4 appends the 16-value previous-decision history block. */
     public static final String[] FEATURE_NAMES_V4 = buildFeatureNamesV4();
+    public static final String[] RISK_FEATURE_NAMES = {
+            "enemy_melee_damage",
+            "enemy_attack_damage",
+            "enemy_observed_mean_damage",
+            "enemy_observed_max_damage",
+            "current_approach_risk",
+            "current_lethal_risk",
+            "best_min_approach_risk",
+            "any_reachable_safe_cell"
+    };
+    public static final String[] FEATURE_NAMES_V5 = buildFeatureNamesV5();
 
     private static String[] buildFeatureNamesV4() {
         String[] names = new String[FEATURE_COUNT_V4];
         System.arraycopy(FEATURE_NAMES, 0, names, 0, FEATURE_COUNT);
         System.arraycopy(CommanderNn2History.FEATURE_NAMES, 0, names, FEATURE_COUNT,
                 CommanderNn2History.FEATURE_COUNT);
+        return names;
+    }
+
+    private static String[] buildFeatureNamesV5() {
+        String[] names = new String[FEATURE_COUNT_V5];
+        System.arraycopy(FEATURE_NAMES_V4, 0, names, 0, FEATURE_COUNT_V4);
+        System.arraycopy(RISK_FEATURE_NAMES, 0, names, FEATURE_COUNT_V4,
+                RISK_FEATURE_COUNT);
         return names;
     }
 
@@ -230,6 +253,73 @@ public final class CommanderNn2Features {
                     && i < historyFeatures.length; i++) {
                 out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
             }
+        }
+        return out;
+    }
+
+    /** Append base + history + the 8-value v5 risk block (109 values total). */
+    public static double[] appendV5(double[] baseFeatures, double[] historyFeatures,
+                                    double[] riskFeatures) {
+        double[] out = new double[FEATURE_COUNT_V5];
+        if (baseFeatures != null) {
+            System.arraycopy(baseFeatures, 0, out, 0,
+                    Math.min(FEATURE_COUNT, baseFeatures.length));
+        }
+        if (historyFeatures != null) {
+            for (int i = 0; i < CommanderNn2History.FEATURE_COUNT
+                    && i < historyFeatures.length; i++) {
+                out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
+            }
+        }
+        if (riskFeatures != null) {
+            for (int i = 0; i < RISK_FEATURE_COUNT && i < riskFeatures.length; i++) {
+                out[FEATURE_COUNT_V4 + i] = clamp01(riskFeatures[i]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Build the 8-value v5 enemy melee-damage / cell approach-risk block.
+     * Sensitive values are normalized by 200 (the observed one-shot damage
+     * scale), so 200 damage saturates to 1.0.
+     */
+    public static double[] buildRiskFeatures(EntityMaid maid, List<EntityMaid> maids,
+                                             List<LivingEntity> enemies,
+                                             CommanderFeatures.DecisionFeatures decisionFeatures,
+                                             UUID targetUuid) {
+        double[] out = new double[RISK_FEATURE_COUNT];
+        try {
+            if (maid == null || decisionFeatures == null) return out;
+            List<CommanderFeatures.EnemyFeature> enemyFeatures = decisionFeatures.enemyFeatures();
+            CommanderFeatures.EnemyFeature target = targetEnemy(enemyFeatures, targetUuid);
+            if (target != null) {
+                out[0] = clamp01(target.meleeDamage() / 200.0);
+                out[1] = clamp01(Math.max(0.0, target.attackDamage()) / 200.0);
+                out[2] = clamp01(target.observedMeanDamage() / 200.0);
+                out[3] = clamp01(target.observedMaxDamage() / 200.0);
+            }
+            CommanderFeatures.MaidFeature maidFeature = decisionFeatures.maid(maid.getUUID());
+            List<CommanderFeatures.PathCandidate> candidates =
+                    maidFeature == null ? List.of() : maidFeature.candidates();
+            CommanderFeatures.PathCandidate current = nearestCandidate(maid, candidates);
+            if (current != null) {
+                out[4] = clamp01(current.approachRisk() / 200.0);
+                out[5] = current.lethalRisk() ? 1.0 : 0.0;
+            }
+            List<CommanderFeatures.PathCandidate> pool = reachableOrAll(candidates);
+            if (!pool.isEmpty()) {
+                double minRisk = 1.0;
+                boolean anySafe = false;
+                for (CommanderFeatures.PathCandidate candidate : pool) {
+                    minRisk = Math.min(minRisk, clamp01(candidate.approachRisk() / 200.0));
+                    if (!candidate.lethalRisk()) anySafe = true;
+                }
+                out[6] = clamp01(minRisk);
+                out[7] = anySafe ? 1.0 : 0.0;
+            }
+        } catch (RuntimeException e) {
+            // Feature extraction must never crash gameplay; keep defaults.
         }
         return out;
     }

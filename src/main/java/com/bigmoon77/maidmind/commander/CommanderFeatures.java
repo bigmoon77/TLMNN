@@ -293,7 +293,10 @@ public final class CommanderFeatures {
      */
     record EnemyFeature(UUID uuid, String type, boolean ranged, float maxHealth,
                         float health, double speed, double distSquadCentroid,
-                        Map<String, Double> weaponClassDamage, Vec3 position) {
+                        Map<String, Double> weaponClassDamage,
+                        double attackDamage, double meleeDamage,
+                        double observedMeanDamage, double observedMaxDamage,
+                        long observedHits, Vec3 position) {
         String weaponClassDamageJson() {
             StringBuilder json = new StringBuilder("{");
             String[] classes = {"normal", "beam", "explosive"};
@@ -319,6 +322,11 @@ public final class CommanderFeatures {
                     + ",\"health\":" + health
                     + ",\"speed\":" + speed
                     + ",\"distSquadCentroid\":" + distSquadCentroid
+                    + ",\"attackDamage\":" + attackDamage
+                    + ",\"meleeDamage\":" + meleeDamage
+                    + ",\"observedMeanDamage\":" + observedMeanDamage
+                    + ",\"observedMaxDamage\":" + observedMaxDamage
+                    + ",\"observedDamageHits\":" + observedHits
                     + ",\"pos\":[" + position.x + "," + position.y + "," + position.z + "]"
                     + ",\"weaponClassDamage\":" + weaponClassDamageJson() + "}";
         }
@@ -358,7 +366,8 @@ public final class CommanderFeatures {
                          boolean escapeExists, double escapeTime,
                          double escapeExposure, int exits,
                          String weaponKind, double allyLineDistance,
-                         int alliesAtRisk) {
+                         int alliesAtRisk, double approachRisk,
+                         boolean lethalRisk) {
         String toJson() {
             return "{\"cell\":[" + centerX + "," + centerZ + "]"
                     + ",\"reachable\":" + reachable
@@ -379,7 +388,9 @@ public final class CommanderFeatures {
                     + ",\"exits\":" + exits
                     + ",\"weaponKind\":\"" + weaponKind + "\""
                     + ",\"allyLineDistance\":" + allyLineDistance
-                    + ",\"alliesAtRisk\":" + alliesAtRisk + "}";
+                    + ",\"alliesAtRisk\":" + alliesAtRisk
+                    + ",\"approachRisk\":" + approachRisk
+                    + ",\"lethalRisk\":" + lethalRisk + "}";
         }
     }
 
@@ -388,12 +399,13 @@ public final class CommanderFeatures {
     /** One 4x4 spatial-summary region token for the transformer commander. */
     public record SpatialRegion(Vec3 position, double walkableRate, double coverRate,
                                 double meanRangedExposure, double maxRangedExposure,
-                                double enemyCount, double allyCount) {
+                                double enemyCount, double allyCount,
+                                double maxApproachRisk) {
         public String toJson() {
             return "{\"pos\":[" + position.x + "," + position.y + "," + position.z + "]"
                     + ",\"features\":[" + walkableRate + "," + coverRate + ","
                     + meanRangedExposure + "," + maxRangedExposure + ","
-                    + enemyCount + "," + allyCount + "]}";
+                    + enemyCount + "," + allyCount + "," + maxApproachRisk + "]}";
         }
     }
 
@@ -404,7 +416,8 @@ public final class CommanderFeatures {
                                        boolean escapeExists, double escapeTime,
                                        double escapeExposure, int exits,
                                        double allyLineDistance, int alliesAtRisk,
-                                       boolean losToTarget) {
+                                       boolean losToTarget, double approachRisk,
+                                       boolean lethalRisk) {
         public String toJson() {
             return "{\"cell\":[" + cell.x + "," + cell.y + "," + cell.z + "]"
                     + ",\"reachable\":" + reachable
@@ -418,7 +431,9 @@ public final class CommanderFeatures {
                     + ",\"exits\":" + exits
                     + ",\"allyLineDistance\":" + allyLineDistance
                     + ",\"alliesAtRisk\":" + alliesAtRisk
-                    + ",\"losToTarget\":" + losToTarget + "}";
+                    + ",\"losToTarget\":" + losToTarget
+                    + ",\"approachRisk\":" + approachRisk
+                    + ",\"lethalRisk\":" + lethalRisk + "}";
         }
     }
 
@@ -832,6 +847,10 @@ public final class CommanderFeatures {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType());
             String typeId = id == null ? "unknown" : id.toString();
             AttributeInstance speed = enemy.getAttribute(Attributes.MOVEMENT_SPEED);
+            double attackDamage = enemyAttackDamage(enemy);
+            CommanderOutcomeStats.EnemyDamageStats observed =
+                    CommanderOutcomeStats.INSTANCE.enemyDamageStatsFor(typeId);
+            double meleeDamage = Math.max(Math.max(0.0, attackDamage), observed.max());
             double dx = enemy.getX() - squadCentroid.x;
             double dy = enemy.getY() - squadCentroid.y;
             double dz = enemy.getZ() - squadCentroid.z;
@@ -846,9 +865,38 @@ public final class CommanderFeatures {
                     speed == null ? 0.0 : speed.getValue(),
                     Math.sqrt(dx * dx + dy * dy + dz * dz),
                     weaponClassDamage,
+                    attackDamage,
+                    meleeDamage,
+                    observed.mean(),
+                    observed.max(),
+                    observed.hits(),
                     enemy.position()));
         }
         return features;
+    }
+
+    /** ATTACK_DAMAGE attribute value, or -1 when the entity has no such attribute. */
+    private static double enemyAttackDamage(LivingEntity enemy) {
+        try {
+            AttributeInstance attack = enemy.getAttribute(Attributes.ATTACK_DAMAGE);
+            return attack == null ? -1.0 : attack.getValue();
+        } catch (RuntimeException ignored) {
+            return -1.0;
+        }
+    }
+
+    /** Effective melee damage used by approach-risk cell features. */
+    private static double enemyMeleeDamage(LivingEntity enemy) {
+        String typeId;
+        try {
+            ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(enemy.getType());
+            typeId = id == null ? "unknown" : id.toString();
+        } catch (RuntimeException ignored) {
+            typeId = "unknown";
+        }
+        CommanderOutcomeStats.EnemyDamageStats observed =
+                CommanderOutcomeStats.INSTANCE.enemyDamageStatsFor(typeId);
+        return Math.max(Math.max(0.0, enemyAttackDamage(enemy)), observed.max());
     }
 
     /**
@@ -880,7 +928,8 @@ public final class CommanderFeatures {
     /** One sampled arena cell. */
     private record Cell(int gridX, int gridZ, double centerX, double centerZ,
                         boolean walkable, double exposure, double rangedExposure,
-                        double meleeThreat, double distEnemy, boolean losToTarget) {}
+                        double meleeThreat, double distEnemy, boolean losToTarget,
+                        double approachRisk, boolean lethalRisk) {}
 
     /** Per-candidate 味方への誤射 summary. */
     private record FriendlyFire(double allyLineDistance, int alliesAtRisk) {}
@@ -938,6 +987,8 @@ public final class CommanderFeatures {
                     double meleeThreat = -1.0;
                     double distEnemy = -1.0;
                     boolean losToTarget = false;
+                    double approachRisk = 0.0;
+                    boolean lethalRisk = false;
                     if (walkable) {
                         Vec3 cellCenter = new Vec3(centerX, centerY, centerZ);
                         int visible = 0;
@@ -956,6 +1007,14 @@ public final class CommanderFeatures {
                             } else {
                                 nearestMelee = Math.min(nearestMelee, distance);
                             }
+                            double enemyDamage = enemyMeleeDamage(enemy);
+                            if (enemyDamage > 0.0) {
+                                approachRisk = Math.max(approachRisk,
+                                        enemyDamage / Math.max(1.0, distance));
+                                if (enemyDamage >= 20.0 && distance <= 6.0) {
+                                    lethalRisk = true;
+                                }
+                            }
                         }
                         if (!enemies.isEmpty()) {
                             exposure = visible / (double) enemies.size();
@@ -970,7 +1029,7 @@ public final class CommanderFeatures {
                     }
                     cells[gz * countX + gx] = new Cell(gx, gz, centerX, centerZ,
                             walkable, exposure, rangedExposure, meleeThreat,
-                            distEnemy, losToTarget);
+                            distEnemy, losToTarget, approachRisk, lethalRisk);
                 }
             }
             return new CellGrid(level, countX, countZ, originX, originZ, centerY, cells);
@@ -1110,6 +1169,7 @@ public final class CommanderFeatures {
                     int cover = 0;
                     double exposureSum = 0.0;
                     double exposureMax = 0.0;
+                    double approachRiskMax = 0.0;
                     double posSumX = 0.0;
                     double posSumZ = 0.0;
                     for (int gz = gz0; gz < gz1 && gz < countZ; gz++) {
@@ -1123,6 +1183,7 @@ public final class CommanderFeatures {
                             if (cell.rangedExposure() <= 0.0) cover++;
                             exposureSum += cell.rangedExposure();
                             exposureMax = Math.max(exposureMax, cell.rangedExposure());
+                            approachRiskMax = Math.max(approachRiskMax, cell.approachRisk());
                         }
                     }
                     int enemyCount = 0;
@@ -1147,7 +1208,8 @@ public final class CommanderFeatures {
                             walkable == 0 ? 0.0 : exposureSum / walkable,
                             exposureMax,
                             Math.min(1.0, enemyCount / 8.0),
-                            Math.min(1.0, allyCount / 3.0)));
+                            Math.min(1.0, allyCount / 3.0),
+                            approachRiskMax));
                 }
             }
             return regions;
@@ -1248,7 +1310,8 @@ public final class CommanderFeatures {
                         cell.walkable(), cell.exposure(), cell.rangedExposure(),
                         cell.meleeThreat(), cell.distEnemy(),
                         escapeExists, escapeTime, escapeExposure, exitCount(cell),
-                        risk.allyLineDistance(), risk.alliesAtRisk(), cell.losToTarget()));
+                        risk.allyLineDistance(), risk.alliesAtRisk(), cell.losToTarget(),
+                        cell.approachRisk(), cell.lethalRisk()));
             }
             return out;
         }
@@ -1666,7 +1729,8 @@ public final class CommanderFeatures {
                             target.distEnemy(), target.losToTarget(),
                             0.0, 0.0, 0.0,
                             escapeExists, escapeTime, escapeExposure, exits,
-                            weaponKind, risk.allyLineDistance(), risk.alliesAtRisk());
+                            weaponKind, risk.allyLineDistance(), risk.alliesAtRisk(),
+                            target.approachRisk(), target.lethalRisk());
                 }
 
                 List<Cell> path = reconstruct(targetIndex);
@@ -1708,7 +1772,8 @@ public final class CommanderFeatures {
                         target.distEnemy(), target.losToTarget(),
                         hiddenTime, hiddenExposure, hiddenMaxRun,
                         escapeExists, escapeTime, escapeExposure, exits,
-                        weaponKind, risk.allyLineDistance(), risk.alliesAtRisk());
+                        weaponKind, risk.allyLineDistance(), risk.alliesAtRisk(),
+                        target.approachRisk(), target.lethalRisk());
             }
 
             private List<Cell> reconstruct(int targetIndex) {

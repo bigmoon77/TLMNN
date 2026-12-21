@@ -3,7 +3,9 @@ import unittest
 
 from export_dataset import (
     FEATURE_COUNT, FEATURE_NAMES, FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
-    V4_FEATURE_COUNT, V4_FEATURE_NAMES, build_features, export_dataset,
+    FEATURE_SCHEMA_V5, RISK_FEATURE_COUNT, RISK_FEATURE_NAMES,
+    V4_FEATURE_COUNT, V4_FEATURE_NAMES, V5_FEATURE_COUNT, V5_FEATURE_NAMES,
+    build_features, build_risk_features, export_dataset,
 )
 
 
@@ -166,7 +168,7 @@ class ExportDatasetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             traj = Path(tmp) / "traj.jsonl"
             traj.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-            dataset = export_dataset(traj)
+            dataset = export_dataset(traj, FEATURE_SCHEMA_V4)
         self.assertEqual(dataset["feature_count"], V4_FEATURE_COUNT)
         self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V4)
         self.assertEqual(len(dataset["samples"][0]["features"]), V4_FEATURE_COUNT)
@@ -204,7 +206,7 @@ class ExportDatasetTests(unittest.TestCase):
             traj = Path(tmp) / "traj.jsonl"
             traj.write_text("\n".join(json.dumps(r) for r in records) + "\n",
                             encoding="utf-8")
-            dataset = export_dataset(traj)
+            dataset = export_dataset(traj, FEATURE_SCHEMA_V4)
         self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V4)
         self.assertEqual(dataset["feature_count"], 101)
         self.assertEqual(len(V4_FEATURE_NAMES), 101)
@@ -233,6 +235,44 @@ class ExportDatasetTests(unittest.TestCase):
         self.assertAlmostEqual(second_features[98], 0.25)
         self.assertAlmostEqual(second_features[99], 0.5 - 0.5 / 8.0)
         self.assertAlmostEqual(second_features[100], 0.25)
+
+    def test_v5_risk_features_and_export(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        self.assertEqual(RISK_FEATURE_COUNT, 8)
+        self.assertEqual(V5_FEATURE_COUNT, 109)
+        self.assertEqual(V5_FEATURE_NAMES[101:], RISK_FEATURE_NAMES)
+        record = _sample_record(role="engage-ranged", dest=[17.0, -60.0, 2.0])
+        record["enemyFeatures"][0].update({
+            "attackDamage": 200.0, "meleeDamage": 200.0,
+            "observedMeanDamage": 120.0, "observedMaxDamage": 200.0,
+            "observedDamageHits": 3,
+        })
+        record["maids"][0]["candidates"][0].update({
+            "approachRisk": 50.0, "lethalRisk": True,
+        })
+        risk = build_risk_features(record, record["maids"][0])
+        self.assertEqual(len(risk), 8)
+        self.assertAlmostEqual(risk[0], 1.0)
+        self.assertAlmostEqual(risk[1], 1.0)
+        self.assertAlmostEqual(risk[2], 0.6)
+        self.assertAlmostEqual(risk[3], 1.0)
+        self.assertAlmostEqual(risk[4], 0.25)
+        self.assertEqual(risk[5], 1.0)
+        self.assertAlmostEqual(risk[6], 0.25)
+        self.assertEqual(risk[7], 0.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            traj = Path(tmp) / "traj.jsonl"
+            traj.write_text(json.dumps(record) + "\n", encoding="utf-8")
+            dataset = export_dataset(traj)
+        self.assertEqual(dataset["schema"], FEATURE_SCHEMA_V5)
+        self.assertEqual(dataset["feature_count"], 109)
+        features = dataset["samples"][0]["features"]
+        self.assertEqual(len(features), 109)
+        for expected, actual in zip(risk, features[101:109]):
+            self.assertAlmostEqual(expected, actual)
 
 
 if __name__ == "__main__":

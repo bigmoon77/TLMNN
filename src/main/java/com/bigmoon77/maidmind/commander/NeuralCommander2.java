@@ -120,6 +120,7 @@ public final class NeuralCommander2 {
             schema = root.has("schema")
                     ? root.get("schema").getAsString() : CommanderNn2Features.SCHEMA;
             inputFeatureCount = switch (schema) {
+                case CommanderNn2Features.SCHEMA_V5 -> CommanderNn2Features.FEATURE_COUNT_V5;
                 case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
                 default -> CommanderNn2Features.FEATURE_COUNT;
             };
@@ -282,15 +283,25 @@ public final class NeuralCommander2 {
                 if (enemy != null && enemy.isAlive() && !enemy.isRemoved()) livingEnemies++;
             }
         }
+        boolean usesHistory = inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5;
         CommanderNn2History.Snapshot history = null;
-        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
+        if (usesHistory) {
             history = CommanderNn2History.snapshot(maid, now, livingEnemies);
         }
+        java.util.UUID featureTargetUuid = squadTarget == null ? null : squadTarget.getUUID();
         double[] baseX = CommanderNn2Features.build(
-                maid, maids, enemies, decisionFeatures,
-                squadTarget == null ? null : squadTarget.getUUID());
-        double[] x = history == null ? baseX
-                : CommanderNn2Features.appendHistory(baseX, history.features);
+                maid, maids, enemies, decisionFeatures, featureTargetUuid);
+        double[] x;
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5) {
+            double[] risk = CommanderNn2Features.buildRiskFeatures(
+                    maid, maids, enemies, decisionFeatures, featureTargetUuid);
+            x = CommanderNn2Features.appendV5(baseX, history.features, risk);
+        } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
+            x = CommanderNn2Features.appendHistory(baseX, history.features);
+        } else {
+            x = baseX;
+        }
         long featureNanos = System.nanoTime() - featureStart;
 
         long forwardStart = System.nanoTime();
@@ -389,7 +400,7 @@ public final class NeuralCommander2 {
         if (issueResult.keptExisting()) keptExistingOrders++;
         CommanderCommand effective = issueResult.command();
         CommanderOutcomeStats.INSTANCE.onOrderIssued(maid, effective);
-        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
+        if (usesHistory) {
             CommanderNn2History.recordDecision(maid, role, effective.destination(),
                     now, livingEnemies, baseX);
         }

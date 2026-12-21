@@ -79,6 +79,8 @@ public final class CommanderOutcomeStats {
 
     /** Entry cap for the weapon x enemy-type effectiveness table (including overflow). */
     public static final int MAX_WEAPON_TABLE_ENTRIES = 256;
+    /** Entry cap for observed damage-received-per-hit stats keyed by enemy entity type. */
+    public static final int MAX_ENEMY_DAMAGE_TABLE_ENTRIES = 256;
     private static final String OVERFLOW_WEAPON_ID = "overflow";
     private static final String OVERFLOW_ENEMY_TYPE = "overflow";
     private static final String OVERFLOW_WEAPON_KEY = OVERFLOW_WEAPON_ID + '\u0000' + OVERFLOW_ENEMY_TYPE;
@@ -233,6 +235,8 @@ public final class CommanderOutcomeStats {
     private final Map<UUID, Assignment> assignments = new HashMap<>();
     private final Map<String, EpisodeTotals> episodes = new HashMap<>();
     private final Map<String, WeaponAggregate> weaponTable = new LinkedHashMap<>();
+    /** Observed melee/attack damage received per hit, keyed by enemy entity type id. */
+    private final Map<String, Aggregate> damageTakenByEnemyType = new LinkedHashMap<>();
     private final Map<UUID, HoldingState> holdingStates = new HashMap<>();
     private long lastTick;
 
@@ -433,6 +437,17 @@ public final class CommanderOutcomeStats {
 
     /** Damage this arena maid received from any source. */
     public void onDamageTaken(EntityMaid maid, float amount) {
+        onDamageTaken(maid, amount, null);
+    }
+
+    /**
+     * Damage this arena maid received, optionally attributed to the attacking
+     * enemy entity. The order-key table still records all received damage,
+     * while the per-enemy-type table records only hits from a hostile attacker
+     * so observation features can learn actual per-type hit damage even when
+     * the attacker's ATTACK_DAMAGE attribute is absent or misleading.
+     */
+    public void onDamageTaken(EntityMaid maid, float amount, Entity source) {
         try {
             if (amount <= 0.0F || maid == null) return;
             Bucket bucket = bucketFor(maid);
@@ -440,8 +455,38 @@ public final class CommanderOutcomeStats {
             bucket.damageTaken.add(amount);
             EpisodeTotals totals = episodeTotals(maid);
             if (totals != null) totals.damageTaken += amount;
+            if (source instanceof LivingEntity enemy
+                    && ArenaController.INSTANCE.isRegisteredArenaEnemy(enemy)) {
+                String type = enemyTypeId(enemy);
+                if (damageTakenByEnemyType.size() < MAX_ENEMY_DAMAGE_TABLE_ENTRIES
+                        || damageTakenByEnemyType.containsKey(type)) {
+                    damageTakenByEnemyType.computeIfAbsent(type, ignored -> new Aggregate())
+                            .add(amount);
+                }
+            }
         } catch (RuntimeException e) {
             reportFailure("onDamageTaken", e);
+        }
+    }
+
+    /** Observed damage received per hit for one enemy entity type id. */
+    public record EnemyDamageStats(long hits, double mean, double max) {
+        static final EnemyDamageStats NONE = new EnemyDamageStats(0L, 0.0, 0.0);
+    }
+
+    /**
+     * Observation-only statistics of damage received per landed hit from one
+     * enemy type. Returns zeroed stats when no hit from that type was observed.
+     */
+    public EnemyDamageStats enemyDamageStatsFor(String enemyType) {
+        try {
+            if (enemyType == null || enemyType.isEmpty()) return EnemyDamageStats.NONE;
+            Aggregate aggregate = damageTakenByEnemyType.get(enemyType);
+            if (aggregate == null || aggregate.count() == 0L) return EnemyDamageStats.NONE;
+            return new EnemyDamageStats(aggregate.count(), aggregate.mean(), aggregate.maximum());
+        } catch (RuntimeException e) {
+            reportFailure("enemyDamageStatsFor", e);
+            return EnemyDamageStats.NONE;
         }
     }
 
@@ -808,6 +853,18 @@ public final class CommanderOutcomeStats {
                         .append(",\"heldWeaponId\":\"")
                         .append(safeJson(entry.getValue().lastWeaponId))
                         .append("\"}");
+            }
+            json.append("],\"enemyDamageTaken\":[");
+            boolean firstEnemyDamage = true;
+            for (Map.Entry<String, Aggregate> entry : damageTakenByEnemyType.entrySet()) {
+                if (entry.getValue().count() == 0L) continue;
+                if (!firstEnemyDamage) json.append(',');
+                firstEnemyDamage = false;
+                json.append("{\"enemyType\":\"").append(safeJson(entry.getKey()))
+                        .append("\",\"hits\":").append(entry.getValue().count())
+                        .append(",\"mean\":").append(entry.getValue().mean())
+                        .append(",\"max\":").append(entry.getValue().maximum())
+                        .append('}');
             }
             json.append("],\"keys\":[");
             boolean first = true;
