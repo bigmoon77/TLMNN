@@ -124,7 +124,14 @@ public final class CommanderDebugCommand {
                                                                 .executes(ctx -> autoNn2(ctx.getSource(),
                                                                         IntegerArgumentType.getInteger(ctx, "decisionTicks"),
                                                                         StringArgumentType.getString(ctx, "weightsFile"),
-                                                                        DoubleArgumentType.getDouble(ctx, "explorationEpsilon")))))))
+                                                                        DoubleArgumentType.getDouble(ctx, "explorationEpsilon")))
+                                                                .then(Commands.argument("explorationTemperature",
+                                                                                DoubleArgumentType.doubleArg(0.0, 10.0))
+                                                                        .executes(ctx -> autoNn2(ctx.getSource(),
+                                                                                IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                                StringArgumentType.getString(ctx, "weightsFile"),
+                                                                                DoubleArgumentType.getDouble(ctx, "explorationEpsilon"),
+                                                                                DoubleArgumentType.getDouble(ctx, "explorationTemperature"))))))))
                                 .then(Commands.literal("tf")
                                         .executes(ctx -> autoTf(ctx.getSource(),
                                                 TransformerCommander.DEFAULT_DECISION_INTERVAL_TICKS,
@@ -476,11 +483,16 @@ public final class CommanderDebugCommand {
     }
 
     private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile) {
-        return autoNn2(source, decisionTicks, weightsFile, 0.0);
+        return autoNn2(source, decisionTicks, weightsFile, 0.0, 0.0);
     }
 
     private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile,
                                double explorationEpsilon) {
+        return autoNn2(source, decisionTicks, weightsFile, explorationEpsilon, 0.0);
+    }
+
+    private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile,
+                               double explorationEpsilon, double explorationTemperature) {
         RuleCommander.INSTANCE.setEnabled(false);
         NeuralCommander.INSTANCE.setEnabled(false);
         boolean ok;
@@ -488,11 +500,12 @@ public final class CommanderDebugCommand {
         TransformerCommander.INSTANCE.setEnabled(false);
         if (ArenaController.INSTANCE.isActive()) {
             ok = ArenaController.INSTANCE.setNeural2Enabled(
-                    true, decisionTicks, weightsFile, explorationEpsilon);
+                    true, decisionTicks, weightsFile, explorationEpsilon, explorationTemperature);
             decisions = -1;
         } else {
             NeuralCommander2.INSTANCE.setEnabled(false);
-            NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile, explorationEpsilon);
+            NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile,
+                    explorationEpsilon, explorationTemperature);
             ok = NeuralCommander2.INSTANCE.setEnabled(true);
             decisions = NeuralCommander2.INSTANCE.decisionIndex();
         }
@@ -502,7 +515,8 @@ public final class CommanderDebugCommand {
             source.sendSuccess(() -> Component.literal(
                     "[NeuralCommander2] enabled=true decisions=" + decisionCount
                             + " interval=" + decisionTicks + " weights=" + weightsFile
-                            + " explorationEpsilon=" + explorationEpsilon), false);
+                            + " explorationEpsilon=" + explorationEpsilon
+                            + " explorationTemperature=" + explorationTemperature), false);
             return 1;
         }
         source.sendFailure(Component.literal(

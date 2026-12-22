@@ -44,6 +44,8 @@ public final class NeuralCommander2 {
     public static final NeuralCommander2 INSTANCE = new NeuralCommander2(null);
     private static final long ORDER_DURATION_TICKS = 80;
     private static final double ENEMY_SCAN_RADIUS = 32.0;
+    /** Standard deviation (normalized destination offsets) for rollout exploration. */
+    private static final double DEST_EXPLORATION_SIGMA = 0.15;
     private static final String[] KNOWN_ROLES = {
             "engage", "engage-ranged", "retreat", "rally", "defend", "guard", "heal", "move"
     };
@@ -55,6 +57,8 @@ public final class NeuralCommander2 {
     private String weightsFile = DEFAULT_WEIGHTS_FILE;
     /** Mask-respecting uniform role exploration probability (0 = greedy). */
     private double explorationEpsilon;
+    /** Mask-respecting softmax role sampling temperature (0 = greedy). */
+    private double explorationTemperature;
     /** When exploration is enabled, append RL trajectory rows per decision. */
     private boolean trajectoryLogging;
     private final java.util.Random explorationRandom = new java.util.Random();
@@ -84,11 +88,12 @@ public final class NeuralCommander2 {
     public int decisionIntervalTicks() { return decisionIntervalTicks; }
     public String weightsFile() { return weightsFile; }
     public double explorationEpsilon() { return explorationEpsilon; }
+    public double explorationTemperature() { return explorationTemperature; }
     public boolean trajectoryLogging() { return trajectoryLogging; }
 
     /** Select the decision interval and weights file used on the next enable. */
     public void configure(int decisionIntervalTicks, String weightsFile) {
-        configure(decisionIntervalTicks, weightsFile, 0.0);
+        configure(decisionIntervalTicks, weightsFile, 0.0, 0.0);
     }
 
     /**
@@ -98,11 +103,25 @@ public final class NeuralCommander2 {
      */
     public void configure(int decisionIntervalTicks, String weightsFile,
                           double explorationEpsilon) {
+        configure(decisionIntervalTicks, weightsFile, explorationEpsilon, 0.0);
+    }
+
+    /**
+     * Configure greedy inference when both exploration knobs are zero. A
+     * positive epsilon selects uniform exploration among mask-valid roles; a
+     * positive temperature samples mask-valid roles from softmax(logits/T).
+     * Either stochastic mode logs RL trajectory rows with action logprobs.
+     */
+    public void configure(int decisionIntervalTicks, String weightsFile,
+                          double explorationEpsilon, double explorationTemperature) {
         this.decisionIntervalTicks = Math.max(1, decisionIntervalTicks);
         this.weightsFile = weightsFile == null || weightsFile.isBlank()
                 ? DEFAULT_WEIGHTS_FILE : weightsFile;
         this.explorationEpsilon = Math.max(0.0, Math.min(1.0, explorationEpsilon));
-        this.trajectoryLogging = this.explorationEpsilon > 0.0;
+        this.explorationTemperature = Double.isFinite(explorationTemperature)
+                ? Math.max(0.0, Math.min(10.0, explorationTemperature)) : 0.0;
+        this.trajectoryLogging = this.explorationEpsilon > 0.0
+                || this.explorationTemperature > 0.0;
     }
 
     public boolean setEnabled(boolean enabled) {
@@ -118,9 +137,9 @@ public final class NeuralCommander2 {
             timingModelNanos = 0;
             keptExistingOrders = 0;
         }
-        MaidMind.LOGGER.info("[NeuralCommander2] enabled={} roles={} interval={} weights={} schema={} epsilon={} rlTrajectory={}",
+        MaidMind.LOGGER.info("[NeuralCommander2] enabled={} roles={} interval={} weights={} schema={} epsilon={} temperature={} rlTrajectory={}",
                 enabled, roleCount, decisionIntervalTicks, weightsFile, schema,
-                explorationEpsilon, trajectoryLogging);
+                explorationEpsilon, explorationTemperature, trajectoryLogging);
         return true;
     }
     public boolean isEnabled() { return enabled; }
@@ -314,11 +333,20 @@ public final class NeuralCommander2 {
         final CommanderNn2Outcome.Snapshot outcome;
         final CommanderNn2History.Snapshot history;
         final boolean explored;
+        final List<String> allowedRoles;
+        final double roleLogprob;
+        final double[] destinationMean;
+        final double[] destinationOffset;
+        final double destinationLogprob;
+        final double explorationTemperature;
 
         MaidTrajectory(EntityMaid maid, String role, CommanderCommand command,
                        CommanderController.Status status, double[] baseFeatures,
                        double[] riskFeatures, CommanderNn2Outcome.Snapshot outcome,
-                       CommanderNn2History.Snapshot history, boolean explored) {
+                       CommanderNn2History.Snapshot history, boolean explored,
+                       List<String> allowedRoles, double roleLogprob,
+                       double[] destinationMean, double[] destinationOffset,
+                       double destinationLogprob, double explorationTemperature) {
             this.maid = maid;
             this.role = role;
             this.command = command;
@@ -328,6 +356,12 @@ public final class NeuralCommander2 {
             this.outcome = outcome;
             this.history = history;
             this.explored = explored;
+            this.allowedRoles = allowedRoles;
+            this.roleLogprob = roleLogprob;
+            this.destinationMean = destinationMean;
+            this.destinationOffset = destinationOffset;
+            this.destinationLogprob = destinationLogprob;
+            this.explorationTemperature = explorationTemperature;
         }
     }
 
@@ -405,29 +439,83 @@ public final class NeuralCommander2 {
             if ((role.equals("engage") || role.equals("engage-ranged")) && target == null) continue;
             allowedRoles.add(index);
         }
+        List<String> allowedRoleNames = new ArrayList<>();
+        for (int index : allowedRoles) allowedRoleNames.add(roles[index]);
         int chosen = -1;
         boolean explored = false;
+        double chosenLogprob = 0.0;
         if (!allowedRoles.isEmpty()) {
+            double maxAllowed = Double.NEGATIVE_INFINITY;
+            for (int index : allowedRoles) maxAllowed = Math.max(maxAllowed, logits[index]);
+            double baseTemperature = explorationTemperature > 0.0
+                    ? explorationTemperature : 1.0;
+            double[] probs = new double[allowedRoles.size()];
+            double total = 0.0;
+            for (int i = 0; i < allowedRoles.size(); i++) {
+                probs[i] = Math.exp((logits[allowedRoles.get(i)] - maxAllowed)
+                        / baseTemperature);
+                total += probs[i];
+            }
+            int greedyIndex = allowedRoles.get(0);
+            double greedyProb = probs[0] / total;
             if (explorationEpsilon > 0.0 && explorationRandom.nextDouble() < explorationEpsilon) {
                 chosen = allowedRoles.get(explorationRandom.nextInt(allowedRoles.size()));
                 explored = true;
+            } else if (explorationTemperature > 0.0) {
+                double draw = explorationRandom.nextDouble() * total;
+                int sampled = allowedRoles.size() - 1;
+                double cumulative = 0.0;
+                for (int i = 0; i < allowedRoles.size(); i++) {
+                    cumulative += probs[i];
+                    if (draw <= cumulative) { sampled = i; break; }
+                }
+                chosen = allowedRoles.get(sampled);
+                explored = chosen != greedyIndex;
             } else {
-                chosen = allowedRoles.get(0);
+                chosen = greedyIndex;
+                if (explorationEpsilon > 0.0) {
+                    explored = false;
+                }
+            }
+            int chosenPosition = allowedRoles.indexOf(chosen);
+            double baseProb = chosenPosition < 0 ? 0.0
+                    : probs[chosenPosition] / total;
+            if (explorationEpsilon > 0.0) {
+                // Behavior policy is the epsilon-mixture of the base softmax
+                // (temperature or greedy/T=1) and a uniform mask-valid role.
+                double mixed = (1.0 - explorationEpsilon) * baseProb
+                        + explorationEpsilon / allowedRoles.size();
+                chosenLogprob = Math.log(Math.max(1e-300, mixed));
+            } else {
+                chosenLogprob = Math.log(Math.max(1e-300, baseProb));
             }
         }
         if (chosen < 0) {
             chosen = roleIndex("rally");
             if (chosen < 0) return null;
+            chosenLogprob = 0.0;
         }
         String role = roles[chosen];
+        double[] destinationMean = new double[2];
         double[] destOffsets = new double[2];
+        double destinationLogprob = 0.0;
         for (int k = 0; k < 2; k++) {
             double sum = bd[chosen * 2 + k];
             for (int j = 0; j < h.length; j++) {
                 sum += h[j] * wd[j][chosen * 2 + k];
             }
-            double value = Double.isFinite(sum) ? Math.max(-4.0, Math.min(4.0, sum)) : 0.0;
-            destOffsets[k] = value;
+            double mean = Double.isFinite(sum) ? Math.max(-4.0, Math.min(4.0, sum)) : 0.0;
+            destinationMean[k] = mean;
+            if (trajectoryLogging) {
+                double sampled = mean + DEST_EXPLORATION_SIGMA * explorationRandom.nextGaussian();
+                sampled = Math.max(-4.0, Math.min(4.0, sampled));
+                destOffsets[k] = sampled;
+                double z = (sampled - mean) / DEST_EXPLORATION_SIGMA;
+                destinationLogprob += -0.5 * z * z
+                        - Math.log(DEST_EXPLORATION_SIGMA * Math.sqrt(2.0 * Math.PI));
+            } else {
+                destOffsets[k] = mean;
+            }
         }
         Vec3 dest = new Vec3(maid.getX() + destOffsets[0] * 16.0,
                 maid.getY(), maid.getZ() + destOffsets[1] * 16.0);
@@ -483,7 +571,9 @@ public final class NeuralCommander2 {
         timingForwardNanos += Math.max(0L, forwardNanos);
         timingModelNanos += Math.max(0L, policyInferenceNanos);
         return new MaidTrajectory(maid, role, effective, issueResult.status(),
-                baseX, riskFeatures, outcome, history, explored);
+                baseX, riskFeatures, outcome, history, explored,
+                allowedRoleNames, chosenLogprob, destinationMean, destOffsets,
+                destinationLogprob, explorationTemperature);
     }
 
     private void appendTrajectoryRecord(ServerLevel level, long now, String scopeId,
@@ -508,6 +598,7 @@ public final class NeuralCommander2 {
                 .append(",\"target\":").append(squadTarget == null ? "null"
                         : "\"" + squadTarget.getUUID() + "\"")
                 .append(",\"explorationEpsilon\":").append(explorationEpsilon)
+                .append(",\"explorationTemperature\":").append(explorationTemperature)
                 .append(",\"rewardComponents\":")
                 .append(CommanderOutcomeStats.INSTANCE.latestDecisionRewardJson(scopeId))
                 .append(",\"maids\":[");
@@ -526,6 +617,19 @@ public final class NeuralCommander2 {
                             : vec(command.destination()))
                     .append(",\"status\":\"").append(row.status).append('"')
                     .append(",\"explored\":").append(row.explored)
+                    .append(",\"roleLogprob\":").append(row.roleLogprob)
+                    .append(",\"allowedRoles\":[");
+            for (int a = 0; a < row.allowedRoles.size(); a++) {
+                if (a > 0) record.append(',');
+                record.append('"').append(row.allowedRoles.get(a)).append('"');
+            }
+            record.append(']')
+                    .append(",\"destMean\":[").append(row.destinationMean[0])
+                    .append(',').append(row.destinationMean[1]).append(']')
+                    .append(",\"destOffset\":[").append(row.destinationOffset[0])
+                    .append(',').append(row.destinationOffset[1]).append(']')
+                    .append(",\"destLogprob\":").append(row.destinationLogprob)
+                    .append(",\"explorationTemperature\":").append(row.explorationTemperature)
                     .append(",\"mask\":").append(features.maskJson(maid.getUUID()))
                     .append(",\"nn2Features\":[");
             for (int f = 0; f < row.baseFeatures.length; f++) {

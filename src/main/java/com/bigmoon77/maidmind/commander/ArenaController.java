@@ -225,11 +225,17 @@ public final class ArenaController {
     }
 
     public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile) {
-        return setNeural2Enabled(enabled, decisionIntervalTicks, weightsFile, 0.0);
+        return setNeural2Enabled(enabled, decisionIntervalTicks, weightsFile, 0.0, 0.0);
     }
 
     public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile,
                                      double explorationEpsilon) {
+        return setNeural2Enabled(enabled, decisionIntervalTicks, weightsFile,
+                explorationEpsilon, 0.0);
+    }
+
+    public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile,
+                                     double explorationEpsilon, double explorationTemperature) {
         if (!enabled) {
             for (Arena arena : arenas) {
                 if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
@@ -240,7 +246,8 @@ public final class ArenaController {
         boolean ok = true;
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
-            arena.neuralCommander.configure(decisionIntervalTicks, weightsFile, explorationEpsilon);
+            arena.neuralCommander.configure(decisionIntervalTicks, weightsFile,
+                    explorationEpsilon, explorationTemperature);
             if (!arena.neuralCommander.setEnabled(true)) {
                 ok = false;
                 break;
@@ -342,6 +349,8 @@ public final class ArenaController {
                     .append(a.transformerCommander.weightsFile().replace("\\", "\\\\").replace("\"", "\\\""))
                     .append("\",\"nn2ExplorationEpsilon\":")
                     .append(a.neuralCommander.explorationEpsilon())
+                    .append(",\"nn2ExplorationTemperature\":")
+                    .append(a.neuralCommander.explorationTemperature())
                     .append(",\"tfExplorationEpsilon\":")
                     .append(a.transformerCommander.explorationEpsilon())
                     .append("}");
@@ -423,7 +432,10 @@ public final class ArenaController {
                                 : NeuralCommander2.DEFAULT_WEIGHTS_FILE;
                         double nn2Epsilon = obj.has("nn2ExplorationEpsilon")
                                 ? obj.get("nn2ExplorationEpsilon").getAsDouble() : 0.0;
-                        arena.neuralCommander.configure(nn2Ticks, nn2Weights, nn2Epsilon);
+                        double nn2Temperature = obj.has("nn2ExplorationTemperature")
+                                ? obj.get("nn2ExplorationTemperature").getAsDouble() : 0.0;
+                        arena.neuralCommander.configure(nn2Ticks, nn2Weights, nn2Epsilon,
+                                nn2Temperature);
                         if (!arena.neuralCommander.setEnabled(true)) {
                             arena.commander.setEnabled(true);
                         }

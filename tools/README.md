@@ -416,3 +416,15 @@ py tools/commander/train_nn2.py --dataset run/commander_nn2_v5_dataset_no_lethal
 ```
 
 `commander_nn2_v6` (113 values) appends four recent per-arena outcome-context values to v5: last episode result versus the same enemy type, last episode maid deaths, recent maximum single-hit damage taken in a 1,200-tick window, and completed episodes versus that enemy type. New trajectory rows record them as `nn2OutcomeFeatures`; `export_dataset.py` defaults to v6 and `split_graded_dataset.py` exports v6 grade datasets by default (`--schema commander_nn2_v5` remains available for v5).
+
+## NN2 deeper architecture and PPO fine-tuning
+
+`tools/commander/train_nn2.py --hidden-layers 128,128,128` (or `256,256,256`) trains a three-hidden-layer NN2 from `run/commander_nn2_v5_dataset_no_lethal.json`; compare the held-out destination error to choose the architecture. `NeuralCommander2` loads these multi-layer checkpoints without code changes.
+
+For on-policy collection, `/maidmind commander auto nn2 40 <weightsFile> 0 1.0` enables mask-respecting temperature sampling (`explorationEpsilon=0`, `explorationTemperature=1.0`). The trajectory logs per-maid `allowedRoles`, `roleLogprob`, `destMean`, `destOffset`, `destLogprob`, and `explorationTemperature`; greedy inference leaves them and the fixed 0.15-normalized-block destination exploration noise unchanged. A PPO update over a bounded trajectory/episode line range is run with:
+
+```powershell
+py tools/commander/train_ppo_nn2.py --checkpoint run/commander_weights2_v5_128x3_ppo_init.json --trajectory run/commander_trajectory.jsonl --start-line 15524 --end-line 23241 --episodes run/commander_episodes.jsonl --episode-start-line 27840 --episode-end-line 28400 --out run/commander_weights2_v5_128x3_ppo_r1.json --epochs 2 --batch 256 --lr 0.00005 --value-lr 0.0003 --dest-weight 0.5 --temperature 1.0 --summary-out run/ppo3_r1_summary.json
+```
+
+The trainer uses reward v0 decision-interval components plus the completed episode's reward remainder as terminal reward, GAE (gamma 0.99, lambda 0.95), clip 0.2, a categorical mask-respecting role surrogate, a Gaussian destination-head surrogate, and a separate value head. Checkpoint selection compares greedy 33-arena evaluation win rate and rolls back when a candidate drops by more than 3 percentage points.

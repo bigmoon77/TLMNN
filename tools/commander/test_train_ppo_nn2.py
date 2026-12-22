@@ -1,0 +1,152 @@
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from train_nn2 import CommanderMlp2
+from train_ppo_nn2 import (
+    ValueNet, allowed_role_mask, collect_data, compute_gae,
+    gaussian_logprob, mask_log_softmax, ppo_update,
+)
+
+
+def _write_fixture(root: Path):
+    roles = ["engage-ranged", "retreat", "rally"]
+    actor = CommanderMlp2(109, [4, 4, 4], 3, seed=3)
+    checkpoint = {
+        "schema": "commander_nn2_v5",
+        "roles": roles,
+        "feature_names": [f"f{i}" for i in range(109)],
+        "input_dim": 109,
+        "hidden": 4,
+        "hidden_layers": [4, 4, 4],
+    }
+    for i, (W, b) in enumerate(zip(actor.weights, actor.biases), start=1):
+        checkpoint[f"W{i}"] = W.tolist()
+        checkpoint[f"b{i}"] = b.tolist()
+    checkpoint["Wr"] = actor.Wr.tolist()
+    checkpoint["br"] = actor.br.tolist()
+    checkpoint["Wd"] = actor.Wd.tolist()
+    checkpoint["bd"] = actor.bd.tolist()
+    ckpt_path = root / "actor.json"
+    ckpt_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+
+    def make_maid(index, temp=1.5, eps=0.2):
+        features = [0.0] * 109
+        features[0] = 0.2 * index
+        x = np.asarray([features], dtype=np.float64)
+        _, logits, dest = actor.forward(x)
+        allowed_names = ["engage-ranged", "retreat", "rally"]
+        mask = np.asarray([[True, True, True]])
+        role_idx = index % 3
+        _, logp = mask_log_softmax(logits, mask, temp)
+        base_prob = math.exp(float(logp[0, role_idx]))
+        mixed = (1.0 - eps) * base_prob + eps / 3.0
+        role_lp = math.log(mixed)
+        mean = np.clip(dest[0, role_idx], -4.0, 4.0).reshape(1, 2)
+        offset = (mean + np.asarray([[0.05, -0.05]])).reshape(2)
+        dest_lp = float(gaussian_logprob(offset.reshape(1, 2), mean, 0.15)[0])
+        return {
+            "uuid": f"maid-{index}",
+            "pos": [0.0, -60.0, 0.0],
+            "health": 20.0,
+            "maxHealth": 20.0,
+            "role": roles[role_idx],
+            "order": "MOVE",
+            "dest": [offset[0] * 16.0, -60.0, offset[1] * 16.0],
+            "status": "EXECUTING",
+            "mask": {"melee": False, "ranged": True, "defend": True,
+                     "heal": False, "guard": True, "move": True, "hold": True},
+            "nn2Features": features[:85],
+            "nn2RiskFeatures": features[101:109],
+            "history": {"features": features[85:101]},
+            "allowedRoles": allowed_names,
+            "roleLogprob": role_lp,
+            "destMean": mean.reshape(2).tolist(),
+            "destOffset": offset.tolist(),
+            "destLogprob": dest_lp,
+            "explorationTemperature": temp,
+        }
+
+    trajectory_rows = []
+    for decision in range(3):
+        maid = make_maid(decision)
+        maid["uuid"] = "maid-0"
+        trajectory_rows.append({
+            "scope": "arena-1", "episode": 1, "decision": decision,
+            "tick": 1000 + decision * 40, "enemies": 2, "target": "enemy-1",
+            "explorationEpsilon": 0.2, "explorationTemperature": 0.75,
+            "rewardComponents": {"total": 0.1 * (decision + 1)},
+            "maids": [maid],
+        })
+    traj_path = root / "trajectory.jsonl"
+    traj_path.write_text(
+        "\n".join(json.dumps(r) for r in trajectory_rows) + "\n", encoding="utf-8")
+    ep_path = root / "episodes.jsonl"
+    ep_path.write_text(json.dumps({
+        "arena": "arena-1", "episode": 1, "result": "win",
+        "reward": 10.7, "grade": "S", "tick": 1200,
+    }) + "\n", encoding="utf-8")
+    return ckpt_path, traj_path, ep_path, actor, roles
+
+
+class PpoTrainerTests(unittest.TestCase):
+    def test_allowed_role_mask_fallback(self):
+        record = {"target": "e", "enemies": 1}
+        maid = {"mask": {"melee": False, "ranged": True, "move": False,
+                         "hold": True, "defend": False, "guard": False,
+                         "heal": False}}
+        mask = allowed_role_mask(record, maid, ["engage-ranged", "retreat", "rally"])
+        self.assertTrue(mask[0])
+        self.assertFalse(mask[1])
+        self.assertTrue(mask[2])
+
+    def test_collect_gae_and_ppo_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt, traj, eps, actor, roles = _write_fixture(root)
+            samples, summaries, data = collect_data(
+                traj, eps, actor, roles, None, None, None, None, 1.0, 0.15)
+            self.assertEqual(len(samples), 3)
+            self.assertEqual(data["completed_trajectories"], 1)
+            # Interval rewards 0.1, 0.2, 0.3 sum to 0.6; terminal remainder 10.1.
+            self.assertAlmostEqual(samples[-1]["reward"], 0.3 + 10.1)
+            self.assertAlmostEqual(summaries[0]["terminal_remainder"], 10.1)
+            value_net = ValueNet(109, [4, 4], seed=1)
+            values, advantages, returns = compute_gae(
+                samples, value_net, 0.99, 0.95)
+            self.assertEqual(len(values), 3)
+            self.assertTrue(np.all(np.isfinite(advantages)))
+            self.assertEqual(samples[-1]["done"], 1.0)
+            # A ratio of exactly one at the start of the update must keep the
+            # PPO objective finite and produce finite updates.
+            class Args:
+                epochs = 1
+                batch = 3
+                lr = 1e-4
+                value_lr = 1e-4
+                value_steps = 1
+                clip = 0.2
+                gamma = 0.99
+                gae_lambda = 0.95
+                dest_weight = 0.5
+                dest_sigma = 0.15
+                temperature = 1.0
+                grad_clip = 5.0
+                normalize_advantages = True
+                seed = 7
+            summary = {"roles": roles}
+            before = actor.Wr.copy()
+            ppo_update(actor, value_net, samples, advantages, returns, Args(), summary)
+            self.assertTrue(np.all(np.isfinite(actor.Wr)))
+            self.assertFalse(np.array_equal(before, actor.Wr))
+            update = summary["update"]
+            self.assertAlmostEqual(update["role_ratio_mean"], 1.0, places=4)
+            self.assertAlmostEqual(update["dest_ratio_mean"], 1.0, places=4)
+
+
+if __name__ == "__main__":
+    unittest.main()
