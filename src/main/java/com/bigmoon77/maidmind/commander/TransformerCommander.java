@@ -505,6 +505,8 @@ public final class TransformerCommander {
                 .append(",\"explorationEpsilon\":").append(explorationEpsilon)
                 .append(",\"rewardComponents\":")
                 .append(CommanderOutcomeStats.INSTANCE.latestDecisionRewardJson(scopeId))
+                .append(",\"rewardV1Components\":")
+                .append(CommanderOutcomeStats.INSTANCE.latestDecisionRewardV1Json(scopeId))
                 .append(",\"maids\":[");
         for (int i = 0; i < rows.size(); i++) {
             if (i > 0) record.append(',');

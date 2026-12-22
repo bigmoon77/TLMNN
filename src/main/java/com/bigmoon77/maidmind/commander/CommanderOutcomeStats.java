@@ -24,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.UUID;
 
 /**
@@ -278,6 +280,14 @@ public final class CommanderOutcomeStats {
         private long lastMaidDeaths;
         private long lastBandagesUsed;
         private long lastApplesUsed;
+        private long lastKills;
+        // Reward v1 incremental state.
+        private final Set<Long> intervalDamageTicks = new HashSet<>();
+        private long lastDamageTick = -1L;
+        private long episodeDamageTickCount;
+        private long lastStagnationReferenceTick;
+        private long stagnationWindowsSinceDamage;
+        private long totalStagnationWindows;
 
         private EpisodeTotals(int episode) { this.episode = episode; }
 
@@ -288,6 +298,31 @@ public final class CommanderOutcomeStats {
             lastMaidDeaths = maidDeaths;
             lastBandagesUsed = bandagesUsed;
             lastApplesUsed = applesUsed;
+            lastKills = kills;
+            intervalDamageTicks.clear();
+        }
+
+        private void recordDamageTick(long tick) {
+            intervalDamageTicks.add(tick);
+            if (tick != lastDamageTick) {
+                episodeDamageTickCount++;
+                lastDamageTick = tick;
+            }
+            // Enemy HP decreased on this tick: restart the stagnation gap.
+            lastStagnationReferenceTick = Math.max(lastStagnationReferenceTick, tick);
+            stagnationWindowsSinceDamage = 0L;
+        }
+
+        /** Count and return newly completed 100-tick no-damage windows. */
+        private long accrueStagnation(long tick) {
+            if (tick <= lastStagnationReferenceTick) return 0L;
+            long windows = (tick - lastStagnationReferenceTick)
+                    / CommanderRewardV1.STAGNATION_WINDOW_TICKS;
+            if (windows <= stagnationWindowsSinceDamage) return 0L;
+            long newly = windows - stagnationWindowsSinceDamage;
+            stagnationWindowsSinceDamage = windows;
+            totalStagnationWindows += newly;
+            return newly;
         }
     }
 
@@ -297,6 +332,8 @@ public final class CommanderOutcomeStats {
     private final Map<String, EpisodeTotals> episodes = new HashMap<>();
     /** Latest per-decision reward v0 components JSON (scope -> components). */
     private final Map<String, String> latestDecisionReward = new HashMap<>();
+    /** Latest per-decision reward v1 components JSON (scope -> components). */
+    private final Map<String, String> latestDecisionRewardV1 = new HashMap<>();
     private final Map<String, WeaponAggregate> weaponTable = new LinkedHashMap<>();
     /** Observed melee/attack damage received per hit, keyed by enemy entity type id. */
     private final Map<String, Aggregate> damageTakenByEnemyType = new LinkedHashMap<>();
@@ -358,6 +395,7 @@ public final class CommanderOutcomeStats {
             EpisodeTotals totals = episodes.get(scope);
             if (totals != null) {
                 long elapsedTicks = Math.max(0L, tick - totals.lastDecisionTick);
+                long totalElapsedTicks = elapsedTicks;
                 CommanderRewardV0.Components components = CommanderRewardV0.decisionInterval(
                         elapsedTicks,
                         totals.damageDealt - totals.lastDamageDealt,
@@ -368,6 +406,20 @@ public final class CommanderOutcomeStats {
                         totals.enemyMaxHealthTotal,
                         totals.maidMaxHealthTotal);
                 latestDecisionReward.put(scope, components.toJson());
+                long stagnationWindows = totals.accrueStagnation(tick);
+                CommanderRewardV1.Components v1 = CommanderRewardV1.decisionInterval(
+                        totalElapsedTicks,
+                        totals.intervalDamageTicks.size(),
+                        stagnationWindows,
+                        totals.damageDealt - totals.lastDamageDealt,
+                        totals.kills - totals.lastKills,
+                        totals.damageTaken - totals.lastDamageTaken,
+                        totals.maidDeaths - totals.lastMaidDeaths,
+                        (int) Math.max(0L, totals.bandagesUsed - totals.lastBandagesUsed),
+                        (int) Math.max(0L, totals.applesUsed - totals.lastApplesUsed),
+                        totals.enemyMaxHealthTotal,
+                        totals.maidMaxHealthTotal);
+                latestDecisionRewardV1.put(scope, v1.toJson());
                 totals.snapshotDecision(tick);
             }
             sampling = decisionIndex % SAMPLE_EVERY == 0;
@@ -386,6 +438,15 @@ public final class CommanderOutcomeStats {
         String value = latestDecisionReward.get(scope);
         return value == null
                 ? new CommanderRewardV0.Components(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0).toJson()
+                : value;
+    }
+
+    /** Reward v1 components accumulated since the previous decision for one scope. */
+    public String latestDecisionRewardV1Json(String scopeId) {
+        String scope = scopeId == null ? "global" : scopeId;
+        String value = latestDecisionRewardV1.get(scope);
+        return value == null
+                ? new CommanderRewardV1.Components(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0).toJson()
                 : value;
     }
 
@@ -518,7 +579,10 @@ public final class CommanderOutcomeStats {
             if (bucket == null || !ArenaController.INSTANCE.isRegisteredArenaEnemy(victim)) return;
             bucket.damageDealt.add(amount);
             EpisodeTotals totals = episodeTotals(attacker);
-            if (totals != null) totals.damageDealt += amount;
+            if (totals != null) {
+                totals.damageDealt += amount;
+                totals.recordDamageTick(attacker.level().getGameTime());
+            }
             traceHolding(attacker);
             weaponAggregate(weaponId(attacker.getMainHandItem()), enemyTypeId(victim))
                     .addDamage(amount);
@@ -836,9 +900,11 @@ public final class CommanderOutcomeStats {
             totals.startTick = startTick;
             totals.enemyMaxHealthTotal = Math.max(0.0, enemyMaxHealthTotal);
             totals.maidMaxHealthTotal = Math.max(0.0, maidMaxHealthTotal);
+            totals.lastStagnationReferenceTick = startTick;
             totals.snapshotDecision(startTick);
             episodes.put(arenaId, totals);
             latestDecisionReward.remove(arenaId);
+            latestDecisionRewardV1.remove(arenaId);
         } catch (RuntimeException e) {
             reportFailure("onEpisodeStart", e);
         }
@@ -896,6 +962,14 @@ public final class CommanderOutcomeStats {
                 totals.enemyMaxHealthTotal, totals.maidMaxHealthTotal);
         long startTick = totals.startTick > 0L ? totals.startTick
                 : lastTick - Math.max(0L, durationTicks);
+        long endTick = startTick + Math.max(0L, durationTicks);
+        totals.accrueStagnation(endTick);
+        CommanderRewardV1.Components rewardV1 = CommanderRewardV1.episode(
+                result, durationTicks, totals.episodeDamageTickCount,
+                totals.totalStagnationWindows, totals.damageDealt, totals.kills,
+                totals.damageTaken, totals.maidDeaths,
+                (int) totals.bandagesUsed, (int) totals.applesUsed,
+                totals.enemyMaxHealthTotal, totals.maidMaxHealthTotal);
         StringBuilder line = new StringBuilder();
         line.append("{\"schemaVersion\":1,\"arena\":\"").append(arenaId).append('"')
                 .append(",\"episode\":").append(episode)
@@ -917,10 +991,13 @@ public final class CommanderOutcomeStats {
                 .append(",\"maidDeaths\":").append(totals.maidDeaths)
                 .append(",\"reward\":").append(reward.total())
                 .append(",\"rewardComponents\":").append(reward.toJson())
+                .append(",\"rewardV1\":").append(rewardV1.total())
+                .append(",\"rewardV1Components\":").append(rewardV1.toJson())
                 .append(",\"tick\":").append(lastTick)
                 .append('}');
         append(EPISODE_FILE, line.toString());
         latestDecisionReward.remove(arenaId);
+        latestDecisionRewardV1.remove(arenaId);
         episodesCompleted++;
         if ("win".equals(result)) episodeWins++;
         else if ("loss".equals(result)) episodeLosses++;

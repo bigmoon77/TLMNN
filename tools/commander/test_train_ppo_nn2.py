@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import tempfile
@@ -146,6 +147,52 @@ class PpoTrainerTests(unittest.TestCase):
             update = summary["update"]
             self.assertAlmostEqual(update["role_ratio_mean"], 1.0, places=4)
             self.assertAlmostEqual(update["dest_ratio_mean"], 1.0, places=4)
+
+    def test_reward_v1_preferred_and_bc_kl_constraint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt, traj, eps, actor, roles = _write_fixture(root)
+            # Add reward v1 fields that must take precedence over v0 fields.
+            rows = [json.loads(line) for line in traj.read_text(encoding="utf-8").splitlines()]
+            for i, row in enumerate(rows):
+                row["rewardV1Components"] = {"version": "v1", "total": 0.5 * (i + 1)}
+            traj.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            ep = json.loads(eps.read_text(encoding="utf-8").splitlines()[0])
+            ep["rewardV1"] = 15.0
+            eps.write_text(json.dumps(ep) + "\n", encoding="utf-8")
+            samples, summaries, _ = collect_data(
+                traj, eps, actor, roles, None, None, None, None, 1.0, 0.15)
+            self.assertAlmostEqual(samples[-1]["reward"], 1.5 + (15.0 - 3.0))
+            value_net = ValueNet(109, [4, 4], seed=1)
+            _, advantages, returns = compute_gae(samples, value_net, 0.99, 0.95)
+
+            class Args:
+                epochs = 2
+                batch = 3
+                lr = 1e-3
+                value_lr = 1e-4
+                value_steps = 1
+                clip = 0.15
+                gamma = 0.99
+                gae_lambda = 0.95
+                dest_weight = 0.2
+                dest_sigma = 0.15
+                temperature = 1.0
+                grad_clip = 5.0
+                normalize_advantages = True
+                seed = 7
+                kl_coef = 0.1
+                kl_dest_weight = 1.0
+            reference = copy.deepcopy(actor)
+            summary = {"roles": roles}
+            ppo_update(actor, value_net, samples, advantages, returns, Args(), summary,
+                       reference=reference)
+            update = summary["update"]
+            self.assertTrue(update["reference_policy"])
+            self.assertAlmostEqual(update["kl_coef"], 0.1)
+            self.assertGreaterEqual(update["kl_role_vs_bc"], 0.0)
+            self.assertTrue(np.all(np.isfinite(actor.Wr)))
+            self.assertTrue(np.all(np.isfinite(actor.Wd)))
 
 
 if __name__ == "__main__":

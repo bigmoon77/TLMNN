@@ -296,7 +296,9 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
             continue
         key_ep = (scope, episode)
         seen_episode_keys.add(key_ep)
-        reward_comp = record.get("rewardComponents") or {}
+        reward_comp = record.get("rewardV1Components")
+        if not isinstance(reward_comp, dict) or "total" not in reward_comp:
+            reward_comp = record.get("rewardComponents") or {}
         interval_reward = float(reward_comp.get("total", 0.0) or 0.0)
         if not math.isfinite(interval_reward):
             interval_reward = 0.0
@@ -391,7 +393,8 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
         if ep is None:
             continue
         try:
-            ep_reward = float(ep.get("reward", 0.0) or 0.0)
+            ep_value = ep.get("rewardV1", ep.get("reward", 0.0))
+            ep_reward = float(ep_value or 0.0)
         except (TypeError, ValueError):
             ep_reward = 0.0
         if not math.isfinite(ep_reward):
@@ -459,7 +462,7 @@ def compute_gae(samples: list[dict], value_net: ValueNet,
 
 def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
                advantages: np.ndarray, returns: np.ndarray,
-               args, summary: dict):
+               args, summary: dict, reference: CommanderMlp2 | None = None):
     x = np.asarray([s["features"] for s in samples], dtype=np.float64)
     roles = np.asarray([s["role"] for s in samples], dtype=np.int64)
     allowed = np.asarray([s["allowed"] for s in samples], dtype=bool)
@@ -487,10 +490,17 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
     rng = np.random.default_rng(args.seed)
     dest_sigma = args.dest_sigma
     role_count = len(summary["roles"])
+    kl_coef = float(getattr(args, "kl_coef", 0.0) or 0.0)
+    kl_dest_weight = float(getattr(args, "kl_dest_weight", 1.0) or 0.0)
+    ref_logits_all = None
+    ref_dest_all = None
+    if reference is not None and kl_coef > 0.0:
+        _, ref_logits_all, ref_dest_all = reference.forward(x)
+        ref_dest_all = np.clip(ref_dest_all, -4.0, 4.0)
     stats = {
         "policy_losses": [], "value_losses": [], "role_ratios": [],
         "dest_ratios": [], "approx_kl_role": [], "clip_fraction_role": [],
-        "dest_pg_losses": [],
+        "dest_pg_losses": [], "kl_role_vs_bc": [], "kl_dest_vs_bc": [],
     }
     for epoch in range(args.epochs):
         perm = rng.permutation(n_total)
@@ -509,6 +519,8 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
             old_dlp = old_dest_lp[idx]
             ab = advantages[idx]
             retb = returns[idx]
+            ref_logits_b = ref_logits_all[idx] if ref_logits_all is not None else None
+            ref_dest_b = ref_dest_all[idx] if ref_dest_all is not None else None
 
             # ---- actor forward ----
             activations, h_last = actor._hidden_forward(xb)
@@ -549,8 +561,43 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
 
             role_chosen, role_active = clipped_surrogate(ratio_role, ab)
             dest_chosen, dest_active = clipped_surrogate(ratio_dest, ab)
+            # KL constraint toward the fixed BC/reference policy (masked role
+            # distribution + Gaussian destination mean). Diagonally Gaussian
+            # destination KL with fixed sigma reduces to squared mean difference.
+            dkl_dlogits = None
+            dkl_dmean = None
+            kl_role_mean = 0.0
+            kl_dest_mean = 0.0
+            if ref_logits_b is not None:
+                ref_scaled = np.where(mb, ref_logits_b / tb[:, None], -np.inf)
+                ref_max = np.max(ref_scaled, axis=1, keepdims=True)
+                ref_max = np.where(np.isfinite(ref_max), ref_max, 0.0)
+                ref_exp = np.where(mb, np.exp(ref_scaled - ref_max), 0.0)
+                ref_denom = np.maximum(ref_exp.sum(axis=1, keepdims=True), 1e-300)
+                ref_logp = ref_scaled - ref_max - np.log(ref_denom)
+                log_p = masked_scaled - max_scaled - np.log(denom)
+                log_p_safe = np.where(mb, log_p, 0.0)
+                ref_logp_safe = np.where(mb, ref_logp, 0.0)
+                kl_rows = np.sum(
+                    base_probs * (log_p_safe - ref_logp_safe), axis=1)
+                kl_role_mean = float(np.mean(kl_rows))
+                # d KL(p || q) / d z_j = p_j * (log p_j - log q_j - KL) / T
+                dkl_dlogits = base_probs * (
+                    log_p_safe - ref_logp_safe - kl_rows[:, None]) / tb[:, None]
+                dkl_dlogits = np.where(mb, dkl_dlogits, 0.0)
+                if ref_dest_b is not None:
+                    ref_mean = ref_dest_b[np.arange(n), rb]
+                    diff = dest_mean - ref_mean
+                    kl_dest_rows = np.sum(diff * diff, axis=1) / (2.0 * dest_sigma ** 2)
+                    kl_dest_mean = float(np.mean(kl_dest_rows))
+                    dkl_dmean = diff / (dest_sigma ** 2)
+                stats["kl_role_vs_bc"].append(kl_role_mean)
+                stats["kl_dest_vs_bc"].append(kl_dest_mean)
             policy_loss = -float(np.mean(role_chosen)) \
                 - args.dest_weight * float(np.mean(dest_chosen))
+            if ref_logits_b is not None:
+                policy_loss += kl_coef * kl_role_mean \
+                    + kl_coef * kl_dest_weight * kl_dest_mean
             stats["policy_losses"].append(float(np.mean(role_chosen)))
             stats["dest_pg_losses"].append(float(np.mean(dest_chosen)))
             stats["role_ratios"].append(float(ratio_role.mean()))
@@ -569,11 +616,15 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
             dlogits[np.arange(n), rb] -= 1.0
             dlogits /= tb[:, None]
             dlogits *= (dL_dlogp_role * mix_scale)[:, None]
+            if dkl_dlogits is not None:
+                dlogits += (kl_coef / n) * dkl_dlogits
             # Masked entries must have zero probability/gradient.
             dlogits = np.where(mb, dlogits, 0.0)
 
             # Destination Gaussian logprob gradient wrt clipped mean.
             dmean = dL_dlogp_dest[:, None] * (yb - dest_mean) / (dest_sigma ** 2)
+            if dkl_dmean is not None:
+                dmean = dmean + (kl_coef * kl_dest_weight / n) * dkl_dmean
             clamp_mask = (dest_raw[np.arange(n), rb] > -4.0) \
                 & (dest_raw[np.arange(n), rb] < 4.0)
             # If both coordinates are outside their bounds, zero the corresponding
@@ -647,6 +698,13 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
         if stats["approx_kl_role"] else 0.0,
         "clip_fraction_role": float(np.mean(stats["clip_fraction_role"]))
         if stats["clip_fraction_role"] else 0.0,
+        "kl_coef": kl_coef,
+        "kl_dest_weight": kl_dest_weight,
+        "kl_role_vs_bc": float(np.mean(stats["kl_role_vs_bc"]))
+        if stats["kl_role_vs_bc"] else 0.0,
+        "kl_dest_vs_bc": float(np.mean(stats["kl_dest_vs_bc"]))
+        if stats["kl_dest_vs_bc"] else 0.0,
+        "reference_policy": reference is not None and kl_coef > 0.0,
     }
 
 
@@ -668,7 +726,7 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--value-lr", type=float, default=3e-4)
     parser.add_argument("--value-steps", type=int, default=1)
-    parser.add_argument("--clip", type=float, default=0.2)
+    parser.add_argument("--clip", type=float, default=0.15)
     parser.add_argument("--gamma", type=float, default=0.99)
     parser.add_argument("--gae-lambda", type=float, default=0.95)
     parser.add_argument("--dest-weight", type=float, default=0.5)
@@ -680,6 +738,12 @@ def main():
                         action="store_false")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--max-samples", type=int, default=0)
+    parser.add_argument("--bc-checkpoint", default=None,
+                        help="fixed BC/reference actor for the KL constraint")
+    parser.add_argument("--kl-coef", type=float, default=0.0,
+                        help="weak KL penalty coefficient toward --bc-checkpoint")
+    parser.add_argument("--kl-dest-weight", type=float, default=1.0,
+                        help="relative weight of destination Gaussian KL vs role KL")
     args = parser.parse_args()
 
     checkpoint_path = Path(args.checkpoint)
@@ -698,6 +762,11 @@ def main():
     if not samples:
         raise SystemExit("no usable transitions collected")
     value_net = load_value(actor_data, actor.input_dim, args.seed)
+    reference_actor = None
+    if args.bc_checkpoint:
+        reference_actor, _ = load_actor(Path(args.bc_checkpoint))
+        if reference_actor.input_dim != actor.input_dim:
+            raise SystemExit("--bc-checkpoint input dimension does not match actor")
     values, advantages, returns = compute_gae(
         samples, value_net, args.gamma, args.gae_lambda)
     summary = {
@@ -714,7 +783,8 @@ def main():
             "return_mean": float(np.mean(returns)),
         },
     }
-    ppo_update(actor, value_net, samples, advantages, returns, args, summary)
+    ppo_update(actor, value_net, samples, advantages, returns, args, summary,
+               reference=reference_actor)
     weights = actor.to_dict(roles, feature_names, schema)
     weights["hidden"] = actor.hidden
     weights["hidden_layers"] = actor.hidden_layers

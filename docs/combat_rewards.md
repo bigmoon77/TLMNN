@@ -67,3 +67,23 @@ The penalty is subtracted from the active sequence reward. The exponent argument
 The default threshold is 8 blocks. The default weight, exponent, and cap are deliberately exposed as server settings so the strength can be tuned from recorded sequence rewards without changing the observation schema.
 
 During active NN sequences, TLM owner-follow teleport is suppressed. Movement and attack-approach timeouts cancel the sequence without teleporting the maid to the owner; this prevents teleport recovery from concealing movement failures.
+
+## Arena RL reward v1
+
+Arena episodes and RL trajectory rows additionally record reward v1 (`CommanderRewardV1`, fields `rewardV1` / `rewardV1Components`) alongside the legacy reward v0 fields:
+
+| Event | Reward v1 |
+| --- | ---: |
+| Win | `+15` |
+| Loss | `-8` |
+| Timeout / stalemate | `-5` |
+| Damage dealt | `+8 * clamp01(damageDealt / enemyMaxHealthTotal)` |
+| Enemy kill bonus | `+2` per defeated enemy |
+| Damage taken | `-3 * clamp01(damageTaken / maidMaxHealthTotal)` |
+| Maid death | `-3` each |
+| Time | `-0.002` per tick, waived on ticks where enemy HP decreased |
+| Stagnation | `-0.1` per completed 100-tick window with enemies alive and no damage dealt |
+| Bandage / golden apple | `-0.02` each |
+| Role | `0` |
+
+The PPO trainer (`tools/commander/train_ppo_nn2.py`) uses reward v1 when the fields are present, clips the PPO surrogate at `0.15`, and optionally applies a decaying KL penalty toward a fixed `--bc-checkpoint`.
