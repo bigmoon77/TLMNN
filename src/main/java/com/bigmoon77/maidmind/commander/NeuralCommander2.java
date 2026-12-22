@@ -66,6 +66,8 @@ public final class NeuralCommander2 {
     private String[] roles = new String[0];
     private String schema = CommanderNn2Features.SCHEMA;
     private int inputFeatureCount = CommanderNn2Features.FEATURE_COUNT;
+    /** Ablation checkpoints trained with the v4 history block 85-100 permanently zeroed. */
+    private boolean zeroHistoryInputs;
     private int[] hiddenLayers = new int[0];
     private int roleCount;
     private double[][][] layerWeights = new double[0][][];
@@ -167,6 +169,8 @@ public final class NeuralCommander2 {
                 case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
                 default -> CommanderNn2Features.FEATURE_COUNT;
             };
+            zeroHistoryInputs = root.has("zero_history_inputs")
+                    && root.get("zero_history_inputs").getAsBoolean();
             int declaredInput = root.has("input_dim") ? root.get("input_dim").getAsInt()
                     : inputFeatureCount;
             if (declaredInput != inputFeatureCount) {
@@ -224,8 +228,10 @@ public final class NeuralCommander2 {
                 if (row.length != roleCount * 2) throw new IllegalStateException("Wd dim mismatch");
             }
             MaidMind.LOGGER.info(
-                    "[NeuralCommander2] weights loaded: file={} schema={} inputs={} hidden={} roles={}",
-                    weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles));
+                    "[NeuralCommander2] weights loaded: file={} schema={} inputs={} hidden={} "
+                            + "roles={} zeroHistoryInputs={}",
+                    weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles),
+                    zeroHistoryInputs);
             return true;
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
@@ -399,6 +405,12 @@ public final class NeuralCommander2 {
             x = CommanderNn2Features.appendHistory(baseX, history.features);
         } else {
             x = baseX;
+        }
+        if (zeroHistoryInputs && x.length >= CommanderNn2Features.FEATURE_COUNT_V4) {
+            // History ablation: zero the 16-value previous-decision block at inference
+            // exactly as it was zeroed during training (indices 85-100).
+            java.util.Arrays.fill(x, CommanderNn2Features.FEATURE_COUNT,
+                    CommanderNn2Features.FEATURE_COUNT_V4, 0.0);
         }
         long featureNanos = System.nanoTime() - featureStart;
 

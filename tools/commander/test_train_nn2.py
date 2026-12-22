@@ -23,6 +23,47 @@ class HistoryDropoutTests(unittest.TestCase):
         out = zero_history_block(x, 85, 16, 0.0, np.random.default_rng(1))
         self.assertTrue(np.array_equal(out, x))
 
+    def test_zero_history_flag_writes_weights_metadata(self):
+        import json
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from train_nn2 import main
+
+        features = np.full(109, 0.5, dtype=np.float64)
+        features[85:101] = 0.9
+        samples = []
+        for i in range(40):
+            role = ["engage-ranged", "retreat", "rally"][i % 3]
+            samples.append({
+                "features": features.tolist(),
+                "dest_offset": [0.1, -0.1],
+                "role": role,
+                "use_destination": True,
+            })
+        dataset = {
+            "schema": "commander_nn2_v5",
+            "feature_names": [f"f{i}" for i in range(109)],
+            "roles": ["engage-ranged", "retreat", "rally"],
+            "samples": samples,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dataset_path = tmp_path / "dataset.json"
+            out_path = tmp_path / "weights.json"
+            dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+            argv = [
+                "train_nn2.py", "--dataset", str(dataset_path),
+                "--out", str(out_path), "--copy-tools", "",
+                "--epochs", "1", "--batch", "8", "--zero-history",
+            ]
+            with mock.patch.object(sys, "argv", argv):
+                main()
+            weights = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertTrue(weights["zero_history_inputs"])
+            self.assertTrue(weights["metrics"]["zero_history_inputs"])
+
     def test_parse_extra_dataset_weight_spec(self):
         self.assertEqual(parse_extra_dataset("run/grade_S.json@2.0"),
                          ("run/grade_S.json", 2.0))

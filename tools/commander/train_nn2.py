@@ -264,6 +264,9 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--history-dropout", type=float, default=0.0,
                         help="zero the previous-decision history block on this fraction of training samples")
+    parser.add_argument("--zero-history", action="store_true",
+                        help="permanently zero the previous-decision history block (85-100) "
+                             "and mark the weights so Java inference zeroes it too")
     args = parser.parse_args()
 
     dataset_specs = [(args.dataset, args.dataset_weight)]
@@ -342,8 +345,11 @@ def main():
     if primary_schema == "commander_nn2_v6" and x.shape[1] >= 113:
         outcome_start = 109
         outcome_count = 4
+    if args.zero_history and history_start is not None and history_count > 0:
+        x[:, history_start:history_start + history_count] = 0.0
     model = CommanderMlp2(x.shape[1], hidden, len(roles), seed=args.seed)
     print(f"hidden_layers={model.hidden_layers} history_dropout={args.history_dropout} "
+          f"zero_history={args.zero_history} "
           f"history_start={history_start} history_count={history_count} "
           f"outcome_start={outcome_start} outcome_count={outcome_count}")
     model.train(
@@ -391,7 +397,10 @@ def main():
 
     weights = model.to_dict(
         roles, feature_names, primary_schema or "commander_nn2_v4")
+    if args.zero_history:
+        weights["zero_history_inputs"] = True
     weights["metrics"] = {
+        "zero_history_inputs": bool(args.zero_history),
         "train_role_accuracy": train_metrics["role_accuracy"],
         "heldout_role_accuracy": heldout_metrics["role_accuracy"],
         "heldout_per_role": heldout_metrics["per_role"],
