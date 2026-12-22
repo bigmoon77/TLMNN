@@ -172,6 +172,26 @@ public final class CommanderFeatures {
         WEAPON_TABLE.put(new ResourceLocation("minecraft", "crossbow"),
                 new WeaponProfile(WeaponKind.SINGLE, 0.0, DamageClass.NORMAL,
                         false, "", "minecraft:arrow x1"));
+        // ResurrectTF tier-1 gun-workbench weapon families (iron ingot/flint
+        // recipes) -> single normal-bullet firearms with their box ammo.
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "ak47"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m16a1"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "uzi"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "evo3a1"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "ppsh41"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m1911"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "desert_eagle"),
+                WeaponProfile.tf("resurrecttf:boxrifle"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "m24sws"),
+                WeaponProfile.tf("resurrecttf:boxsniper"));
+        WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "svd"),
+                WeaponProfile.tf("resurrecttf:boxsniper"));
         // ResurrectTF shotgun-family workbench guns -> spread cone.
         WEAPON_TABLE.put(new ResourceLocation("resurrecttf", "spas12"),
                 WeaponProfile.spread("resurrecttf:boxshot"));

@@ -399,9 +399,13 @@ public final class CommanderController {
         Item wanted = primary;
         boolean exhausted = false;
         if (isWeaponAmmoExhausted(maid, primary)) {
-            ResourceLocation primaryId = ForgeRegistries.ITEMS.getKey(primary);
-            ResourceLocation secondaryId = primaryId == null
-                    ? null : ArenaController.resolveSecondaryWeaponId(primaryId);
+            ResourceLocation secondaryId =
+                    ArenaController.INSTANCE.arenaSecondaryWeaponId(maid);
+            if (secondaryId == null) {
+                ResourceLocation primaryId = ForgeRegistries.ITEMS.getKey(primary);
+                secondaryId = primaryId == null
+                        ? null : ArenaController.resolveSecondaryWeaponId(primaryId);
+            }
             Item secondary = secondaryId == null ? null : ForgeRegistries.ITEMS.getValue(secondaryId);
             if (secondary != null && !secondary.equals(primary)
                     && findWeaponStack(maid, secondary) != null) {

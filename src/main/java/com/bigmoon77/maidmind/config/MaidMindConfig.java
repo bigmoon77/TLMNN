@@ -306,6 +306,15 @@ public final class MaidMindConfig {
                     )
                     .define("commander_stall_breaker_enabled", false);
 
+    public static final ForgeConfigSpec.ConfigValue<String> COMMANDER_ARENA_LOADOUT =
+            BUILDER.comment(
+                            "Default ranged loadout preset for arena and debug-spawn maids.",
+                            "'tier1' (default) gives the ResurrectTF tier-1 primary m16a1 plus tier-1 secondary m1911 and drops the beam rifle;",
+                            "'default' keeps the legacy beam_rifle primary + cross-class secondary.",
+                            "Explicit arena weapon arguments override the primary; the 'tier1'/'default' arena weapon tokens select a preset for one arena row."
+                    )
+                    .define("commander_arena_loadout", "tier1");
+
     public static final ForgeConfigSpec.BooleanValue COMMANDER_SIDECAR_ENABLED =
             BUILDER.comment(
                             "Sends Transformer commander token tensors to the Python TCP sidecar.",

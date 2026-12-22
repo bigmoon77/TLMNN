@@ -177,6 +177,44 @@ public final class CommanderOutcomeStats {
         }
     }
 
+    /** Per-role horizontal destination offset summary relative to the maid at order issue. */
+    static final class RoleDestinationSpread {
+        long samples;
+        double sumDx;
+        double sumDz;
+        double sumDx2;
+        double sumDz2;
+
+        void add(Vec3 destination, EntityMaid maid) {
+            if (destination == null || maid == null) return;
+            double dx = destination.x - maid.getX();
+            double dz = destination.z - maid.getZ();
+            if (!Double.isFinite(dx) || !Double.isFinite(dz)) return;
+            samples++;
+            sumDx += dx;
+            sumDz += dz;
+            sumDx2 += dx * dx;
+            sumDz2 += dz * dz;
+        }
+
+        String toJson(String role) {
+            double meanDx = samples == 0 ? 0.0 : sumDx / samples;
+            double meanDz = samples == 0 ? 0.0 : sumDz / samples;
+            double varX = samples == 0 ? 0.0
+                    : Math.max(0.0, sumDx2 / samples - meanDx * meanDx);
+            double varZ = samples == 0 ? 0.0
+                    : Math.max(0.0, sumDz2 / samples - meanDz * meanDz);
+            double rms = samples == 0 ? 0.0
+                    : Math.sqrt(Math.max(0.0, (sumDx2 + sumDz2) / samples));
+            return "{\"role\":\"" + role + "\",\"samples\":" + samples
+                    + ",\"meanOffsetX\":" + meanDx
+                    + ",\"meanOffsetZ\":" + meanDz
+                    + ",\"stdOffsetX\":" + Math.sqrt(varX)
+                    + ",\"stdOffsetZ\":" + Math.sqrt(varZ)
+                    + ",\"rmsOffset\":" + rms + '}';
+        }
+    }
+
     /** Everything observable for one role x 敵 kind x 見られ度 key. */
     static final class Bucket {
         long intervals;
@@ -254,6 +292,7 @@ public final class CommanderOutcomeStats {
     }
 
     private final Bucket[] buckets = new Bucket[KEY_COUNT];
+    private final RoleDestinationSpread[] destinationSpreads = new RoleDestinationSpread[ROLES.length];
     private final Map<UUID, Assignment> assignments = new HashMap<>();
     private final Map<String, EpisodeTotals> episodes = new HashMap<>();
     /** Latest per-decision reward v0 components JSON (scope -> components). */
@@ -278,6 +317,9 @@ public final class CommanderOutcomeStats {
 
     private CommanderOutcomeStats() {
         for (int i = 0; i < buckets.length; i++) buckets[i] = new Bucket();
+        for (int i = 0; i < destinationSpreads.length; i++) {
+            destinationSpreads[i] = new RoleDestinationSpread();
+        }
     }
 
     // ---------------------------------------------------------------- keying
@@ -367,6 +409,7 @@ public final class CommanderOutcomeStats {
             int keyIndex = keyIndex(roleIndex, classification[0], classification[1]);
             if (keyIndex < 0 || keyIndex >= buckets.length) return;
             assignments.put(maid.getUUID(), new Assignment(arenaId, keyIndex));
+            destinationSpreads[roleIndex].add(command.destination(), maid);
             traceHolding(maid);
             Bucket bucket = buckets[keyIndex];
             bucket.intervals++;
@@ -978,6 +1021,11 @@ public final class CommanderOutcomeStats {
                         json.append(buckets[keyIndex].toJson(roleIndex, kindIndex, visIndex));
                     }
                 }
+            }
+            json.append("],\"roleDestinationSpread\":[");
+            for (int roleIndex = 0; roleIndex < ROLES.length; roleIndex++) {
+                if (roleIndex > 0) json.append(',');
+                json.append(destinationSpreads[roleIndex].toJson(ROLES[roleIndex]));
             }
             json.append("]}");
             overwrite(STATS_FILE, json.toString());

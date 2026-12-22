@@ -242,27 +242,35 @@ public final class CommanderDebugCommand {
             source.sendFailure(Component.literal("unknown enemy type: " + enemy));
             return 0;
         }
-        ResourceLocation weaponId = parseWeaponId(weapon);
-        if (weaponId == null && weapon != null) {
-            source.sendFailure(Component.literal("unknown weapon item: " + weapon));
+        WeaponSelection selection = parseWeaponSelection(weapon);
+        if (selection == null) {
+            source.sendFailure(Component.literal("unknown weapon item or loadout: " + weapon));
             return 0;
         }
-        final ResourceLocation resolvedWeaponId = ArenaController.resolveArmWeaponId(weaponId);
+        ArenaController.ArenaLoadout loadout = ArenaController.resolveLoadout(selection.loadoutName());
+        final ResourceLocation resolvedWeaponId = ArenaController.resolvePrimaryWeaponId(
+                selection.weaponId(), loadout);
+        final ResourceLocation resolvedSecondaryId = ArenaController.resolveSecondaryWeaponId(
+                resolvedWeaponId, loadout);
         long buildMs = buildArena(level, center, half);
         level.setDayTime(13000);
         ArenaController.Arena arena = ArenaController.INSTANCE.start(
-                level, center, enemyId, enemyCount, 3, resolvedWeaponId);
+                level, center, enemyId, enemyCount, 3,
+                selection.weaponId(), selection.loadoutName());
         int spawned = arena.spawnedEnemies();
         if (spawned < enemyCount) {
             source.sendFailure(Component.literal("[Commander] arena enemy spawn failed: "
                     + enemyId + " spawned=" + spawned + "/" + enemyCount));
         }
         final ResourceLocation armWeaponId = resolvedWeaponId;
+        final ResourceLocation secondaryWeaponId = resolvedSecondaryId;
         source.sendSuccess(() -> Component.literal(
                 "[Commander] arena ready center=" + center + " size=" + (half * 2 + 1)
                         + " height=" + ArenaController.WALL_HEIGHT + " buildMs=" + buildMs
                         + " maids=3 enemy=" + enemyId + "x" + spawned
+                        + " loadout=" + loadout.id()
                         + " weapon=" + armWeaponId
+                        + " secondary=" + (secondaryWeaponId == null ? "none" : secondaryWeaponId)
                         + " episode loop on (arena stop to end). Use: maidmind commander auto on"), false);
         return spawned > 0 ? 1 : 0;
     }
@@ -277,12 +285,16 @@ public final class CommanderDebugCommand {
                                 List<String> enemyTypes, String rowName) {
         ServerLevel level = source.getLevel();
         BlockPos base = BlockPos.containing(source.getPosition());
-        ResourceLocation weaponId = parseWeaponId(weapon);
-        if (weaponId == null && weapon != null) {
-            source.sendFailure(Component.literal("unknown weapon item: " + weapon));
+        WeaponSelection selection = parseWeaponSelection(weapon);
+        if (selection == null) {
+            source.sendFailure(Component.literal("unknown weapon item or loadout: " + weapon));
             return 0;
         }
-        final ResourceLocation resolvedWeaponId = ArenaController.resolveArmWeaponId(weaponId);
+        ArenaController.ArenaLoadout loadout = ArenaController.resolveLoadout(selection.loadoutName());
+        final ResourceLocation resolvedWeaponId = ArenaController.resolvePrimaryWeaponId(
+                selection.weaponId(), loadout);
+        final ResourceLocation resolvedSecondaryId = ArenaController.resolveSecondaryWeaponId(
+                resolvedWeaponId, loadout);
         int half = ArenaController.HALF;
         int arenaSize = half * 2 + 1;
         int stride = arenaSize + ARENA_ROW_GAP;
@@ -299,7 +311,8 @@ public final class CommanderDebugCommand {
             BlockPos center = base.offset(i * stride, 0, 0);
             totalBuildMs += buildArena(level, center, half);
             ArenaController.Arena arena = ArenaController.INSTANCE.start(
-                    level, center, enemyId, 2, 3, resolvedWeaponId);
+                    level, center, enemyId, 2, 3,
+                    selection.weaponId(), selection.loadoutName());
             int spawned = arena.spawnedEnemies();
             if (spawned < 2) {
                 failures.add(enemyId + " spawned=" + spawned + "/2");
@@ -309,6 +322,7 @@ public final class CommanderDebugCommand {
         }
         if (created > 0) level.setDayTime(13000);
         final ResourceLocation armWeaponId = resolvedWeaponId;
+        final ResourceLocation secondaryWeaponId = resolvedSecondaryId;
         final long buildMs = totalBuildMs;
         final int arenaCount = created;
         final String failureText = failures.isEmpty() ? "" : " failures=" + failures;
@@ -322,10 +336,29 @@ public final class CommanderDebugCommand {
                         + " size=" + arenaSize + " height=" + ArenaController.WALL_HEIGHT
                         + " stride=" + stride + " buildMs=" + buildMs
                         + " maids=3 enemyCount=2 per arena"
+                        + " loadout=" + loadout.id()
                         + " weapon=" + armWeaponId
+                        + " secondary=" + (secondaryWeaponId == null ? "none" : secondaryWeaponId)
                         + failureText
                         + " episode loops on (arena stop to end). Use: maidmind commander auto on"), false);
         return 1;
+    }
+
+    /** Parsed arena weapon argument: loadout token, explicit item, or null = config default. */
+    private record WeaponSelection(ResourceLocation weaponId, String loadoutName) {}
+
+    private static WeaponSelection parseWeaponSelection(String weapon) {
+        if (weapon == null) return new WeaponSelection(null, null);
+        String normalized = weapon.trim();
+        String path = normalized.contains(":")
+                ? normalized.substring(normalized.indexOf(':') + 1) : normalized;
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if ("tier1".equals(lower) || "default".equals(lower)) {
+            return new WeaponSelection(null, lower);
+        }
+        ResourceLocation id = parseWeaponId(weapon);
+        if (id == null) return null;
+        return new WeaponSelection(id, null);
     }
 
     private static ResourceLocation parseWeaponId(String weapon) {

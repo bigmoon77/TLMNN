@@ -143,3 +143,9 @@ py tools/commander/tf_sidecar.py --weights run/commander_transformer_weights.jso
 ```powershell
 py tools/commander/check_sidecar_parity.py --weights run/commander_transformer_weights.json
 ```
+
+## Tier-1 arena loadout (`commander_arena_loadout`, `arena ... tier1`)
+
+- Server config `commander_arena_loadout` (`world/serverconfig/maidmind-server.toml`) selects `tier1` (default) or `default`. `tier1` gives arena/debug maids `resurrecttf:m16a1` primary + `resurrecttf:m1911` secondary (lowest gun-workbench recipe tier, normal-bullet `resurrecttf:boxrifle` ammo), with the unchanged tempered sword, shield, full army armor, 8 `resurrecttf:vantage` bandages, ammo and 4 golden apples. No beam rifle or `resurrecttf:boxenergy` is carried in `tier1`.
+- Command tokens can override the preset for one arena/row: `/maidmind commander arena row tier1`, `/maidmind commander arena row default`, `/maidmind commander arena <enemy> <count> tier1` (or `default`). An explicit item id remains accepted as a primary override; `arena row` with no argument uses the configured loadout.
+- Arena persistence stores `loadout`, `weapon` (primary), and `secondary` in `commander_arenas.json`; older saves without `loadout` restore as `default`. `commander_stats.json` includes cumulative `roleDestinationSpread` per-role destination offset statistics for watching movement variety.

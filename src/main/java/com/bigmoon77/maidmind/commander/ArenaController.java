@@ -77,6 +77,38 @@ public final class ArenaController {
     /** Default TF melee weapon when the optional ResurrectTF jar is present. */
     public static final ResourceLocation DEFAULT_MELEE_WEAPON =
             new ResourceLocation("resurrecttf", "tempered_sword");
+    /**
+     * Tier-1 ResurrectTF gun-workbench primary/secondary. Both recipes use only
+     * the lowest workbench tier (iron ingots, flint and a crafting table) and
+     * share the normal-bullet {@code resurrecttf:boxrifle} ammo item.
+     */
+    public static final ResourceLocation TIER1_PRIMARY_WEAPON =
+            new ResourceLocation("resurrecttf", "m16a1");
+    public static final ResourceLocation TIER1_SECONDARY_WEAPON =
+            new ResourceLocation("resurrecttf", "m1911");
+    /** Named arena ranged loadout presets selectable by config or command token. */
+    public enum ArenaLoadout {
+        DEFAULT("default"),
+        TIER1("tier1");
+
+        private final String id;
+
+        ArenaLoadout(String id) { this.id = id; }
+
+        public String id() { return id; }
+
+        public static ArenaLoadout parse(String text, ArenaLoadout fallback) {
+            if (text == null) return fallback;
+            String normalized = text.trim().toLowerCase(java.util.Locale.ROOT);
+            if (normalized.contains(":")) {
+                normalized = normalized.substring(normalized.indexOf(':') + 1);
+            }
+            for (ArenaLoadout value : values()) {
+                if (value.id.equals(normalized)) return value;
+            }
+            return fallback;
+        }
+    }
     /** TF bandage item stocked for the commander heal action. */
     public static final ResourceLocation DEFAULT_BANDAGE_ITEM =
             new ResourceLocation("resurrecttf", "vantage");
@@ -116,16 +148,27 @@ public final class ArenaController {
 
     public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
                        int enemyCount, int maidCount) {
-        return start(level, center, enemyTypeId, enemyCount, maidCount, null);
+        return start(level, center, enemyTypeId, enemyCount, maidCount, null, null);
     }
 
     /**
      * Start an arena with an optional fixed ranged arm weapon for its maids.
-     * {@code armWeaponId} is null for the legacy bow arm; otherwise the weapon
-     * item id is stored in the arena definition and restored with it.
+     * {@code armWeaponId} is null for the configured default loadout primary;
+     * otherwise the weapon item id is stored in the arena definition and
+     * restored with it. The loadout preset is taken from server config.
      */
     public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
                        int enemyCount, int maidCount, ResourceLocation armWeaponId) {
+        return start(level, center, enemyTypeId, enemyCount, maidCount, armWeaponId, null);
+    }
+
+    /**
+     * Start an arena with an optional primary weapon override and loadout
+     * preset name ({@code "tier1"}, {@code "default"}, or null for config).
+     */
+    public Arena start(ServerLevel level, BlockPos center, ResourceLocation enemyTypeId,
+                       int enemyCount, int maidCount, ResourceLocation armWeaponId,
+                       String loadoutName) {
         // Re-creating an arena at the same center replaces the old one.
         List<Arena> replaced = new ArrayList<>();
         arenas.removeIf(a -> {
@@ -136,7 +179,8 @@ public final class ArenaController {
             return false;
         });
         Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
-                enemyTypeId, enemyCount, maidCount, armWeaponId, false, null);
+                enemyTypeId, enemyCount, maidCount, armWeaponId,
+                resolveLoadout(loadoutName), false, null);
         arenas.add(arena);
         // Force-load the arena footprint before spawning combatants. Keep the
         // replacement's chunks loaded until after the new arena has claimed
@@ -167,7 +211,7 @@ public final class ArenaController {
             return false;
         });
         Arena arena = new Arena("arena-" + (nextArenaId++), level.dimension(), center,
-                null, 0, maidCount, null, true, terrain);
+                null, 0, maidCount, null, ArenaLoadout.DEFAULT, true, terrain);
         arenas.add(arena);
         arena.forceLoadChunks(level);
         arena.resetEpisode(level, "start");
@@ -328,6 +372,10 @@ public final class ArenaController {
                     .append(",\"weapon\":")
                     .append(a.armWeaponId == null ? "null"
                             : "\"" + a.armWeaponId + "\"")
+                    .append(",\"secondary\":")
+                    .append(a.secondaryWeaponId == null ? "null"
+                            : "\"" + a.secondaryWeaponId + "\"")
+                    .append(",\"loadout\":\"").append(a.loadout.id()).append("\"")
                     .append(",\"mode\":\"").append(a.movementArena ? "move" : "combat")
                     .append("\",\"terrain\":")
                     .append(a.terrain == null ? "null" : "\"" + a.terrain + "\"")
@@ -393,15 +441,20 @@ public final class ArenaController {
                 boolean movement = "move".equals(mode);
                 String terrain = obj.has("terrain") && !obj.get("terrain").isJsonNull()
                         ? obj.get("terrain").getAsString() : null;
+                String loadoutName = obj.has("loadout") && !obj.get("loadout").isJsonNull()
+                        ? obj.get("loadout").getAsString() : ArenaLoadout.DEFAULT.id();
+                ArenaLoadout loadout = ArenaLoadout.parse(loadoutName, ArenaLoadout.DEFAULT);
                 Arena arena;
                 if (movement) {
                     arena = new Arena(obj.get("id").getAsString(), dimension, center,
-                            null, 0, obj.get("maidCount").getAsInt(), null, true, terrain);
+                            null, 0, obj.get("maidCount").getAsInt(), null,
+                            ArenaLoadout.DEFAULT, true, terrain);
                 } else {
                     arena = new Arena(obj.get("id").getAsString(), dimension, center,
                             new ResourceLocation(obj.get("enemyType").getAsString()),
                             obj.get("enemyCount").getAsInt(),
-                            obj.get("maidCount").getAsInt(), armWeaponId, false, null);
+                            obj.get("maidCount").getAsInt(), armWeaponId,
+                            loadout, false, null);
                 }
                 arena.episode = obj.has("episode") ? obj.get("episode").getAsInt() : 0;
                 arenas.add(arena);
@@ -443,10 +496,12 @@ public final class ArenaController {
                         arena.commander.setEnabled(true);
                     }
                 }
-                MaidMind.LOGGER.info("[Arena {}] restored mode={} terrain={} center={} enemy={}x{} weapon={} episode={}",
+                MaidMind.LOGGER.info("[Arena {}] restored mode={} terrain={} center={} enemy={}x{} loadout={} weapon={} secondary={} episode={}",
                         arena.id, movement ? "move" : "combat", terrain, center,
-                        arena.enemyTypeId, arena.enemyCount,
-                        arena.armWeaponId == null ? "bow" : arena.armWeaponId, arena.episode);
+                        arena.enemyTypeId, arena.enemyCount, arena.loadout.id(),
+                        arena.armWeaponId == null ? "bow" : arena.armWeaponId,
+                        arena.secondaryWeaponId == null ? "none" : arena.secondaryWeaponId,
+                        arena.episode);
             }
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[Arena] failed to restore arena definitions", e);
@@ -508,11 +563,20 @@ public final class ArenaController {
         return false;
     }
 
-    /** Fixed ranged arm weapon id for this maid's arena, or null when unset/not arena-owned. */
+    /** Fixed ranged primary arm weapon id for this maid's arena, or null when unset/not arena-owned. */
     public ResourceLocation arenaArmWeaponId(EntityMaid maid) {
         if (maid == null || maid.level().isClientSide) return null;
         for (Arena arena : arenas) {
             if (arena.ownsMaid(maid)) return arena.armWeaponId;
+        }
+        return null;
+    }
+
+    /** Fixed ranged secondary weapon id configured for this maid's arena, or null. */
+    public ResourceLocation arenaSecondaryWeaponId(EntityMaid maid) {
+        if (maid == null || maid.level().isClientSide) return null;
+        for (Arena arena : arenas) {
+            if (arena.ownsMaid(maid)) return arena.secondaryWeaponId;
         }
         return null;
     }
@@ -624,6 +688,8 @@ public final class ArenaController {
         private final int enemyCount;
         private final int maidCount;
         private final ResourceLocation armWeaponId;
+        private final ResourceLocation secondaryWeaponId;
+        private final ArenaLoadout loadout;
         private final boolean movementArena;
         private final String terrain;
         private final RuleCommander commander;
@@ -675,14 +741,19 @@ public final class ArenaController {
 
         private Arena(String id, ResourceKey<Level> dimension, BlockPos center,
                       ResourceLocation enemyTypeId, int enemyCount, int maidCount,
-                      ResourceLocation armWeaponId, boolean movementArena, String terrain) {
+                      ResourceLocation armWeaponId, ArenaLoadout loadout,
+                      boolean movementArena, String terrain) {
             this.id = id;
             this.dimension = dimension;
             this.center = center;
             this.enemyTypeId = enemyTypeId;
             this.enemyCount = enemyCount;
             this.maidCount = maidCount;
-            this.armWeaponId = movementArena ? null : resolveArmWeaponId(armWeaponId);
+            this.loadout = loadout == null ? ArenaLoadout.DEFAULT : loadout;
+            this.armWeaponId = movementArena ? null
+                    : resolvePrimaryWeaponId(armWeaponId, this.loadout);
+            this.secondaryWeaponId = movementArena ? null
+                    : resolveSecondaryWeaponId(this.armWeaponId, this.loadout);
             this.movementArena = movementArena;
             this.terrain = terrain;
             CommanderScope arenaScope = new CommanderScope(id, dimension, arenaBox(), memberIds);
@@ -1268,7 +1339,8 @@ public final class ArenaController {
             double spawnSpacing = 3.5 * (HALF / 20.0);
             for (int i = 0; i < maidCount; i++) {
                 EntityMaid maid = spawnMaid(level, new Vec3(center.getX() - spawnOffset, floorY + 1,
-                        center.getZ() + (i - (maidCount - 1) / 2.0) * spawnSpacing), armWeaponId);
+                        center.getZ() + (i - (maidCount - 1) / 2.0) * spawnSpacing),
+                        armWeaponId, secondaryWeaponId);
                 if (maid != null) {
                     maidIds.add(maid.getUUID());
                     memberIds.add(maid.getUUID());
@@ -1309,8 +1381,9 @@ public final class ArenaController {
             }
             CommanderOutcomeStats.INSTANCE.onEpisodeStart(
                     id, episode, episodeStartTick, enemyMaxHealthTotal, maidMaxHealthTotal);
-            MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} weapon={}",
-                    id, episode, reason, maidCount, spawned, enemyTypeId, armWeaponId);
+            MaidMind.LOGGER.info("[Arena {}] episode {} started reason={} maids={} enemies={} type={} loadout={} weapon={} secondary={}",
+                    id, episode, reason, maidCount, spawned, enemyTypeId, loadout.id(),
+                    armWeaponId, secondaryWeaponId);
         }
     }
 
@@ -1318,24 +1391,61 @@ public final class ArenaController {
         return e instanceof Enemy || e.getType().getCategory() == MobCategory.MONSTER;
     }
 
-    /** Resolve an optional requested arm id to the default TF gun when omitted. */
-    public static ResourceLocation resolveArmWeaponId(ResourceLocation requested) {
+    /** Configured default arena/debug loadout preset; invalid values fall back to tier1. */
+    public static ArenaLoadout configuredLoadout() {
+        try {
+            return ArenaLoadout.parse(
+                    MaidMindConfig.COMMANDER_ARENA_LOADOUT.get(), ArenaLoadout.TIER1);
+        } catch (RuntimeException e) {
+            return ArenaLoadout.TIER1;
+        }
+    }
+
+    /** Resolve an explicit loadout name, or the configured default when null/empty. */
+    public static ArenaLoadout resolveLoadout(String name) {
+        if (name == null || name.trim().isEmpty()) return configuredLoadout();
+        return ArenaLoadout.parse(name, configuredLoadout());
+    }
+
+    /** Resolve an optional requested arm id to the selected loadout's primary weapon. */
+    public static ResourceLocation resolvePrimaryWeaponId(ResourceLocation requested,
+                                                           ArenaLoadout loadout) {
         if (requested != null) return requested;
+        ArenaLoadout effective = loadout == null ? configuredLoadout() : loadout;
+        if (effective == ArenaLoadout.TIER1
+                && ForgeRegistries.ITEMS.getValue(TIER1_PRIMARY_WEAPON) != null) {
+            return TIER1_PRIMARY_WEAPON;
+        }
         if (ForgeRegistries.ITEMS.getValue(DEFAULT_ARM_WEAPON) != null) {
             return DEFAULT_ARM_WEAPON;
+        }
+        if (ForgeRegistries.ITEMS.getValue(TIER1_PRIMARY_WEAPON) != null) {
+            return TIER1_PRIMARY_WEAPON;
         }
         return new ResourceLocation("minecraft", "bow");
     }
 
+    /** Resolve an optional requested arm id to the configured default primary gun. */
+    public static ResourceLocation resolveArmWeaponId(ResourceLocation requested) {
+        return resolvePrimaryWeaponId(requested, configuredLoadout());
+    }
+
     /**
-     * Secondary ranged weapon for a primary arm: the other damage-class
-     * default. A beam primary carries the normal-bullet AK-47; any non-beam
-     * primary (including an explicit bow) carries the beam rifle. Returns null
-     * when that secondary item is not registered (for example without the
-     * optional ResurrectTF jar).
+     * Tier-1 secondary for a tier-1 primary (the other tier-1 gun when the
+     * primary is the secondary itself), otherwise the legacy cross-class
+     * default. Returns null when the secondary item is not registered.
      */
-    public static ResourceLocation resolveSecondaryWeaponId(ResourceLocation primaryArmId) {
-        ResourceLocation primary = resolveArmWeaponId(primaryArmId);
+    public static ResourceLocation resolveSecondaryWeaponId(ResourceLocation primaryArmId,
+                                                             ArenaLoadout loadout) {
+        ArenaLoadout effective = loadout == null ? configuredLoadout() : loadout;
+        ResourceLocation primary = resolvePrimaryWeaponId(primaryArmId, effective);
+        if (effective == ArenaLoadout.TIER1) {
+            ResourceLocation candidate = TIER1_SECONDARY_WEAPON;
+            if (candidate.equals(primary)) candidate = TIER1_PRIMARY_WEAPON;
+            if (candidate.equals(primary)
+                    || ForgeRegistries.ITEMS.getValue(candidate) == null) return null;
+            return candidate;
+        }
         boolean beamPrimary = CommanderFeatures.weaponProfileById(primary).damageClass()
                 == CommanderFeatures.DamageClass.BEAM;
         ResourceLocation candidate = beamPrimary ? DEFAULT_NORMAL_WEAPON : DEFAULT_ARM_WEAPON;
@@ -1344,6 +1454,17 @@ public final class ArenaController {
         }
         if (ForgeRegistries.ITEMS.getValue(candidate) == null) return null;
         return candidate;
+    }
+
+    /**
+     * Secondary ranged weapon for a legacy/default primary arm: the other
+     * damage-class default. A beam primary carries the normal-bullet AK-47;
+     * any non-beam primary (including an explicit bow) carries the beam rifle.
+     * Returns null when that secondary item is not registered (for example
+     * without the optional ResurrectTF jar).
+     */
+    public static ResourceLocation resolveSecondaryWeaponId(ResourceLocation primaryArmId) {
+        return resolveSecondaryWeaponId(primaryArmId, ArenaLoadout.DEFAULT);
     }
 
     /** ITEM lookup helper for optional ResurrectTF items with a vanilla fallback. */
@@ -1358,12 +1479,27 @@ public final class ArenaController {
     }
 
     /**
-     * Fresh commander maid with an optional arena ranged arm weapon. A null
-     * arm weapon selects the default ResurrectTF beam rifle (bow if the
-     * optional jar is unavailable). The maid also receives a TF melee weapon,
-     * vanilla shield, full TF army armor, bandages, ammo for the arm, and food.
+     * Fresh commander maid with an optional arena ranged primary override.
+     * A null primary selects the configured default loadout (tier1 by default);
+     * explicit primaries keep the legacy cross-class secondary. The maid also
+     * receives a TF melee weapon, vanilla shield, full TF army armor, bandages,
+     * ammo for both ranged weapons, and food.
      */
     public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos, ResourceLocation armWeaponId) {
+        ArenaLoadout loadout = armWeaponId == null
+                ? configuredLoadout() : ArenaLoadout.DEFAULT;
+        ResourceLocation primary = resolvePrimaryWeaponId(armWeaponId, loadout);
+        return spawnMaid(level, pos, primary, resolveSecondaryWeaponId(primary, loadout));
+    }
+
+    /**
+     * Fresh commander maid with explicit primary/secondary ranged weapons and
+     * the rest of the TF loadout (tempered sword, shield, army armor, bandages,
+     * matching ammo and golden apples).
+     */
+    public static EntityMaid spawnMaid(ServerLevel level, Vec3 pos,
+                                       ResourceLocation primaryArmId,
+                                       ResourceLocation secondaryArmId) {
         EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(
                 new ResourceLocation("touhou_little_maid", "maid"));
         if (type == null) return null;
@@ -1378,7 +1514,7 @@ public final class ArenaController {
         // ResurrectTF has no shield item id; keep the vanilla shield.
         maid.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
         List<String> armorIds = equipArmyArmor(maid);
-        ResourceLocation effectiveArm = resolveArmWeaponId(armWeaponId);
+        ResourceLocation effectiveArm = resolvePrimaryWeaponId(primaryArmId, configuredLoadout());
         Item armWeapon = ForgeRegistries.ITEMS.getValue(effectiveArm);
         if (armWeapon == null) {
             MaidMind.LOGGER.warn("[Arena] unknown arm weapon id {}, falling back to bow",
@@ -1386,7 +1522,8 @@ public final class ArenaController {
             effectiveArm = new ResourceLocation("minecraft", "bow");
             armWeapon = Items.BOW;
         }
-        ResourceLocation secondaryArm = resolveSecondaryWeaponId(effectiveArm);
+        ResourceLocation secondaryArm = secondaryArmId;
+        if (secondaryArm != null && secondaryArm.equals(effectiveArm)) secondaryArm = null;
         var inv = maid.getMaidInv();
         int appleSlot = Math.max(0, inv.getSlots() - 1);
         int bandageSlot = Math.max(0, appleSlot - 1);

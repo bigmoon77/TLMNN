@@ -187,3 +187,7 @@ configuration pins to `run/`:
 ## Observed enemy hit damage (v5 risk features)
 
 `CommanderOutcomeStats` also keeps a bounded per-enemy-type aggregate of damage received per landed hit by registered arena maids, attributed to the attacking enemy entity type. The snapshot exposes it as `enemyDamageTaken` entries with `enemyType`, `hits`, `mean`, and `max`. `CommanderFeatures` reads this via `enemyDamageStatsFor(enemyType)` to populate enemy `observedMeanDamage` / `observedMaxDamage` and the effective `meleeDamage` used for cell `approachRisk` and `lethalRisk`. This is observation-only and does not change orders or rewards.
+
+## Destination spread telemetry
+
+`commander_stats.json` also exposes cumulative `roleDestinationSpread` entries per role (`engage_melee`, `engage_ranged`, `defend`, `heal`, `move`, `guard`, `retreat`, `rally_hold`) counting issued orders with a destination and reporting `meanOffsetX/Z`, `stdOffsetX/Z`, and `rmsOffset` of the horizontal destination minus the maid position at issue time. It is diagnostic only and does not affect orders or rewards; per-run values are obtained by differencing snapshots before and after a measurement phase.
