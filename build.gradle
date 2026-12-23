@@ -58,6 +58,7 @@ minecraft {
 
         server {
             args '--nogui'
+            jvmArgs '-Xmx1400m'
         }
 
         gameTestServer {

@@ -61,7 +61,9 @@ public final class NeuralCommander2 {
     private double explorationTemperature;
     /** When exploration is enabled, append RL trajectory rows per decision. */
     private boolean trajectoryLogging;
-    private final java.util.Random explorationRandom = new java.util.Random();
+    private java.util.Random explorationRandom = new java.util.Random();
+    /** Optional deterministic exploration seed (-1 = default time-seeded random). */
+    private long explorationSeed = -1L;
 
     private String[] roles = new String[0];
     private String schema = CommanderNn2Features.SCHEMA;
@@ -91,6 +93,7 @@ public final class NeuralCommander2 {
     public String weightsFile() { return weightsFile; }
     public double explorationEpsilon() { return explorationEpsilon; }
     public double explorationTemperature() { return explorationTemperature; }
+    public long explorationSeed() { return explorationSeed; }
     public boolean trajectoryLogging() { return trajectoryLogging; }
 
     /** Select the decision interval and weights file used on the next enable. */
@@ -116,6 +119,18 @@ public final class NeuralCommander2 {
      */
     public void configure(int decisionIntervalTicks, String weightsFile,
                           double explorationEpsilon, double explorationTemperature) {
+        configure(decisionIntervalTicks, weightsFile, explorationEpsilon,
+                explorationTemperature, -1L);
+    }
+
+    /**
+     * Same as the four-argument configure, with an optional deterministic
+     * seed for the exploration RNG (negative keeps the default time-seeded
+     * stream). Used to pair collection seeds across experiment arms.
+     */
+    public void configure(int decisionIntervalTicks, String weightsFile,
+                          double explorationEpsilon, double explorationTemperature,
+                          long explorationSeed) {
         this.decisionIntervalTicks = Math.max(1, decisionIntervalTicks);
         this.weightsFile = weightsFile == null || weightsFile.isBlank()
                 ? DEFAULT_WEIGHTS_FILE : weightsFile;
@@ -124,6 +139,10 @@ public final class NeuralCommander2 {
                 ? Math.max(0.0, Math.min(10.0, explorationTemperature)) : 0.0;
         this.trajectoryLogging = this.explorationEpsilon > 0.0
                 || this.explorationTemperature > 0.0;
+        this.explorationSeed = explorationSeed;
+        if (explorationSeed >= 0L) {
+            this.explorationRandom = new java.util.Random(explorationSeed);
+        }
     }
 
     public boolean setEnabled(boolean enabled) {

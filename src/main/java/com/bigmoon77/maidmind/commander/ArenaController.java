@@ -280,6 +280,19 @@ public final class ArenaController {
 
     public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile,
                                      double explorationEpsilon, double explorationTemperature) {
+        return setNeural2Enabled(enabled, decisionIntervalTicks, weightsFile,
+                explorationEpsilon, explorationTemperature, -1L);
+    }
+
+    /**
+     * Enable NN2 on every combat arena. When {@code explorationSeed >= 0},
+     * each arena's scoped exploration RNG is seeded deterministically
+     * ({@code seed + combatArenaIndex * 1000003}) so arms can pair collection
+     * seeds; negative keeps the default time-seeded stream.
+     */
+    public boolean setNeural2Enabled(boolean enabled, int decisionIntervalTicks, String weightsFile,
+                                     double explorationEpsilon, double explorationTemperature,
+                                     long explorationSeed) {
         if (!enabled) {
             for (Arena arena : arenas) {
                 if (!arena.movementArena) arena.neuralCommander.setEnabled(false);
@@ -288,10 +301,14 @@ public final class ArenaController {
             return true;
         }
         boolean ok = true;
+        int combatIndex = 0;
         for (Arena arena : arenas) {
             if (arena.movementArena) continue;
+            long arenaSeed = explorationSeed >= 0L
+                    ? explorationSeed + combatIndex * 1_000_003L : -1L;
+            combatIndex++;
             arena.neuralCommander.configure(decisionIntervalTicks, weightsFile,
-                    explorationEpsilon, explorationTemperature);
+                    explorationEpsilon, explorationTemperature, arenaSeed);
             if (!arena.neuralCommander.setEnabled(true)) {
                 ok = false;
                 break;
