@@ -131,7 +131,15 @@ public final class CommanderDebugCommand {
                                                                                 IntegerArgumentType.getInteger(ctx, "decisionTicks"),
                                                                                 StringArgumentType.getString(ctx, "weightsFile"),
                                                                                 DoubleArgumentType.getDouble(ctx, "explorationEpsilon"),
-                                                                                DoubleArgumentType.getDouble(ctx, "explorationTemperature"))))))))
+                                                                                DoubleArgumentType.getDouble(ctx, "explorationTemperature")))
+                                                                        .then(Commands.argument("explorationSeed",
+                                                                                        LongArgumentType.longArg(0L))
+                                                                                .executes(ctx -> autoNn2(ctx.getSource(),
+                                                                                        IntegerArgumentType.getInteger(ctx, "decisionTicks"),
+                                                                                        StringArgumentType.getString(ctx, "weightsFile"),
+                                                                                        DoubleArgumentType.getDouble(ctx, "explorationEpsilon"),
+                                                                                        DoubleArgumentType.getDouble(ctx, "explorationTemperature"),
+                                                                                        LongArgumentType.getLong(ctx, "explorationSeed")))))))))
                                 .then(Commands.literal("tf")
                                         .executes(ctx -> autoTf(ctx.getSource(),
                                                 TransformerCommander.DEFAULT_DECISION_INTERVAL_TICKS,
@@ -526,6 +534,13 @@ public final class CommanderDebugCommand {
 
     private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile,
                                double explorationEpsilon, double explorationTemperature) {
+        return autoNn2(source, decisionTicks, weightsFile, explorationEpsilon,
+                explorationTemperature, -1L);
+    }
+
+    private static int autoNn2(CommandSourceStack source, int decisionTicks, String weightsFile,
+                               double explorationEpsilon, double explorationTemperature,
+                               long explorationSeed) {
         RuleCommander.INSTANCE.setEnabled(false);
         NeuralCommander.INSTANCE.setEnabled(false);
         boolean ok;
@@ -533,12 +548,13 @@ public final class CommanderDebugCommand {
         TransformerCommander.INSTANCE.setEnabled(false);
         if (ArenaController.INSTANCE.isActive()) {
             ok = ArenaController.INSTANCE.setNeural2Enabled(
-                    true, decisionTicks, weightsFile, explorationEpsilon, explorationTemperature);
+                    true, decisionTicks, weightsFile, explorationEpsilon,
+                    explorationTemperature, explorationSeed);
             decisions = -1;
         } else {
             NeuralCommander2.INSTANCE.setEnabled(false);
             NeuralCommander2.INSTANCE.configure(decisionTicks, weightsFile,
-                    explorationEpsilon, explorationTemperature);
+                    explorationEpsilon, explorationTemperature, explorationSeed);
             ok = NeuralCommander2.INSTANCE.setEnabled(true);
             decisions = NeuralCommander2.INSTANCE.decisionIndex();
         }
@@ -549,7 +565,8 @@ public final class CommanderDebugCommand {
                     "[NeuralCommander2] enabled=true decisions=" + decisionCount
                             + " interval=" + decisionTicks + " weights=" + weightsFile
                             + " explorationEpsilon=" + explorationEpsilon
-                            + " explorationTemperature=" + explorationTemperature), false);
+                            + " explorationTemperature=" + explorationTemperature
+                            + " explorationSeed=" + explorationSeed), false);
             return 1;
         }
         source.sendFailure(Component.literal(

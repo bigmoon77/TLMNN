@@ -30,6 +30,7 @@ FEATURE_SCHEMA_V3 = "commander_nn2_v3"
 FEATURE_SCHEMA_V4 = "commander_nn2_v4"
 FEATURE_SCHEMA_V5 = "commander_nn2_v5"
 FEATURE_SCHEMA_V6 = "commander_nn2_v6"
+FEATURE_SCHEMA_V5_UNITVEC = "commander_nn2_v5_unitvec"
 FEATURE_SCHEMA = FEATURE_SCHEMA_V6
 FEATURE_NAMES = [
     "health_ratio",
@@ -111,8 +112,8 @@ FEATURE_NAMES = [
     "targeted_by_enemy_count",
     "nearest_enemy_height_diff",
     "target_height_diff",
-    "target_rel_x",
-    "target_rel_z",
+    "target_unit_x",
+    "target_unit_z",
     "target_dist",
     "squad_slot",
     "squad_slot_sin",
@@ -162,6 +163,9 @@ OUTCOME_FEATURE_NAMES = [
 OUTCOME_FEATURE_COUNT = len(OUTCOME_FEATURE_NAMES)
 V6_FEATURE_NAMES = V5_FEATURE_NAMES + OUTCOME_FEATURE_NAMES
 V6_FEATURE_COUNT = len(V6_FEATURE_NAMES)
+UNITVEC_EXTRA_NAMES = ["target_dist_inv", "target_dist_log"]
+V5_UNITVEC_FEATURE_NAMES = V5_FEATURE_NAMES + UNITVEC_EXTRA_NAMES
+V5_UNITVEC_FEATURE_COUNT = len(V5_UNITVEC_FEATURE_NAMES)
 DAMAGE_SCALE = 24.0
 CANONICAL_ROLES = [
     "engage",
@@ -753,13 +757,54 @@ def is_lethal_melee_record(record: dict, min_melee_damage: float = 100.0) -> boo
     return False
 
 
+def unitvec_transform(record: dict, maid: dict, base_features: list[float]):
+    """案2: replace base[79]/[80] with the horizontal direction unit vector
+    recomputed from raw positions, and return the appended distance
+    transforms [1/(1+d), log(1+d)/log(33)] with exact 3D d. Mirrors
+    CommanderNn2Features.build/buildUnitVecExtra. The no-target sentinel
+    (0.5, 0.5, target_dist=1) keeps d=32 sentinel values."""
+    sentinel = (len(base_features) > 81 and base_features[79] == 0.5
+                and base_features[80] == 0.5 and base_features[81] == 1.0)
+    pos = maid.get("pos") or [0.0, 0.0, 0.0]
+    target = None
+    enemies = record.get("enemyFeatures") or []
+    target_uuid = record.get("target")
+    for enemy in enemies:
+        if target_uuid is not None and enemy.get("uuid") == target_uuid:
+            target = enemy
+            break
+    if target is None and enemies and not sentinel:
+        def _dist2(enemy):
+            ep = enemy.get("pos") or [0.0, 0.0, 0.0]
+            return sum((float(ep[i]) - float(pos[i])) ** 2 for i in range(3))
+        target = min(enemies, key=_dist2)
+    if sentinel or target is None or not target.get("pos"):
+        return [1.0 / 33.0, 1.0]
+    ep = target["pos"]
+    dx = float(ep[0]) - float(pos[0])
+    dy = float(ep[1]) - float(pos[1])
+    dz = float(ep[2]) - float(pos[2])
+    horizontal = math.sqrt(dx * dx + dz * dz)
+    if horizontal > 1.0e-9:
+        base_features[79] = clamp01(0.5 + 0.5 * dx / horizontal)
+        base_features[80] = clamp01(0.5 + 0.5 * dz / horizontal)
+    else:
+        base_features[79] = 0.5
+        base_features[80] = 0.5
+    d = math.sqrt(dx * dx + dy * dy + dz * dz)
+    return [1.0 / (1.0 + d), clamp01(math.log1p(d) / math.log(33.0))]
+
+
 def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V6,
                    exclude_min_melee_damage: float = 0.0):
     if schema not in (FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5,
-                      FEATURE_SCHEMA_V6):
+                      FEATURE_SCHEMA_V6, FEATURE_SCHEMA_V5_UNITVEC):
         raise ValueError(f"unsupported schema: {schema}")
-    use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6)
-    use_risk = schema in (FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6)
+    use_history = schema in (FEATURE_SCHEMA_V4, FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6,
+                             FEATURE_SCHEMA_V5_UNITVEC)
+    use_risk = schema in (FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6,
+                          FEATURE_SCHEMA_V5_UNITVEC)
+    use_unitvec = schema == FEATURE_SCHEMA_V5_UNITVEC
     use_outcome = schema == FEATURE_SCHEMA_V6
     role_counts = Counter()
     skipped_no_materials = 0
@@ -794,10 +839,14 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V6,
                     skipped_no_materials += 1
                 else:
                     features = list(base_features)
+                    unitvec_extra = (unitvec_transform(record, maid, features)
+                                     if use_unitvec else None)
                     if use_history:
                         features.extend(history_features)
                     if use_risk:
                         features.extend(build_risk_features(record, maid))
+                    if use_unitvec:
+                        features.extend(unitvec_extra)
                     if use_outcome:
                         features.extend(build_outcome_features(record, maid))
                     dx, dz, use_dest = destination_label(record, maid, role)
@@ -812,7 +861,9 @@ def export_dataset(trajectory_path: Path, schema: str = FEATURE_SCHEMA_V6,
                     history_states[maid_id] = _update_history_state(
                         state, record, maid, base_features)
     present_roles = [role for role in CANONICAL_ROLES if role_counts.get(role, 0) > 0]
-    if use_outcome:
+    if use_unitvec:
+        feature_names = V5_UNITVEC_FEATURE_NAMES
+    elif use_outcome:
         feature_names = V6_FEATURE_NAMES
     elif use_risk:
         feature_names = V5_FEATURE_NAMES
@@ -841,7 +892,8 @@ def main():
     parser.add_argument("--trajectory", default="run/commander_trajectory.jsonl")
     parser.add_argument("--output", default="run/commander_nn2_v6_dataset.json")
     parser.add_argument("--schema", choices=[FEATURE_SCHEMA_V3, FEATURE_SCHEMA_V4,
-                                             FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6],
+                                             FEATURE_SCHEMA_V5, FEATURE_SCHEMA_V6,
+                                             FEATURE_SCHEMA_V5_UNITVEC],
                         default=FEATURE_SCHEMA_V6)
     parser.add_argument("--exclude-min-melee-damage", type=float, default=0.0,
                         help="skip trajectory decisions against enemies with effective melee damage >= this value "

@@ -61,13 +61,65 @@ public final class NeuralCommander2 {
     private double explorationTemperature;
     /** When exploration is enabled, append RL trajectory rows per decision. */
     private boolean trajectoryLogging;
-    private final java.util.Random explorationRandom = new java.util.Random();
+    private java.util.Random explorationRandom = new java.util.Random();
+    /** Optional deterministic exploration seed (-1 = default time-seeded random). */
+    private long explorationSeed = -1L;
 
     private String[] roles = new String[0];
     private String schema = CommanderNn2Features.SCHEMA;
     private int inputFeatureCount = CommanderNn2Features.FEATURE_COUNT;
     /** Ablation checkpoints trained with the v4 history block 85-100 permanently zeroed. */
     private boolean zeroHistoryInputs;
+    /** Ablation: ban engage as fallback when engage-ranged is ineligible. */
+    private boolean pureFallbackBan;
+    /** Design A: engage banned by default, allowed in short bursts after ammo-out. */
+    private boolean conditionalEngageAllow;
+    private final java.util.Map<String, CondAllowState> condAllowStates =
+            new java.util.HashMap<>();
+    /**
+     * Domain-preserving stall-breaker: keep engage banned by default and allow
+     * a bounded melee burst only after observable ranged stagnation. Absent
+     * flag leaves all inference behavior byte-identical to the base weights.
+     */
+    private boolean stallBreakEngage;
+    private String stallTriggerMode = "zero_damage_while_ranged";
+    private int stallStagnationDecisions = 2;
+    private int stallBurstDecisions = 4;
+    private int stallCooldownDecisions = 8;
+    private int stallMaxEngageDecisionsPerEpisode = 8;
+    private double stallMinMaidHpFraction = 0.4;
+    private double stallMaxTargetDistance = 24.0;
+    private boolean stallAbortOnMaidHpDrop = true;
+    private double stallEngageLogitBonus = 30.0;
+    private final java.util.Map<String, StallBreakState> stallBreakStates =
+            new java.util.HashMap<>();
+    /** Optional dense-centroid prototype role head (weights flag). When
+     * present, role logits are cosine similarities between the standardized
+     * raw feature vector (order/history blocks zeroed) and per-role
+     * prototypes, replacing the NN role head. Destination head unchanged. */
+    private double[] protoMean;
+    private double[] protoStd;
+    private double[][] protoVectors;
+
+    private static final class CondAllowState {
+        boolean seenRangedWeapon;
+        int burstRemaining;
+        int cooldownRemaining;
+    }
+
+    /** Per-slot episode state for the stall-breaker. Server thread only. */
+    private static final class StallBreakState {
+        int episode = Integer.MIN_VALUE;
+        String lastRole;
+        int zeroDamageStreak;
+        UUID lastTargetUuid;
+        float lastTargetHealth;
+        int targetHpStallStreak;
+        double lastMaidHp = Double.NaN;
+        int burstRemaining;
+        int cooldownRemaining;
+        int engageDecisionsUsed;
+    }
     private int[] hiddenLayers = new int[0];
     private int roleCount;
     private double[][][] layerWeights = new double[0][][];
@@ -91,6 +143,7 @@ public final class NeuralCommander2 {
     public String weightsFile() { return weightsFile; }
     public double explorationEpsilon() { return explorationEpsilon; }
     public double explorationTemperature() { return explorationTemperature; }
+    public long explorationSeed() { return explorationSeed; }
     public boolean trajectoryLogging() { return trajectoryLogging; }
 
     /** Select the decision interval and weights file used on the next enable. */
@@ -116,6 +169,18 @@ public final class NeuralCommander2 {
      */
     public void configure(int decisionIntervalTicks, String weightsFile,
                           double explorationEpsilon, double explorationTemperature) {
+        configure(decisionIntervalTicks, weightsFile, explorationEpsilon,
+                explorationTemperature, -1L);
+    }
+
+    /**
+     * Same as the four-argument configure, with an optional deterministic
+     * seed for the exploration RNG (negative keeps the default time-seeded
+     * stream). Used to pair collection seeds across experiment arms.
+     */
+    public void configure(int decisionIntervalTicks, String weightsFile,
+                          double explorationEpsilon, double explorationTemperature,
+                          long explorationSeed) {
         this.decisionIntervalTicks = Math.max(1, decisionIntervalTicks);
         this.weightsFile = weightsFile == null || weightsFile.isBlank()
                 ? DEFAULT_WEIGHTS_FILE : weightsFile;
@@ -124,6 +189,10 @@ public final class NeuralCommander2 {
                 ? Math.max(0.0, Math.min(10.0, explorationTemperature)) : 0.0;
         this.trajectoryLogging = this.explorationEpsilon > 0.0
                 || this.explorationTemperature > 0.0;
+        this.explorationSeed = explorationSeed;
+        if (explorationSeed >= 0L) {
+            this.explorationRandom = new java.util.Random(explorationSeed);
+        }
     }
 
     public boolean setEnabled(boolean enabled) {
@@ -164,6 +233,7 @@ public final class NeuralCommander2 {
             schema = root.has("schema")
                     ? root.get("schema").getAsString() : CommanderNn2Features.SCHEMA;
             inputFeatureCount = switch (schema) {
+                case CommanderNn2Features.SCHEMA_V5_UNITVEC -> CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC;
                 case CommanderNn2Features.SCHEMA_V6 -> CommanderNn2Features.FEATURE_COUNT_V6;
                 case CommanderNn2Features.SCHEMA_V5 -> CommanderNn2Features.FEATURE_COUNT_V5;
                 case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
@@ -171,6 +241,80 @@ public final class NeuralCommander2 {
             };
             zeroHistoryInputs = root.has("zero_history_inputs")
                     && root.get("zero_history_inputs").getAsBoolean();
+            pureFallbackBan = root.has("pure_fallback_ban")
+                    && root.get("pure_fallback_ban").isJsonPrimitive()
+                    && root.get("pure_fallback_ban").getAsJsonPrimitive().isBoolean()
+                    && root.get("pure_fallback_ban").getAsBoolean();
+            conditionalEngageAllow = root.has("conditional_engage_allow")
+                    && root.get("conditional_engage_allow").isJsonPrimitive()
+                    && root.get("conditional_engage_allow").getAsJsonPrimitive().isBoolean()
+                    && root.get("conditional_engage_allow").getAsBoolean();
+            condAllowStates.clear();
+            stallBreakEngage = false;
+            stallTriggerMode = "zero_damage_while_ranged";
+            stallStagnationDecisions = 2;
+            stallBurstDecisions = 4;
+            stallCooldownDecisions = 8;
+            stallMaxEngageDecisionsPerEpisode = 8;
+            stallMinMaidHpFraction = 0.4;
+            stallMaxTargetDistance = 24.0;
+            stallAbortOnMaidHpDrop = true;
+            stallEngageLogitBonus = 30.0;
+            stallBreakStates.clear();
+            if (root.has("stall_break_engage")
+                    && root.get("stall_break_engage").isJsonObject()) {
+                JsonObject stall = root.getAsJsonObject("stall_break_engage");
+                stallBreakEngage = !stall.has("enabled")
+                        || stall.get("enabled").getAsBoolean();
+                if (stall.has("trigger_mode")) {
+                    stallTriggerMode = stall.get("trigger_mode").getAsString();
+                }
+                if (!stallTriggerMode.equals("zero_damage_while_ranged")
+                        && !stallTriggerMode.equals("target_hp_stall")) {
+                    throw new IllegalStateException(
+                            "unknown stall_break_engage trigger_mode " + stallTriggerMode);
+                }
+                if (stall.has("stagnation_decisions")) {
+                    stallStagnationDecisions = Math.max(1,
+                            stall.get("stagnation_decisions").getAsInt());
+                }
+                if (stall.has("burst_decisions")) {
+                    stallBurstDecisions = Math.max(1,
+                            stall.get("burst_decisions").getAsInt());
+                }
+                if (stall.has("cooldown_decisions")) {
+                    stallCooldownDecisions = Math.max(0,
+                            stall.get("cooldown_decisions").getAsInt());
+                }
+                if (stall.has("max_engage_decisions_per_episode")) {
+                    stallMaxEngageDecisionsPerEpisode = Math.max(0,
+                            stall.get("max_engage_decisions_per_episode").getAsInt());
+                }
+                if (stall.has("min_maid_hp_fraction")) {
+                    stallMinMaidHpFraction = Math.max(0.0, Math.min(1.0,
+                            stall.get("min_maid_hp_fraction").getAsDouble()));
+                }
+                if (stall.has("max_target_distance")) {
+                    stallMaxTargetDistance = Math.max(0.0,
+                            stall.get("max_target_distance").getAsDouble());
+                }
+                if (stall.has("abort_on_maid_hp_drop")) {
+                    stallAbortOnMaidHpDrop = stall.get("abort_on_maid_hp_drop").getAsBoolean();
+                }
+                if (stall.has("engage_logit_bonus")) {
+                    stallEngageLogitBonus = stall.get("engage_logit_bonus").getAsDouble();
+                }
+            }
+            protoMean = null;
+            protoStd = null;
+            protoVectors = null;
+            if (root.has("prototype_role_head")
+                    && root.get("prototype_role_head").isJsonObject()) {
+                JsonObject proto = root.getAsJsonObject("prototype_role_head");
+                protoMean = vector(proto.getAsJsonArray("mean"));
+                protoStd = vector(proto.getAsJsonArray("std"));
+                protoVectors = matrix(proto.getAsJsonArray("prototypes"));
+            }
             int declaredInput = root.has("input_dim") ? root.get("input_dim").getAsInt()
                     : inputFeatureCount;
             if (declaredInput != inputFeatureCount) {
@@ -227,11 +371,27 @@ public final class NeuralCommander2 {
             for (double[] row : wd) {
                 if (row.length != roleCount * 2) throw new IllegalStateException("Wd dim mismatch");
             }
+            if (protoVectors != null && (protoMean.length != inputFeatureCount
+                    || protoStd.length != inputFeatureCount
+                    || protoVectors.length != roleCount)) {
+                throw new IllegalStateException("prototype role head dimension mismatch");
+            }
+            for (double[] row : protoVectors == null ? new double[0][] : protoVectors) {
+                if (row.length != inputFeatureCount) {
+                    throw new IllegalStateException("prototype row dim mismatch");
+                }
+            }
             MaidMind.LOGGER.info(
                     "[NeuralCommander2] weights loaded: file={} schema={} inputs={} hidden={} "
-                            + "roles={} zeroHistoryInputs={}",
+                            + "roles={} zeroHistoryInputs={} pureFallbackBan={} "
+                            + "conditionalEngageAllow={} prototypeRoleHead={} "
+                            + "stallBreakEngage={} stallMode={} stallStagnation={} "
+                            + "stallBurst={} stallCooldown={} stallEpisodeCap={}",
                     weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles),
-                    zeroHistoryInputs);
+                    zeroHistoryInputs, pureFallbackBan, conditionalEngageAllow,
+                    protoVectors != null, stallBreakEngage, stallTriggerMode,
+                    stallStagnationDecisions, stallBurstDecisions, stallCooldownDecisions,
+                    stallMaxEngageDecisionsPerEpisode);
             return true;
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
@@ -310,10 +470,12 @@ public final class NeuralCommander2 {
         long recordDecisionIndex = decisionIndex;
         List<MaidTrajectory> trajectoryRows = trajectoryLogging ? new ArrayList<>() : null;
         CommanderOutcomeStats.INSTANCE.beginDecision(scopeId, decisionIndex, now);
-        for (EntityMaid maid : maids) {
+        for (int maidIndex = 0; maidIndex < maids.size(); maidIndex++) {
+            EntityMaid maid = maids.get(maidIndex);
             try {
                 MaidTrajectory row = issueForMaid(
-                        maid, maids, enemies, squadTarget, decisionFeatures, now);
+                        maid, maidIndex, scopeId, maids, enemies, squadTarget,
+                        decisionFeatures, now);
                 if (trajectoryRows != null && row != null) trajectoryRows.add(row);
             } catch (RuntimeException e) {
                 MaidMind.LOGGER.warn("[NeuralCommander2] decision failed for maid {}: {}",
@@ -371,7 +533,8 @@ public final class NeuralCommander2 {
         }
     }
 
-    private MaidTrajectory issueForMaid(EntityMaid maid, List<EntityMaid> maids,
+    private MaidTrajectory issueForMaid(EntityMaid maid, int maidIndex, String scopeId,
+                              List<EntityMaid> maids,
                               List<LivingEntity> enemies, LivingEntity squadTarget,
                               CommanderFeatures.DecisionFeatures decisionFeatures, long now) {
         long maidStart = System.nanoTime();
@@ -384,6 +547,7 @@ public final class NeuralCommander2 {
         }
         boolean usesHistory = inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4
                 || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC
                 || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6;
         CommanderNn2History.Snapshot history = null;
         if (usesHistory) {
@@ -399,6 +563,11 @@ public final class NeuralCommander2 {
         if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6) {
             x = CommanderNn2Features.appendV6(baseX, history.features, riskFeatures,
                     outcome.features);
+        } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC) {
+            double[] unitVecExtra = CommanderNn2Features.buildUnitVecExtra(
+                    maid, enemies, featureTargetUuid);
+            x = CommanderNn2Features.appendV5UnitVec(
+                    baseX, history.features, riskFeatures, unitVecExtra);
         } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5) {
             x = CommanderNn2Features.appendV5(baseX, history.features, riskFeatures);
         } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4) {
@@ -429,10 +598,31 @@ public final class NeuralCommander2 {
             h = next;
         }
         double[] logits = new double[roleCount];
-        for (int r = 0; r < roleCount; r++) {
-            double sum = br[r];
-            for (int j = 0; j < h.length; j++) sum += h[j] * wr[j][r];
-            logits[r] = sum;
+        if (protoVectors != null) {
+            // Dense-centroid prototype role head: standardize raw features
+            // with order (63:71) and history (85:101) blocks zeroed exactly
+            // as in the offline validation, L2-normalize, cosine vs
+            // per-role prototypes (already L2-normalized).
+            double[] v = new double[protoMean.length];
+            double norm = 0.0;
+            for (int i = 0; i < protoMean.length; i++) {
+                double xi = (i >= 63 && i < 71) || (i >= 85 && i < 101) ? 0.0 : x[i];
+                v[i] = (xi - protoMean[i]) / protoStd[i];
+                norm += v[i] * v[i];
+            }
+            norm = Math.sqrt(norm);
+            if (norm < 1e-12) norm = 1.0;
+            for (int r = 0; r < roleCount; r++) {
+                double sum = 0.0;
+                for (int i = 0; i < protoMean.length; i++) sum += (v[i] / norm) * protoVectors[r][i];
+                logits[r] = sum;
+            }
+        } else {
+            for (int r = 0; r < roleCount; r++) {
+                double sum = br[r];
+                for (int j = 0; j < h.length; j++) sum += h[j] * wr[j][r];
+                logits[r] = sum;
+            }
         }
         Integer[] order = new Integer[roleCount];
         for (int r = 0; r < roleCount; r++) order[r] = r;
@@ -443,9 +633,49 @@ public final class NeuralCommander2 {
         LivingEntity target = nearestEnemy(maid, enemies);
         if (target == null) target = squadTarget;
 
+        // Pure fallback-ban ablation: when engage-ranged is ineligible and
+        // engage is not the overall top-logit role (first max in roles
+        // order, matching np.argmax tie handling), engage is excluded so a
+        // masked ranged choice cannot fall back to melee. If ranged is
+        // eligible or engage is top-logit, behavior is unchanged.
+        int topRole = 0;
+        for (int r = 1; r < roleCount; r++) {
+            if (logits[r] > logits[topRole]) topRole = r;
+        }
+        boolean rangedEligible = roleAllowed("engage-ranged", mask, target) && target != null;
+        boolean banEngageFallback = pureFallbackBan && !rangedEligible
+                && !"engage".equals(roles[topRole]);
+        boolean condEngageAllowed = false;
+        boolean stallBreakAllowed = false;
+        if (stallBreakEngage) {
+            stallBreakAllowed = updateStallBreakState(
+                    maid, maidIndex, scopeId, maids, mask, target,
+                    livingEnemies, now, history);
+            int engageIndex = roleIndex("engage");
+            if (stallBreakAllowed && engageIndex >= 0) {
+                logits[engageIndex] += stallEngageLogitBonus;
+                java.util.Arrays.sort(order,
+                        (a, b) -> Double.compare(logits[b], logits[a]));
+            }
+        } else if (conditionalEngageAllow) {
+            condEngageAllowed = updateCondAllowState(
+                    maid, maidIndex, scopeId, maids, mask, target, livingEnemies);
+            int engageIndex = roleIndex("engage");
+            if (condEngageAllowed && engageIndex >= 0) {
+                // Undo the br[engage] -= 30 penalty baked into the weights so
+                // engage competes normally during the allowance burst.
+                logits[engageIndex] += 30.0;
+                java.util.Arrays.sort(order,
+                        (a, b) -> Double.compare(logits[b], logits[a]));
+            }
+        }
         List<Integer> allowedRoles = new ArrayList<>();
         for (int index : order) {
             String role = roles[index];
+            if (banEngageFallback && role.equals("engage")) continue;
+            if (stallBreakEngage && !stallBreakAllowed && role.equals("engage")) continue;
+            if (conditionalEngageAllow && !condEngageAllowed
+                    && role.equals("engage")) continue;
             if (!roleAllowed(role, mask, target)) continue;
             // engage/engage-ranged need a live target; otherwise treat as masked.
             if ((role.equals("engage") || role.equals("engage-ranged")) && target == null) continue;
@@ -577,6 +807,9 @@ public final class NeuralCommander2 {
             CommanderNn2History.recordDecision(maid, role, effective.destination(),
                     now, livingEnemies, baseX);
         }
+        if (stallBreakEngage) {
+            recordStallBreakRole(scopeId, maidIndex, role);
+        }
 
         timingMaidDecisions++;
         timingFeatureNanos += Math.max(0L, featureNanos);
@@ -586,6 +819,224 @@ public final class NeuralCommander2 {
                 baseX, riskFeatures, outcome, history, explored,
                 allowedRoleNames, chosenLogprob, destinationMean, destOffsets,
                 destinationLogprob, explorationTemperature);
+    }
+
+    private static void resetStallBreakEpisode(StallBreakState state, int episode) {
+        state.episode = episode;
+        state.lastRole = null;
+        state.zeroDamageStreak = 0;
+        state.lastTargetUuid = null;
+        state.lastTargetHealth = 0.0F;
+        state.targetHpStallStreak = 0;
+        state.lastMaidHp = Double.NaN;
+        state.burstRemaining = 0;
+        state.cooldownRemaining = 0;
+        state.engageDecisionsUsed = 0;
+    }
+
+    /**
+     * Bounded stall-breaker state machine keyed by scope + maid slot and reset
+     * on each arena episode. Engage stays banned unless a short burst is
+     * started by observable stagnation; every burst is capped and followed by
+     * a cooldown, and total engage decisions per episode cannot exceed
+     * {@link #stallMaxEngageDecisionsPerEpisode}. Returns whether engage is
+     * allowed on this decision.
+     */
+    private boolean updateStallBreakState(EntityMaid maid, int maidIndex,
+                                          String scopeId, List<EntityMaid> maids,
+                                          CommanderFeatures.ActionMask mask,
+                                          LivingEntity target, int livingEnemies,
+                                          long now, CommanderNn2History.Snapshot history) {
+        String key = scopeId + ":" + maidIndex;
+        StallBreakState state = stallBreakStates.computeIfAbsent(
+                key, k -> new StallBreakState());
+        int episode = ArenaController.INSTANCE.episodeFor(maid);
+        if (state.episode != episode) {
+            resetStallBreakEpisode(state, episode);
+        }
+        double hpFraction = maid.getMaxHealth() > 0.0F
+                ? maid.getHealth() / maid.getMaxHealth() : 0.0;
+        boolean hadMaidHpDrop = !Double.isNaN(state.lastMaidHp)
+                && maid.getHealth() < state.lastMaidHp - 1e-4;
+        state.lastMaidHp = maid.getHealth();
+        if (livingEnemies <= 0 || target == null) {
+            state.lastRole = null;
+            state.zeroDamageStreak = 0;
+            state.lastTargetUuid = null;
+            state.targetHpStallStreak = 0;
+            state.burstRemaining = 0;
+            state.cooldownRemaining = 0;
+            return false;
+        }
+        double distance = Math.sqrt(maid.distanceToSqr(target));
+        double dealt = history == null ? 0.0 : history.damageDealtSinceLastDecision;
+        if (state.lastRole == null || dealt > 1e-6) {
+            state.zeroDamageStreak = 0;
+        } else {
+            state.zeroDamageStreak++;
+        }
+        UUID targetUuid = target.getUUID();
+        float targetHealth = target.getHealth();
+        if (state.lastTargetUuid != null && state.lastTargetUuid.equals(targetUuid)
+                && targetHealth >= state.lastTargetHealth - 1e-4F) {
+            state.targetHpStallStreak++;
+        } else {
+            state.targetHpStallStreak = 0;
+        }
+        state.lastTargetUuid = targetUuid;
+        state.lastTargetHealth = targetHealth;
+
+        boolean previousRanged = "engage-ranged".equals(state.lastRole);
+        boolean safe = mask != null && mask.melee()
+                && hpFraction >= stallMinMaidHpFraction
+                && distance <= stallMaxTargetDistance;
+
+        if (state.burstRemaining > 0) {
+            String abortReason = null;
+            if (state.engageDecisionsUsed >= stallMaxEngageDecisionsPerEpisode) {
+                abortReason = "episode_cap";
+            } else if (mask == null || !mask.melee() || target == null) {
+                abortReason = "mask_or_target";
+            } else if (hpFraction < stallMinMaidHpFraction) {
+                abortReason = "low_hp";
+            } else if (distance > stallMaxTargetDistance) {
+                abortReason = "too_far";
+            } else if (stallAbortOnMaidHpDrop && hadMaidHpDrop) {
+                abortReason = "maid_hp_drop";
+            }
+            if (abortReason != null) {
+                state.burstRemaining = 0;
+                state.cooldownRemaining = stallCooldownDecisions;
+                MaidMind.LOGGER.info(
+                        "[NeuralCommander2] stallBreak burst abort scope={} slot={} "
+                                + "episode={} reason={} hp={} dist={} used={}",
+                        scopeId, maidIndex, episode, abortReason, hpFraction,
+                        distance, state.engageDecisionsUsed);
+                return false;
+            }
+            state.burstRemaining--;
+            state.engageDecisionsUsed++;
+            if (state.burstRemaining == 0) {
+                state.cooldownRemaining = stallCooldownDecisions;
+                MaidMind.LOGGER.info(
+                        "[NeuralCommander2] stallBreak burst end scope={} slot={} "
+                                + "episode={} reason=length used={} hp={} dist={}",
+                        scopeId, maidIndex, episode,
+                        state.engageDecisionsUsed, hpFraction, distance);
+            }
+            return true;
+        }
+        if (state.cooldownRemaining > 0) {
+            state.cooldownRemaining--;
+            return false;
+        }
+        int stagnation = stallTriggerMode.equals("target_hp_stall")
+                ? state.targetHpStallStreak : state.zeroDamageStreak;
+        if (previousRanged && stagnation >= stallStagnationDecisions && safe
+                && !(stallAbortOnMaidHpDrop && hadMaidHpDrop)
+                && state.engageDecisionsUsed + stallBurstDecisions
+                        <= stallMaxEngageDecisionsPerEpisode) {
+            state.burstRemaining = stallBurstDecisions;
+            state.engageDecisionsUsed++;
+            state.burstRemaining--;
+            if (state.burstRemaining == 0) {
+                state.cooldownRemaining = stallCooldownDecisions;
+            }
+            MaidMind.LOGGER.info(
+                    "[NeuralCommander2] stallBreak burst start scope={} slot={} "
+                            + "episode={} mode={} stagnation={} burst={} used={}/{} "
+                            + "hp={} dist={} targetHp={}",
+                    scopeId, maidIndex, episode, stallTriggerMode, stagnation,
+                    stallBurstDecisions, state.engageDecisionsUsed,
+                    stallMaxEngageDecisionsPerEpisode, hpFraction, distanceValue(distance),
+                    targetHealth);
+            return true;
+        }
+        return false;
+    }
+
+    private static double distanceValue(double distance) {
+        return Double.isFinite(distance) ? distance : -1.0;
+    }
+
+    private void recordStallBreakRole(String scopeId, int maidIndex, String role) {
+        String key = scopeId + ":" + maidIndex;
+        StallBreakState state = stallBreakStates.get(key);
+        if (state != null) {
+            state.lastRole = role;
+        }
+    }
+
+    /**
+     * Design A allowance state machine, keyed by scope + maid slot because
+     * maid UUIDs change across episodes. Engage is allowed only in a burst
+     * of at most 5 decisions after ranged ammo runs out (having previously
+     * had a usable ranged weapon), under HP/distance safety conditions,
+     * followed by a 5-decision cooldown. Order features remain zeroed in
+     * the weights at all times, so allowance cannot re-enter self-fixation
+     * through the order one-hot.
+     */
+    private boolean updateCondAllowState(EntityMaid maid, int maidIndex,
+                                         String scopeId, List<EntityMaid> maids,
+                                         CommanderFeatures.ActionMask mask,
+                                         LivingEntity target, int livingEnemies) {
+        String key = scopeId + ":" + maidIndex;
+        CondAllowState state = condAllowStates.computeIfAbsent(
+                key, k -> new CondAllowState());
+        if (livingEnemies <= 0 || target == null) {
+            state.seenRangedWeapon = false;
+            state.burstRemaining = 0;
+            state.cooldownRemaining = 0;
+            return false;
+        }
+        if (CommanderFeatures.hasUsableRangedWeapon(maid)) {
+            state.seenRangedWeapon = true;
+            state.burstRemaining = 0;
+            state.cooldownRemaining = 0;
+            return false;
+        }
+        double hpFraction = maid.getMaxHealth() > 0.0F
+                ? maid.getHealth() / maid.getMaxHealth() : 0.0;
+        double distance = Math.sqrt(maid.distanceToSqr(target));
+        if (state.cooldownRemaining > 0) {
+            state.cooldownRemaining--;
+            return false;
+        }
+        if (state.burstRemaining > 0) {
+            if (hpFraction < 0.35 || distance > 24.0) {
+                state.burstRemaining = 0;
+                state.cooldownRemaining = 5;
+                MaidMind.LOGGER.info(
+                        "[NeuralCommander2] condAllow burst released scope={} slot={} "
+                                + "hp={} dist={}", scopeId, maidIndex, hpFraction, distance);
+                return false;
+            }
+            state.burstRemaining--;
+            if (state.burstRemaining == 0) {
+                state.cooldownRemaining = 5;
+                MaidMind.LOGGER.info(
+                        "[NeuralCommander2] condAllow burst ended scope={} slot={} "
+                                + "hp={} dist={}", scopeId, maidIndex, hpFraction, distance);
+            }
+            return true;
+        }
+        double meanHpFraction = 0.0;
+        for (EntityMaid ally : maids) {
+            meanHpFraction += ally.getMaxHealth() > 0.0F
+                    ? ally.getHealth() / ally.getMaxHealth() : 0.0;
+        }
+        meanHpFraction /= Math.max(1, maids.size());
+        if (state.seenRangedWeapon && hpFraction >= 0.50
+                && meanHpFraction >= 0.40 && distance <= 20.0
+                && mask != null && mask.melee()) {
+            state.burstRemaining = 4;
+            MaidMind.LOGGER.info(
+                    "[NeuralCommander2] condAllow burst start scope={} slot={} "
+                            + "hp={} meanHp={} dist={}",
+                    scopeId, maidIndex, hpFraction, meanHpFraction, distance);
+            return true;
+        }
+        return false;
     }
 
     private void appendTrajectoryRecord(ServerLevel level, long now, String scopeId,
