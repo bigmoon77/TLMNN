@@ -21,6 +21,18 @@ public final class TerrainDebugKeybinds {
             "key.categories.misc"
     );
 
+    public static final KeyMapping TOGGLE_COMMANDER_DEBUG = new KeyMapping(
+            "key.maidmind.toggle_commander_debug",
+            GLFW.GLFW_KEY_J,
+            "key.categories.misc"
+    );
+
+    public static final KeyMapping CYCLE_CELL_DEBUG = new KeyMapping(
+            "key.maidmind.cycle_cell_debug",
+            GLFW.GLFW_KEY_N,
+            "key.categories.misc"
+    );
+
     private TerrainDebugKeybinds() {
     }
 
@@ -28,5 +40,7 @@ public final class TerrainDebugKeybinds {
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(TOGGLE_TERRAIN_DEBUG);
         event.register(TOGGLE_LINE_OF_SIGHT_DEBUG);
+        event.register(TOGGLE_COMMANDER_DEBUG);
+        event.register(CYCLE_CELL_DEBUG);
     }
 }

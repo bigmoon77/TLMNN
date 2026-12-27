@@ -82,6 +82,16 @@ mixin {
 repositories {
     mavenCentral()
 
+    // Local repo for the optional ResurrectTF jar (see dependencies).
+    // fg.deobf only remaps Maven artifacts, not plain files.
+    maven {
+        name = 'Local Libs'
+        url = uri('libs-repo')
+        content {
+            includeGroup 'com.bigmoon77'
+        }
+    }
+
     maven {
         name = 'Curse Maven'
         url = 'https://www.cursemaven.com'
@@ -100,6 +110,14 @@ dependencies {
     // TLM's first-join loot table references Patchouli's guide book.
     // Include it in the development runtime so the item registry can resolve the loot table.
     runtimeOnly fg.deobf('curse.maven:patchouli-306770:7731017')
+
+    // Optional ResurrectTF (Tactical Frame port) for commander combat tests.
+    // Place resurrecttf-1.0.0.jar at libs-repo/com/bigmoon77/resurrecttf/1.0.0/ with a minimal POM (not committed); fg.deobf remaps
+    // the production SRG names to the dev runtime's official mappings.
+    def resurrectTfJar = file('libs-repo/com/bigmoon77/resurrecttf/1.0.0/resurrecttf-1.0.0.jar')
+    if (resurrectTfJar.exists()) {
+        runtimeOnly fg.deobf('com.bigmoon77:resurrecttf:1.0.0')
+    }
 
     // Forge supplies the Mixin runtime; MixinGradle generates the remapped refmap.
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
@@ -140,6 +158,17 @@ tasks.named('jar', Jar).configure {
         ])
     }
     finalizedBy 'reobfJar'
+}
+
+tasks.register('runTransformerParity', JavaExec) {
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.bigmoon77.maidmind.commander.TransformerCommanderParityMain'
+    workingDir project.projectDir
+    def parityArgs = (project.findProperty('parityArgs') ?: '').toString().trim()
+    if (parityArgs) {
+        args parityArgs.split('\\s+').toList()
+    }
 }
 
 publishing {

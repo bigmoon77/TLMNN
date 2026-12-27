@@ -1,7 +1,7 @@
 package com.bigmoon77.maidmind.mixin;
 
 import com.bigmoon77.maidmind.MaidMind;
-import com.bigmoon77.maidmind.integration.tlm.UnifiedCombatSequenceExecutor;
+import com.bigmoon77.maidmind.commander.MaidTeleportGuard;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,8 +23,7 @@ public abstract class EntityMaidTeleportMixin {
             CallbackInfoReturnable<Boolean> callback
     ) {
         EntityMaid maid = (EntityMaid) (Object) this;
-        if (maid.level().isClientSide
-                || !UnifiedCombatSequenceExecutor.INSTANCE.isExecuting(maid.getUUID())) {
+        if (!MaidTeleportGuard.suppressesAutoTeleport(maid)) {
             return;
         }
 
