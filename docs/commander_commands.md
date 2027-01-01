@@ -66,6 +66,43 @@
 - ????????? role ??????????????????????? role ???????????????????? `rally` ???????????????? engage ???????????????
 - ???????????????????????????????????????????? NN2 ?????????
 
+- Adopted stall-break candidate A (2026-12-27): weights
+  `commander_weights2_stall_break_a_s101.json` (tracked copy under
+  `tools/commander/`; copy it into `run/` before use). Activate with
+  `/maidmind commander auto nn2 40 commander_weights2_stall_break_a_s101.json`,
+  or copy it over `run/commander_weights2.json` so plain
+  `/maidmind commander auto nn2` uses it. The `stall_break_engage` flag in
+  the weights file enables the bounded melee burst after two consecutive
+  zero-damage decisions while `engage-ranged` is chosen; no config change
+  is needed (`commander_stall_breaker_enabled` is the separate arena
+  reposition/stalemate breaker).
+
+### Candidate A 起動手順（Stage 0 確認済み 2027-01-01）
+
+1. 候補A重みを確認する: `run/commander_weights2.json` が
+   `run/domain_tweak_a_s101.json` と同一（SHA256
+   `F9F93155869FE4CC4789C19142C02E0F843152AAE6F13EBA541A964B03199720`）
+   であること。または `tools/commander/commander_weights2_stall_break_a_s101.json`
+   を `run/` にコピーして `auto nn2 40 commander_weights2_stall_break_a_s101.json`
+   で明示指定する。
+2. 専用サーバの `run/world/serverconfig/maidmind-server.toml` で
+   `commander_stall_breaker_enabled = true`（アリーナの膠着タイムアウト用）と
+   `commander_arena_loadout = "tier1"` を設定する。評価後は元の値に戻す。
+   コマンダー単体検証では `enable_unified_combat_policy` を一時的に `false`
+   にしてよい（本ワークスペースの旧 `world` は 46 GB の
+   `combat_action_sequences_v8.jsonl` を持ち、起動時スキャンで
+   ServerHangWatchdog に掛かるため。検証には新しい小さい world を使う）。
+3. `JAVA_HOME=C:\code\jdk17` で `gradlew.bat runServer --offline` を起動し、
+   RCON (`run/server.properties` の `rcon.port` / `rcon.password`) 接続後:
+   - `execute positioned 0 -60 200000 run maidmind commander arena row tier1`
+   - `maidmind commander auto nn2 40 commander_weights2.json`
+4. サーバログで次を確認する:
+   - `[NeuralCommander2] weights loaded: ... schema=commander_nn2_v5 ... stallBreakEngage=true stallMode=zero_damage_while_ranged stallStagnation=2 stallBurst=5 stallCooldown=6 stallEpisodeCap=15`
+   - `weights load failed` / `NoSuchFileException` / weights 未発見エラーが無いこと
+   - 数分内に `[NeuralCommander2] stallBreak burst start ... reason=...` が出ること
+5. 終了は `maidmind commander arena stop`、`save-all`、`stop`。設定ファイルを
+   バックアップから復元する。
+
 ## 命令の種類と状態
 
 | 種別 | 意味 | 実行層の処理 |

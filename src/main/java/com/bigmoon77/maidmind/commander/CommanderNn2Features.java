@@ -120,6 +120,9 @@ public final class CommanderNn2Features {
     public static final String SCHEMA_V4 = "commander_nn2_v4";
     public static final String SCHEMA_V5 = "commander_nn2_v5";
     public static final String SCHEMA_V6 = "commander_nn2_v6";
+    /** Experiment (par-b, 案2): v5 with target_rel_x/z replaced by the horizontal
+     * direction unit vector, plus appended 1/(1+d) and log(1+d)/log(33). */
+    public static final String SCHEMA_V5_UNITVEC = "commander_nn2_v5_unitvec";
     public static final int FEATURE_COUNT = 85;
     public static final int FEATURE_COUNT_V4 = FEATURE_COUNT + CommanderNn2History.FEATURE_COUNT;
     /** v5 appends the 8-value enemy-melee / cell approach-risk block after v4. */
@@ -128,6 +131,8 @@ public final class CommanderNn2Features {
     /** v6 appends the 4-value recent per-arena outcome context block after v5. */
     public static final int OUTCOME_FEATURE_COUNT = CommanderNn2Outcome.FEATURE_COUNT;
     public static final int FEATURE_COUNT_V6 = FEATURE_COUNT_V5 + OUTCOME_FEATURE_COUNT;
+    public static final int UNITVEC_EXTRA_COUNT = 2;
+    public static final int FEATURE_COUNT_V5_UNITVEC = FEATURE_COUNT_V5 + UNITVEC_EXTRA_COUNT;
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -208,8 +213,8 @@ public final class CommanderNn2Features {
             "targeted_by_enemy_count",
             "nearest_enemy_height_diff",
             "target_height_diff",
-            "target_rel_x",
-            "target_rel_z",
+            "target_unit_x",
+            "target_unit_z",
             "target_dist",
             "squad_slot",
             "squad_slot_sin",
@@ -229,6 +234,15 @@ public final class CommanderNn2Features {
     };
     public static final String[] FEATURE_NAMES_V5 = buildFeatureNamesV5();
     public static final String[] FEATURE_NAMES_V6 = buildFeatureNamesV6();
+    public static final String[] FEATURE_NAMES_V5_UNITVEC = buildFeatureNamesV5UnitVec();
+
+    private static String[] buildFeatureNamesV5UnitVec() {
+        String[] names = new String[FEATURE_COUNT_V5_UNITVEC];
+        System.arraycopy(FEATURE_NAMES_V5, 0, names, 0, FEATURE_COUNT_V5);
+        names[FEATURE_COUNT_V5] = "target_dist_inv";
+        names[FEATURE_COUNT_V5 + 1] = "target_dist_log";
+        return names;
+    }
 
     private static String[] buildFeatureNamesV4() {
         String[] names = new String[FEATURE_COUNT_V4];
@@ -290,6 +304,50 @@ public final class CommanderNn2Features {
             }
         }
         return out;
+    }
+
+    /** Append base + history + risk + unitvec distance transforms (111 values). */
+    public static double[] appendV5UnitVec(double[] baseFeatures, double[] historyFeatures,
+                                           double[] riskFeatures, double[] unitVecExtra) {
+        double[] out = new double[FEATURE_COUNT_V5_UNITVEC];
+        if (baseFeatures != null) {
+            System.arraycopy(baseFeatures, 0, out, 0,
+                    Math.min(FEATURE_COUNT, baseFeatures.length));
+        }
+        if (historyFeatures != null) {
+            for (int i = 0; i < CommanderNn2History.FEATURE_COUNT
+                    && i < historyFeatures.length; i++) {
+                out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
+            }
+        }
+        if (riskFeatures != null) {
+            for (int i = 0; i < RISK_FEATURE_COUNT && i < riskFeatures.length; i++) {
+                out[FEATURE_COUNT_V4 + i] = clamp01(riskFeatures[i]);
+            }
+        }
+        if (unitVecExtra != null) {
+            for (int i = 0; i < UNITVEC_EXTRA_COUNT && i < unitVecExtra.length; i++) {
+                out[FEATURE_COUNT_V5 + i] = clamp01(unitVecExtra[i]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Distance transforms for the unitvec schema: {1/(1+d), log(1+d)/log(33)}
+     * with d the exact 3D target distance. No target uses the d=32 sentinel,
+     * matching target_dist=1 in the base vector.
+     */
+    public static double[] buildUnitVecExtra(EntityMaid maid, List<LivingEntity> enemies,
+                                             UUID targetUuid) {
+        double d = 32.0;
+        try {
+            LivingEntity targetEntity = maid == null ? null : findTarget(enemies, targetUuid, maid);
+            if (targetEntity != null) d = targetEntity.distanceTo(maid);
+        } catch (RuntimeException e) {
+            d = 32.0;
+        }
+        return new double[]{1.0 / (1.0 + d), clamp01(Math.log1p(d) / Math.log(33.0))};
     }
 
     /** Append base + history + risk + the 4-value v6 outcome context (113 values). */
@@ -606,8 +664,13 @@ public final class CommanderNn2Features {
             LivingEntity targetEntity = findTarget(enemies, targetUuid, maid);
             if (targetEntity != null) {
                 values[78] = clamp01(0.5 + (targetEntity.getY() - maid.getY()) / 64.0);
-                values[79] = clamp01(0.5 + (targetEntity.getX() - maid.getX()) / 64.0);
-                values[80] = clamp01(0.5 + (targetEntity.getZ() - maid.getZ()) / 64.0);
+                // 案2 unitvec: direction only; magnitude lives in target_dist
+                // and the appended distance transforms.
+                double dx = targetEntity.getX() - maid.getX();
+                double dz = targetEntity.getZ() - maid.getZ();
+                double horizontal = Math.sqrt(dx * dx + dz * dz);
+                values[79] = horizontal > 1.0e-9 ? clamp01(0.5 + 0.5 * dx / horizontal) : 0.5;
+                values[80] = horizontal > 1.0e-9 ? clamp01(0.5 + 0.5 * dz / horizontal) : 0.5;
                 values[81] = clamp01(targetEntity.distanceTo(maid) / 32.0);
             } else {
                 values[78] = 0.5;

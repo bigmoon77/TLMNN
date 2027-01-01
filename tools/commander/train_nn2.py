@@ -338,7 +338,8 @@ def main():
     history_count = 0
     outcome_start = None
     outcome_count = 0
-    if (primary_schema in ("commander_nn2_v4", "commander_nn2_v5", "commander_nn2_v6")
+    if (primary_schema in ("commander_nn2_v4", "commander_nn2_v5", "commander_nn2_v6",
+                           "commander_nn2_v5_unitvec")
             and x.shape[1] >= 101):
         history_start = 85
         history_count = 16
