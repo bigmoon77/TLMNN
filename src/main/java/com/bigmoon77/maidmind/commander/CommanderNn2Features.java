@@ -9,6 +9,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
@@ -133,6 +134,14 @@ public final class CommanderNn2Features {
     public static final int FEATURE_COUNT_V6 = FEATURE_COUNT_V5 + OUTCOME_FEATURE_COUNT;
     public static final int UNITVEC_EXTRA_COUNT = 2;
     public static final int FEATURE_COUNT_V5_UNITVEC = FEATURE_COUNT_V5 + UNITVEC_EXTRA_COUNT;
+    /** Stage 2: v5 plus 7 weapon-availability flags and 1 bounded stagnation counter. */
+    public static final String SCHEMA_V7 = "commander_nn2_v7";
+    public static final int AVAILABILITY_FEATURE_COUNT = 8;
+    public static final int FEATURE_COUNT_V7 = FEATURE_COUNT_V5 + AVAILABILITY_FEATURE_COUNT;
+    public static final String[] AVAILABILITY_FEATURE_NAMES = {
+            "avail_melee", "avail_normal", "avail_beam", "avail_spread",
+            "avail_area", "avail_bow", "avail_ranged_any", "stagnation_decisions_norm"
+    };
     public static final String[] FEATURE_NAMES = {
             "health_ratio",
             "mask_melee",
@@ -260,6 +269,14 @@ public final class CommanderNn2Features {
         return names;
     }
 
+    public static String[] buildFeatureNamesV7() {
+        String[] names = new String[FEATURE_COUNT_V7];
+        System.arraycopy(FEATURE_NAMES_V5, 0, names, 0, FEATURE_COUNT_V5);
+        System.arraycopy(AVAILABILITY_FEATURE_NAMES, 0, names, FEATURE_COUNT_V5,
+                AVAILABILITY_FEATURE_COUNT);
+        return names;
+    }
+
     private static String[] buildFeatureNamesV6() {
         String[] names = new String[FEATURE_COUNT_V6];
         System.arraycopy(FEATURE_NAMES_V5, 0, names, 0, FEATURE_COUNT_V5);
@@ -331,6 +348,174 @@ public final class CommanderNn2Features {
             }
         }
         return out;
+    }
+
+    /** Append base + history + risk + the 8-value v7 availability/stagnation block (117 values). */
+    public static double[] appendV7(double[] baseFeatures, double[] historyFeatures,
+                                    double[] riskFeatures, double[] availabilityFeatures) {
+        double[] out = new double[FEATURE_COUNT_V7];
+        if (baseFeatures != null) {
+            System.arraycopy(baseFeatures, 0, out, 0,
+                    Math.min(FEATURE_COUNT, baseFeatures.length));
+        }
+        if (historyFeatures != null) {
+            for (int i = 0; i < CommanderNn2History.FEATURE_COUNT
+                    && i < historyFeatures.length; i++) {
+                out[FEATURE_COUNT + i] = clamp01(historyFeatures[i]);
+            }
+        }
+        if (riskFeatures != null) {
+            for (int i = 0; i < RISK_FEATURE_COUNT && i < riskFeatures.length; i++) {
+                out[FEATURE_COUNT_V4 + i] = clamp01(riskFeatures[i]);
+            }
+        }
+        if (availabilityFeatures != null) {
+            for (int i = 0; i < AVAILABILITY_FEATURE_COUNT && i < availabilityFeatures.length; i++) {
+                out[FEATURE_COUNT_V5 + i] = clamp01(availabilityFeatures[i]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Stage 2 explicit weapon-availability flags and bounded zero-damage
+     * stagnation counter. Flags are 0/1 per weapon kind: a weapon of that kind
+     * must be equipped (hand, arm weapon or inventory), have usable ammo where
+     * applicable, be off its fire/attack cooldown, and have a living enemy
+     * within its effective range. Index 6 is the OR of the five ranged kinds.
+     * Index 7 is min(zeroDamageDecisions, 10) / 10.
+     */
+    public static double[] buildAvailabilityFeatures(EntityMaid maid, List<LivingEntity> enemies,
+                                                     double[] existingFeatures,
+                                                     int zeroDamageDecisionStreak) {
+        double[] out = new double[AVAILABILITY_FEATURE_COUNT];
+        try {
+            if (maid == null) return out;
+            // Stamina / availability independent of target presence.
+            out[7] = clamp01(Math.max(0, zeroDamageDecisionStreak) / 10.0);
+            LivingEntity nearest = nearestLivingEnemy(maid, enemies);
+            double distance = nearest == null ? Double.POSITIVE_INFINITY
+                    : nearest.distanceTo(maid);
+            long now = maid.level() == null ? 0L : maid.level().getGameTime();
+            long previousIssued = Long.MIN_VALUE;
+            String previousRole = "";
+            var orderState = CommanderController.INSTANCE.state(maid.getUUID()).orElse(null);
+            if (orderState != null && orderState.command() != null) {
+                previousIssued = orderState.command().issuedTick();
+                previousRole = orderState.command().role() == null ? "" : orderState.command().role();
+            }
+            boolean[] category = new boolean[6];
+            boolean arrows = hasArrowItem(maid);
+            List<ItemStack> stacks = carriedStacks(maid);
+            for (ItemStack stack : stacks) {
+                if (stack == null || stack.isEmpty()) continue;
+                int cat = weaponCategory(stack);
+                if (cat < 0) continue;
+                if (cat == 5) {
+                    if (arrows && distance <= 24.0
+                            && cooldownReady(previousIssued, previousRole, now, 25L)) {
+                        category[5] = true;
+                    }
+                    continue;
+                }
+                if (cat == 0) {
+                    if (distance <= 4.5
+                            && cooldownReady(previousIssued, previousRole, now, 12L)) {
+                        category[0] = true;
+                    }
+                    continue;
+                }
+                if (!TfGunSupport.hasUsableAmmo(maid, stack)) continue;
+                double range = switch (cat) {
+                    case 1 -> 24.0;
+                    case 2 -> 32.0;
+                    case 3 -> 16.0;
+                    case 4 -> 24.0;
+                    default -> 24.0;
+                };
+                int interval = Math.max(1, TfGunSupport.fireIntervalTicks(stack));
+                if (distance <= range
+                        && cooldownReady(previousIssued, previousRole, now, interval)) {
+                    category[cat] = true;
+                }
+            }
+            for (int i = 0; i < 6; i++) out[i] = category[i] ? 1.0 : 0.0;
+            out[6] = (category[1] || category[2] || category[3]
+                    || category[4] || category[5]) ? 1.0 : 0.0;
+        } catch (RuntimeException e) {
+            // Feature extraction must never crash gameplay; keep defaults.
+            for (int i = 0; i < 6; i++) out[i] = 0.0;
+            out[6] = 0.0;
+        }
+        return out;
+    }
+
+    private static boolean cooldownReady(long previousIssued, String previousRole,
+                                         long now, long intervalTicks) {
+        if (previousIssued == Long.MIN_VALUE || previousRole == null) return true;
+        if (!"engage".equals(previousRole) && !"engage-ranged".equals(previousRole)) return true;
+        if (now < previousIssued) return true;
+        return now - previousIssued >= Math.max(1L, intervalTicks);
+    }
+
+    private static LivingEntity nearestLivingEnemy(EntityMaid maid, List<LivingEntity> enemies) {
+        if (enemies == null) return null;
+        LivingEntity nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (LivingEntity enemy : enemies) {
+            if (enemy == null || !enemy.isAlive()) continue;
+            double d = maid.distanceToSqr(enemy);
+            if (d < best) { best = d; nearest = enemy; }
+        }
+        return nearest;
+    }
+
+    private static List<ItemStack> carriedStacks(EntityMaid maid) {
+        java.util.ArrayList<ItemStack> stacks = new java.util.ArrayList<>();
+        stacks.add(maid.getMainHandItem());
+        stacks.add(maid.getOffhandItem());
+        ResourceLocation armId = ArenaController.INSTANCE.arenaArmWeaponId(maid);
+        if (armId != null) {
+            net.minecraft.world.item.Item armItem = ForgeRegistries.ITEMS.getValue(armId);
+            if (armItem != null) stacks.add(new ItemStack(armItem));
+        }
+        var inv = maid.getMaidInv();
+        for (int i = 0; i < inv.getSlots(); i++) stacks.add(inv.getStackInSlot(i));
+        return stacks;
+    }
+
+    private static boolean hasArrowItem(EntityMaid maid) {
+        for (ItemStack stack : carriedStacks(maid)) {
+            if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ArrowItem) return true;
+        }
+        return false;
+    }
+
+    /** Same category mapping as heldWeaponCategory but for an arbitrary stack. */
+    private static int weaponCategory(ItemStack held) {
+        if (held == null || held.isEmpty()) return -1;
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(held.getItem());
+        if (held.getItem() instanceof BowItem || held.getItem() instanceof CrossbowItem) return 5;
+        if (TfGunSupport.isTfFirearm(held)) {
+            CommanderFeatures.WeaponProfile profile = CommanderFeatures.weaponProfile(held);
+            if (profile.kind() == CommanderFeatures.WeaponKind.SPREAD) return 3;
+            if (profile.kind() == CommanderFeatures.WeaponKind.AREA) return 4;
+            if (profile.damageClass() == CommanderFeatures.DamageClass.BEAM) return 2;
+            return 1;
+        }
+        if (held.is(Items.SHIELD) || held.isEdible() || isBandageItem(held) || isAmmoItem(id)) {
+            return -1;
+        }
+        if (held.getItem() instanceof SwordItem || held.getItem() instanceof AxeItem
+                || held.getItem() instanceof TridentItem) {
+            return 0;
+        }
+        if (id != null && "resurrecttf".equals(id.getNamespace())
+                && (id.getPath().contains("sword") || id.getPath().contains("edge")
+                || id.getPath().contains("lance") || id.getPath().contains("blade"))) {
+            return 0;
+        }
+        return -1;
     }
 
     /**

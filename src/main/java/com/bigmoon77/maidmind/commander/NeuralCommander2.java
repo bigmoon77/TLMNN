@@ -91,6 +91,10 @@ public final class NeuralCommander2 {
     private double stallMaxTargetDistance = 24.0;
     private boolean stallAbortOnMaidHpDrop = true;
     private double stallEngageLogitBonus = 30.0;
+    /** Optional Stage 3 multiplier applied to the engage logit after the stall-break bonus. */
+    private double stallEngageLogitScale = 1.0;
+    /** Optional Stage 4 additive penalty subtracted from the engage logit after the bonus. */
+    private double stallEngageLogitPenalty = 0.0;
     /** Learned stall detector (optional; absent keeps candidate A rule unchanged). */
     private boolean stallUseLearnedDetector;
     private int[] stallDetectorFeatureIndices = new int[0];
@@ -100,6 +104,13 @@ public final class NeuralCommander2 {
     private double stallDetectorBias;
     private double stallDetectorThreshold = 0.5;
     private String stallTrainingLogPath = "";
+    /** Stage 2: optional decision log for BC on successful candidate-A episodes. */
+    private String policyDataLogPath = "";
+    /** Stage 2: when true, mask roles whose required weapon is not currently usable. */
+    private boolean weaponAvailabilityMask;
+    /** Stage 2: per scope+slot zero-damage decision streak state {episode, streak, seenEnemy}. */
+    private final java.util.Map<String, int[]> zeroDamageStreakStates =
+            new java.util.HashMap<>();
     /** Subset of the existing 109 v5 features used by the learned stall detector. */
     public static final int[] STALL_DETECTOR_DEFAULT_FEATURES = {
             0, 1, 2, 6, 7, 8, 11, 12, 17, 25, 26, 27, 28, 30, 35, 36, 37,
@@ -249,6 +260,7 @@ public final class NeuralCommander2 {
                     ? root.get("schema").getAsString() : CommanderNn2Features.SCHEMA;
             inputFeatureCount = switch (schema) {
                 case CommanderNn2Features.SCHEMA_V5_UNITVEC -> CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC;
+                case CommanderNn2Features.SCHEMA_V7 -> CommanderNn2Features.FEATURE_COUNT_V7;
                 case CommanderNn2Features.SCHEMA_V6 -> CommanderNn2Features.FEATURE_COUNT_V6;
                 case CommanderNn2Features.SCHEMA_V5 -> CommanderNn2Features.FEATURE_COUNT_V5;
                 case CommanderNn2Features.SCHEMA_V4 -> CommanderNn2Features.FEATURE_COUNT_V4;
@@ -275,6 +287,8 @@ public final class NeuralCommander2 {
             stallMaxTargetDistance = 24.0;
             stallAbortOnMaidHpDrop = true;
             stallEngageLogitBonus = 30.0;
+            stallEngageLogitScale = 1.0;
+            stallEngageLogitPenalty = 0.0;
             stallUseLearnedDetector = false;
             stallDetectorFeatureIndices = STALL_DETECTOR_DEFAULT_FEATURES.clone();
             stallDetectorMean = new double[0];
@@ -283,6 +297,9 @@ public final class NeuralCommander2 {
             stallDetectorBias = 0.0;
             stallDetectorThreshold = 0.5;
             stallTrainingLogPath = "";
+            policyDataLogPath = "";
+            weaponAvailabilityMask = false;
+            zeroDamageStreakStates.clear();
             stallBreakStates.clear();
             if (root.has("stall_break_engage")
                     && root.get("stall_break_engage").isJsonObject()) {
@@ -382,7 +399,30 @@ public final class NeuralCommander2 {
                 if (stall.has("engage_logit_bonus")) {
                     stallEngageLogitBonus = stall.get("engage_logit_bonus").getAsDouble();
                 }
+                if (stall.has("engage_logit_scale")) {
+                    double scale = stall.get("engage_logit_scale").getAsDouble();
+                    if (!Double.isFinite(scale) || scale < 0.0) {
+                        throw new IllegalStateException(
+                                "engage_logit_scale must be a finite non-negative number");
+                    }
+                    stallEngageLogitScale = scale;
+                }
+                if (stall.has("engage_logit_penalty")) {
+                    double penalty = stall.get("engage_logit_penalty").getAsDouble();
+                    if (!Double.isFinite(penalty) || penalty < 0.0) {
+                        throw new IllegalStateException(
+                                "engage_logit_penalty must be a finite non-negative number");
+                    }
+                    stallEngageLogitPenalty = penalty;
+                }
             }
+            if (root.has("policy_data_log") && root.get("policy_data_log").isJsonPrimitive()) {
+                policyDataLogPath = root.get("policy_data_log").getAsString();
+            }
+            weaponAvailabilityMask = root.has("weapon_availability_mask")
+                    && root.get("weapon_availability_mask").isJsonPrimitive()
+                    && root.get("weapon_availability_mask").getAsJsonPrimitive().isBoolean()
+                    && root.get("weapon_availability_mask").getAsBoolean();
             protoMean = null;
             protoStd = null;
             protoVectors = null;
@@ -629,7 +669,8 @@ public final class NeuralCommander2 {
         boolean usesHistory = inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V4
                 || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5
                 || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC
-                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6;
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6
+                || inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V7;
         CommanderNn2History.Snapshot history = null;
         if (usesHistory) {
             history = CommanderNn2History.snapshot(maid, now, livingEnemies);
@@ -641,7 +682,18 @@ public final class NeuralCommander2 {
                 maid, maids, enemies, decisionFeatures, featureTargetUuid);
         CommanderNn2Outcome.Snapshot outcome = CommanderNn2Outcome.snapshot(maid);
         double[] x;
-        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6) {
+        double[] availability = null;
+        int stagnationStreak = 0;
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V7 || weaponAvailabilityMask) {
+            stagnationStreak = updateZeroDamageStreak(scopeId, maidIndex, maid, enemies,
+                    history, now);
+            availability = CommanderNn2Features.buildAvailabilityFeatures(
+                    maid, enemies, null, stagnationStreak);
+        }
+        if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V7) {
+            x = CommanderNn2Features.appendV7(
+                    baseX, history.features, riskFeatures, availability);
+        } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V6) {
             x = CommanderNn2Features.appendV6(baseX, history.features, riskFeatures,
                     outcome.features);
         } else if (inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V5_UNITVEC) {
@@ -742,6 +794,12 @@ public final class NeuralCommander2 {
             int engageIndex = roleIndex("engage");
             if (stallBreakAllowed && engageIndex >= 0) {
                 logits[engageIndex] += stallEngageLogitBonus;
+                if (stallEngageLogitPenalty != 0.0) {
+                    logits[engageIndex] -= stallEngageLogitPenalty;
+                }
+                if (stallEngageLogitScale != 1.0) {
+                    logits[engageIndex] *= stallEngageLogitScale;
+                }
                 java.util.Arrays.sort(order,
                         (a, b) -> Double.compare(logits[b], logits[a]));
             }
@@ -761,6 +819,10 @@ public final class NeuralCommander2 {
         for (int index : order) {
             String role = roles[index];
             if (banEngageFallback && role.equals("engage")) continue;
+            if (weaponAvailabilityMask && availability != null) {
+                if (role.equals("engage-ranged") && availability[6] < 0.5) continue;
+                if (role.equals("engage") && availability[0] < 0.5) continue;
+            }
             if (stallBreakEngage && !stallBreakAllowed && role.equals("engage")) continue;
             if (conditionalEngageAllow && !condEngageAllowed
                     && role.equals("engage")) continue;
@@ -898,6 +960,10 @@ public final class NeuralCommander2 {
         if (stallBreakEngage) {
             recordStallBreakRole(scopeId, maidIndex, role);
         }
+        if (!policyDataLogPath.isEmpty() && inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V7) {
+            appendPolicyDataSample(scopeId, maidIndex, maid, now, role, x, effective,
+                    availability, stagnationStreak);
+        }
 
         timingMaidDecisions++;
         timingFeatureNanos += Math.max(0L, featureNanos);
@@ -907,6 +973,105 @@ public final class NeuralCommander2 {
                 baseX, riskFeatures, outcome, history, explored,
                 allowedRoleNames, chosenLogprob, destinationMean, destOffsets,
                 destinationLogprob, explorationTemperature);
+    }
+
+    /**
+     * Update the Stage 2 explicit zero-damage decision counter for one maid.
+     * Reset on episode change, when no living enemy is present, or whenever
+     * positive damage was dealt since the previous decision.
+     */
+    private int updateZeroDamageStreak(String scopeId, int maidIndex, EntityMaid maid,
+                                       List<LivingEntity> enemies,
+                                       CommanderNn2History.Snapshot history, long now) {
+        String key = scopeId + ":" + maidIndex;
+        int[] state = zeroDamageStreakStates.computeIfAbsent(key, k -> new int[]{-1, 0, 0});
+        int episode = ArenaController.INSTANCE.episodeFor(maid);
+        if (state[0] != episode) {
+            state[0] = episode;
+            state[1] = 0;
+            state[2] = 0;
+        }
+        boolean hasEnemy = false;
+        if (enemies != null) {
+            for (LivingEntity enemy : enemies) {
+                if (enemy != null && enemy.isAlive() && !enemy.isRemoved()) { hasEnemy = true; break; }
+            }
+        }
+        if (!hasEnemy) {
+            state[1] = 0;
+            state[2] = 0;
+            return 0;
+        }
+        if (state[2] == 0) {
+            state[2] = 1;
+            state[1] = 0;
+            return 0;
+        }
+        double dealt = history == null ? 0.0 : history.damageDealtSinceLastDecision;
+        if (history == null || history.previousRole == null) {
+            state[1] = 0;
+        } else if (dealt > 1e-6) {
+            state[1] = 0;
+        } else {
+            state[1] = Math.min(10000, state[1] + 1);
+        }
+        return state[1];
+    }
+
+    private void appendPolicyDataSample(String scopeId, int maidIndex, EntityMaid maid,
+                                        long now, String role, double[] features,
+                                        CommanderCommand effective, double[] availability,
+                                        int stagnationStreak) {
+        try {
+            int episode = ArenaController.INSTANCE.episodeFor(maid);
+            double dx = 0.0;
+            double dz = 0.0;
+            boolean useDestination = false;
+            if (effective != null && effective.destination() != null) {
+                dx = (effective.destination().x - maid.getX()) / 16.0;
+                dz = (effective.destination().z - maid.getZ()) / 16.0;
+                if (!Double.isFinite(dx) || !Double.isFinite(dz)) {
+                    dx = 0.0; dz = 0.0; useDestination = false;
+                } else {
+                    useDestination = true;
+                }
+            } else {
+                useDestination = "rally".equals(role);
+            }
+            StringBuilder sb = new StringBuilder(1024);
+            sb.append("{\"schema\":\"stage2_decision_v1\",\"scope\":\"").append(scopeId).append('"')
+                    .append(",\"episode\":").append(episode)
+                    .append(",\"tick\":").append(now)
+                    .append(",\"slot\":").append(maidIndex)
+                    .append(",\"role\":\"").append(role).append('"')
+                    .append(",\"stagnation\":").append(stagnationStreak)
+                    .append(",\"dest\":[").append(fmt(dx)).append(',').append(fmt(dz)).append(']')
+                    .append(",\"use_destination\":").append(useDestination)
+                    .append(",\"availability\":[");
+            if (availability != null) {
+                for (int i = 0; i < availability.length; i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append(fmt(availability[i]));
+                }
+            }
+            sb.append("],\"features\":[");
+            for (int i = 0; i < features.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(fmt(features[i]));
+            }
+            sb.append("]}\n");
+            Path path = Path.of(policyDataLogPath);
+            if (path.getParent() != null) Files.createDirectories(path.getParent());
+            Files.writeString(path, sb.toString(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException e) {
+            MaidMind.LOGGER.warn("[NeuralCommander2] policy data log failed: {}", e.toString());
+        }
+    }
+
+    private static String fmt(double value) {
+        if (!Double.isFinite(value)) return "0.0";
+        return Double.toString(value);
     }
 
     private static void resetStallBreakEpisode(StallBreakState state, int episode) {

@@ -118,7 +118,12 @@ indices must be within the weights file input feature count. Adding
 one trigger-check JSONL sample per eligible decision for teacher collection.
 Stage 1 evaluated three seeded learned detectors and rejected adoption
 (see `docs/commander-inference-stage01-report.md`); candidate A's rule remains
-the default.
+the default. `stall_break_engage.engage_logit_scale` (optional, default `1.0`)
+multiplies the engage logit after the stall-break bonus during an allowed
+burst; Stage 3 used `0.5` as a pre-registered engage-weight suppression arm.
+`stall_break_engage.engage_logit_penalty` (optional, default `0.0`, finite
+non-negative) is subtracted from the engage logit after the bonus and before
+the optional scale; Stage 4 uses it as an additive suppression arm.
 
 ## 命令の種類と状態
 
