@@ -103,6 +103,23 @@
 5. 終了は `maidmind commander arena stop`、`save-all`、`stop`。設定ファイルを
    バックアップから復元する。
 
+
+### Optional learned stall detector (Stage 1, rejected for adoption)
+
+`stall_break_engage.detector` is an optional JSON object in a weights file.
+When omitted or `{"type":"rule"}` the original candidate-A rule path is
+used unchanged. A `{"type":"learned"}` object replaces only the stagnation
+detection decision with a standardized linear probability while keeping all
+safety checks, burst length, cooldown, per-episode cap and abort behavior.
+Its fields are `feature_indices`, `mean`, `std`, `weights`, `bias` and
+`threshold`; the arrays must have the same length as `feature_indices` and
+indices must be within the weights file input feature count. Adding
+`stall_break_engage.training_log` (an absolute or run-relative file path) logs
+one trigger-check JSONL sample per eligible decision for teacher collection.
+Stage 1 evaluated three seeded learned detectors and rejected adoption
+(see `docs/commander-inference-stage01-report.md`); candidate A's rule remains
+the default.
+
 ## 命令の種類と状態
 
 | 種別 | 意味 | 実行層の処理 |

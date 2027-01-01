@@ -91,6 +91,21 @@ public final class NeuralCommander2 {
     private double stallMaxTargetDistance = 24.0;
     private boolean stallAbortOnMaidHpDrop = true;
     private double stallEngageLogitBonus = 30.0;
+    /** Learned stall detector (optional; absent keeps candidate A rule unchanged). */
+    private boolean stallUseLearnedDetector;
+    private int[] stallDetectorFeatureIndices = new int[0];
+    private double[] stallDetectorMean = new double[0];
+    private double[] stallDetectorStd = new double[0];
+    private double[] stallDetectorWeights = new double[0];
+    private double stallDetectorBias;
+    private double stallDetectorThreshold = 0.5;
+    private String stallTrainingLogPath = "";
+    /** Subset of the existing 109 v5 features used by the learned stall detector. */
+    public static final int[] STALL_DETECTOR_DEFAULT_FEATURES = {
+            0, 1, 2, 6, 7, 8, 11, 12, 17, 25, 26, 27, 28, 30, 35, 36, 37,
+            38, 39, 61, 63, 64, 70, 71, 74, 75, 76, 81, 86, 93, 96, 97,
+            98, 99, 100, 101, 108
+    };
     private final java.util.Map<String, StallBreakState> stallBreakStates =
             new java.util.HashMap<>();
     /** Optional dense-centroid prototype role head (weights flag). When
@@ -260,12 +275,75 @@ public final class NeuralCommander2 {
             stallMaxTargetDistance = 24.0;
             stallAbortOnMaidHpDrop = true;
             stallEngageLogitBonus = 30.0;
+            stallUseLearnedDetector = false;
+            stallDetectorFeatureIndices = STALL_DETECTOR_DEFAULT_FEATURES.clone();
+            stallDetectorMean = new double[0];
+            stallDetectorStd = new double[0];
+            stallDetectorWeights = new double[0];
+            stallDetectorBias = 0.0;
+            stallDetectorThreshold = 0.5;
+            stallTrainingLogPath = "";
             stallBreakStates.clear();
             if (root.has("stall_break_engage")
                     && root.get("stall_break_engage").isJsonObject()) {
                 JsonObject stall = root.getAsJsonObject("stall_break_engage");
                 stallBreakEngage = !stall.has("enabled")
                         || stall.get("enabled").getAsBoolean();
+                if (stall.has("training_log")) {
+                    stallTrainingLogPath = stall.get("training_log").getAsString();
+                }
+                if (stall.has("feature_indices")) {
+                    JsonArray idxArray = stall.getAsJsonArray("feature_indices");
+                    stallDetectorFeatureIndices = new int[idxArray.size()];
+                    for (int i = 0; i < idxArray.size(); i++) {
+                        int index = idxArray.get(i).getAsInt();
+                        if (index < 0 || index >= inputFeatureCount) {
+                            throw new IllegalStateException(
+                                    "stall detector feature index out of range: " + index);
+                        }
+                        stallDetectorFeatureIndices[i] = index;
+                    }
+                }
+                if (stall.has("detector") && stall.get("detector").isJsonObject()) {
+                    JsonObject detector = stall.getAsJsonObject("detector");
+                    String type = detector.has("type")
+                            ? detector.get("type").getAsString() : "rule";
+                    if ("learned".equals(type)) {
+                        stallUseLearnedDetector = true;
+                        if (detector.has("feature_indices")) {
+                            JsonArray idxArray = detector.getAsJsonArray("feature_indices");
+                            stallDetectorFeatureIndices = new int[idxArray.size()];
+                            for (int i = 0; i < idxArray.size(); i++) {
+                                int index = idxArray.get(i).getAsInt();
+                                if (index < 0 || index >= inputFeatureCount) {
+                                    throw new IllegalStateException(
+                                            "stall detector feature index out of range: " + index);
+                                }
+                                stallDetectorFeatureIndices[i] = index;
+                            }
+                        }
+                        stallDetectorMean = vector(detector.getAsJsonArray("mean"));
+                        stallDetectorStd = vector(detector.getAsJsonArray("std"));
+                        stallDetectorWeights = vector(detector.getAsJsonArray("weights"));
+                        stallDetectorBias = detector.has("bias")
+                                ? detector.get("bias").getAsDouble() : 0.0;
+                        stallDetectorThreshold = detector.has("threshold")
+                                ? detector.get("threshold").getAsDouble() : 0.5;
+                        int n = stallDetectorFeatureIndices.length;
+                        if (n <= 0 || stallDetectorMean.length != n
+                                || stallDetectorStd.length != n
+                                || stallDetectorWeights.length != n) {
+                            throw new IllegalStateException(
+                                    "stall detector dimension mismatch: features=" + n
+                                            + " mean=" + stallDetectorMean.length
+                                            + " std=" + stallDetectorStd.length
+                                            + " weights=" + stallDetectorWeights.length);
+                        }
+                    } else if (!"rule".equals(type)) {
+                        throw new IllegalStateException(
+                                "unknown stall detector type " + type);
+                    }
+                }
                 if (stall.has("trigger_mode")) {
                     stallTriggerMode = stall.get("trigger_mode").getAsString();
                 }
@@ -386,12 +464,15 @@ public final class NeuralCommander2 {
                             + "roles={} zeroHistoryInputs={} pureFallbackBan={} "
                             + "conditionalEngageAllow={} prototypeRoleHead={} "
                             + "stallBreakEngage={} stallMode={} stallStagnation={} "
-                            + "stallBurst={} stallCooldown={} stallEpisodeCap={}",
+                            + "stallBurst={} stallCooldown={} stallEpisodeCap={} "
+                            + "stallDetector={} stallTrainingLog={}",
                     weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles),
                     zeroHistoryInputs, pureFallbackBan, conditionalEngageAllow,
                     protoVectors != null, stallBreakEngage, stallTriggerMode,
                     stallStagnationDecisions, stallBurstDecisions, stallCooldownDecisions,
-                    stallMaxEngageDecisionsPerEpisode);
+                    stallMaxEngageDecisionsPerEpisode,
+                    stallUseLearnedDetector ? "learned" : "rule",
+                    stallTrainingLogPath.isEmpty() ? "off" : stallTrainingLogPath);
             return true;
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
@@ -575,6 +656,13 @@ public final class NeuralCommander2 {
         } else {
             x = baseX;
         }
+        // The stall detector takes a subset of the full 109-feature v5 vector
+        // before the candidate-A zero_history_inputs ablation clears 85-100.
+        double[] stallInputFull = null;
+        if (stallBreakEngage && x.length >= CommanderNn2Features.FEATURE_COUNT_V5
+                && (stallUseLearnedDetector || !stallTrainingLogPath.isEmpty())) {
+            stallInputFull = x.clone();
+        }
         if (zeroHistoryInputs && x.length >= CommanderNn2Features.FEATURE_COUNT_V4) {
             // History ablation: zero the 16-value previous-decision block at inference
             // exactly as it was zeroed during training (indices 85-100).
@@ -650,7 +738,7 @@ public final class NeuralCommander2 {
         if (stallBreakEngage) {
             stallBreakAllowed = updateStallBreakState(
                     maid, maidIndex, scopeId, maids, mask, target,
-                    livingEnemies, now, history);
+                    livingEnemies, now, history, stallInputFull);
             int engageIndex = roleIndex("engage");
             if (stallBreakAllowed && engageIndex >= 0) {
                 logits[engageIndex] += stallEngageLogitBonus;
@@ -846,7 +934,8 @@ public final class NeuralCommander2 {
                                           String scopeId, List<EntityMaid> maids,
                                           CommanderFeatures.ActionMask mask,
                                           LivingEntity target, int livingEnemies,
-                                          long now, CommanderNn2History.Snapshot history) {
+                                          long now, CommanderNn2History.Snapshot history,
+                                          double[] fullFeatures) {
         String key = scopeId + ":" + maidIndex;
         StallBreakState state = stallBreakStates.computeIfAbsent(
                 key, k -> new StallBreakState());
@@ -932,10 +1021,24 @@ public final class NeuralCommander2 {
         }
         int stagnation = stallTriggerMode.equals("target_hp_stall")
                 ? state.targetHpStallStreak : state.zeroDamageStreak;
-        if (previousRanged && stagnation >= stallStagnationDecisions && safe
+        boolean safetyEligible = safe
                 && !(stallAbortOnMaidHpDrop && hadMaidHpDrop)
                 && state.engageDecisionsUsed + stallBurstDecisions
-                        <= stallMaxEngageDecisionsPerEpisode) {
+                        <= stallMaxEngageDecisionsPerEpisode;
+        boolean ruleDetection = previousRanged
+                && stagnation >= stallStagnationDecisions;
+        boolean ruleTrigger = safetyEligible && ruleDetection;
+        if (!stallTrainingLogPath.isEmpty()) {
+            appendStallTrainingSample(fullFeatures, ruleTrigger, safetyEligible,
+                    previousRanged, stagnation, hpFraction, distance, targetHealth,
+                    episode);
+        }
+        boolean detected = ruleDetection;
+        if (stallUseLearnedDetector) {
+            double probability = stallDetectorProbability(fullFeatures);
+            detected = probability >= stallDetectorThreshold;
+        }
+        if (safetyEligible && detected) {
             state.burstRemaining = stallBurstDecisions;
             state.engageDecisionsUsed++;
             state.burstRemaining--;
@@ -957,6 +1060,55 @@ public final class NeuralCommander2 {
 
     private static double distanceValue(double distance) {
         return Double.isFinite(distance) ? distance : -1.0;
+    }
+
+    private double stallDetectorProbability(double[] fullFeatures) {
+        if (fullFeatures == null) return 0.0;
+        double z = stallDetectorBias;
+        for (int j = 0; j < stallDetectorWeights.length; j++) {
+            int index = stallDetectorFeatureIndices[j];
+            if (index < 0 || index >= fullFeatures.length) continue;
+            double std = stallDetectorStd[j] > 1e-12 ? stallDetectorStd[j] : 1.0;
+            z += stallDetectorWeights[j] * ((fullFeatures[index] - stallDetectorMean[j]) / std);
+        }
+        if (z < -40.0) return 0.0;
+        if (z > 40.0) return 1.0;
+        return 1.0 / (1.0 + Math.exp(-z));
+    }
+
+    private void appendStallTrainingSample(double[] fullFeatures, boolean fired,
+                                           boolean safetyEligible, boolean previousRanged,
+                                           int stagnation, double hpFraction,
+                                           double distance, float targetHealth,
+                                           int episode) {
+        if (fullFeatures == null) return;
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("{\"label\":").append(fired ? 1 : 0);
+        sb.append(",\"episode\":").append(episode);
+        sb.append(",\"safety_eligible\":").append(safetyEligible);
+        sb.append(",\"previous_ranged\":").append(previousRanged);
+        sb.append(",\"stagnation\":").append(stagnation);
+        sb.append(",\"hp_fraction\":").append(hpFraction);
+        sb.append(",\"distance\":").append(Double.isFinite(distance) ? distance : -1.0);
+        sb.append(",\"target_hp\":").append(targetHealth);
+        sb.append(",\"features\":[");
+        for (int j = 0; j < stallDetectorFeatureIndices.length; j++) {
+            if (j > 0) sb.append(',');
+            int index = stallDetectorFeatureIndices[j];
+            double value = index >= 0 && index < fullFeatures.length
+                    ? fullFeatures[index] : 0.0;
+            sb.append(value);
+        }
+        sb.append("]}\n");
+        try {
+            Path path = Path.of(stallTrainingLogPath);
+            if (path.getParent() != null) Files.createDirectories(path.getParent());
+            Files.writeString(path, sb.toString(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            MaidMind.LOGGER.warn("[NeuralCommander2] stall training log failed: {}",
+                    e.toString());
+        }
     }
 
     private void recordStallBreakRole(String scopeId, int maidIndex, String role) {
