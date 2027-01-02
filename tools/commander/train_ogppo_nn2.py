@@ -526,6 +526,7 @@ def ppo_update_ogppo(actor: CommanderMlp2, value_net: ValueNet,
         "gate_values": [],
     }
     all_option_probs = np.zeros((n_total, op["option_weights"].shape[1]))
+    option_gate_initial = float(op["option_gate"][0])
     for epoch in range(args.epochs):
         batches = make_stratified_batches(clusters, args.batch, rng)
         for idx in batches:
@@ -804,7 +805,7 @@ def ppo_update_ogppo(actor: CommanderMlp2, value_net: ValueNet,
         "load_balance_kl": float(np.mean(stats["load_balance_kl"]))
         if stats["load_balance_kl"] else 0.0,
         "option_gate_final": float(actor.ogppo["option_gate"][0]),
-        "option_gate_initial": float(stats["gate_values"][0]) if stats["gate_values"] else 0.0,
+        "option_gate_initial": option_gate_initial,
         "option_coverage": coverage,
         "stall_engage_bonus": stall_engage_bonus,
     }
