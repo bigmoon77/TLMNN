@@ -9,8 +9,9 @@ import numpy as np
 
 from train_nn2 import CommanderMlp2
 from train_ppo_nn2 import (
-    ValueNet, allowed_role_mask, collect_data, compute_gae,
+    ValueNet, allowed_role_mask, collect_data, compute_gae, copy_inference_flags,
     gaussian_logprob, mask_log_softmax, ppo_update,
+    stall_engage_bonus_from_metadata,
 )
 
 
@@ -193,6 +194,105 @@ class PpoTrainerTests(unittest.TestCase):
             self.assertGreaterEqual(update["kl_role_vs_bc"], 0.0)
             self.assertTrue(np.all(np.isfinite(actor.Wr)))
             self.assertTrue(np.all(np.isfinite(actor.Wd)))
+
+    def test_inference_flags_and_zero_history_are_preserved(self):
+        source = {
+            "zero_history_inputs": True,
+            "stall_break_engage": {"enabled": True},
+            "prototype_role_head": {"mean": [0.0]},
+            "unrelated": 1,
+        }
+        destination = {}
+        copy_inference_flags(source, destination)
+        self.assertIs(destination["zero_history_inputs"], True)
+        self.assertEqual(destination["stall_break_engage"], {"enabled": True})
+        self.assertIn("prototype_role_head", destination)
+        self.assertNotIn("unrelated", destination)
+        self.assertEqual(
+            stall_engage_bonus_from_metadata(
+                {"stall_break_engage": {"enabled": True, "engage_logit_bonus": 30.0}}),
+            30.0)
+        self.assertEqual(
+            stall_engage_bonus_from_metadata(
+                {"stall_break_engage": {"enabled": False}}), 0.0)
+        self.assertEqual(stall_engage_bonus_from_metadata({}), 0.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt, traj, eps, actor, roles = _write_fixture(root)
+            active, _, _ = collect_data(
+                traj, eps, actor, roles, None, None, None, None, 1.0, 0.15)
+            zeroed, _, _ = collect_data(
+                traj, eps, actor, roles, None, None, None, None, 1.0, 0.15,
+                zero_history=True)
+            self.assertTrue(np.all(active[0]["features"][85:101] == 0.0) or
+                            np.any(active[0]["features"][85:101] != 0.0))
+            self.assertTrue(np.all(zeroed[0]["features"][85:101] == 0.0))
+            np.testing.assert_array_equal(
+                active[0]["features"][:85], zeroed[0]["features"][:85])
+            np.testing.assert_array_equal(
+                active[0]["features"][101:], zeroed[0]["features"][101:])
+
+    def test_policy_gradient_direction_and_entropy_bonus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt, traj, eps, actor, roles = _write_fixture(root)
+            samples, _, _ = collect_data(
+                traj, eps, actor, roles, None, None, None, None, 1.0, 0.15)
+
+            def make_args(entropy_coef):
+                class Args:
+                    epochs = 1
+                    batch = 3
+                    lr = 0.05
+                    value_lr = 1e-4
+                    value_steps = 1
+                    clip = 0.2
+                    gamma = 0.99
+                    gae_lambda = 0.95
+                    dest_weight = 0.0
+                    dest_sigma = 0.15
+                    temperature = 1.0
+                    grad_clip = 0.0
+                    normalize_advantages = False
+                    seed = 7
+                    kl_coef = 0.0
+                    kl_dest_weight = 1.0
+                Args.entropy_coef = entropy_coef
+                return Args()
+
+            sample = samples[:1]
+            x = np.asarray([s["features"] for s in sample], dtype=np.float64)
+            roles_idx = np.asarray([s["role"] for s in sample], dtype=np.int64)
+
+            def role_probs(actor_):
+                _, logits, _ = actor_.forward(x)
+                probs = np.exp(logits - logits.max(axis=1, keepdims=True))
+                probs /= probs.sum(axis=1, keepdims=True)
+                return probs
+
+            actor_a = copy.deepcopy(actor)
+            probs0 = role_probs(actor_a)
+            chosen0 = probs0[0, roles_idx[0]]
+            summary = {"roles": roles}
+            # A positive advantage must increase the chosen role probability.
+            ppo_update(actor_a, ValueNet(109, [4, 4], seed=1), sample,
+                       np.ones(1), np.ones(1), make_args(0.0), summary)
+            chosen1 = role_probs(actor_a)[0, roles_idx[0]]
+            self.assertGreater(chosen1, chosen0)
+
+            actor_b = copy.deepcopy(actor)
+            probs_b0 = role_probs(actor_b)
+            entropy0 = -np.sum(probs_b0 * np.log(probs_b0 + 1e-300), axis=1)
+            summary_b = {"roles": roles}
+            # With zero advantage, only the entropy bonus shapes the role head.
+            ppo_update(actor_b, ValueNet(109, [4, 4], seed=1), sample,
+                       np.zeros(1), np.ones(1), make_args(2.0), summary_b)
+            probs_b2 = role_probs(actor_b)
+            entropy2 = -np.sum(probs_b2 * np.log(probs_b2 + 1e-300), axis=1)
+            self.assertGreater(entropy2[0], entropy0[0])
+            self.assertAlmostEqual(
+                summary_b["update"]["entropy_coef"], 2.0)
+            self.assertGreaterEqual(summary_b["update"]["entropy_role_mean"], 0.0)
 
 
 if __name__ == "__main__":

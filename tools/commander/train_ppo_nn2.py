@@ -39,6 +39,33 @@ ROLE_CANONICAL = [
 DEFAULT_DEST_SIGMA = 0.15
 
 
+INFERENCE_FLAG_KEYS = (
+    "zero_history_inputs",
+    "pure_fallback_ban",
+    "conditional_engage_allow",
+    "prototype_role_head",
+    "stall_break_engage",
+    "weapon_availability_mask",
+    "weapon_availability_mask_mode",
+    "adaptive_cell_refinement",
+)
+
+
+def copy_inference_flags(source: dict, destination: dict) -> None:
+    """Carry Java inference flags from the input checkpoint to the output."""
+    for key in INFERENCE_FLAG_KEYS:
+        if key in source:
+            destination[key] = source[key]
+
+
+def stall_engage_bonus_from_metadata(actor_data: dict) -> float:
+    """Engage logit bonus Java applies on stall-burst rows, or 0 when off."""
+    stall = actor_data.get("stall_break_engage")
+    if isinstance(stall, dict) and stall.get("enabled", True):
+        return float(stall.get("engage_logit_bonus", 30.0))
+    return 0.0
+
+
 def load_actor(path: Path) -> tuple[CommanderMlp2, dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     roles = data["roles"]
@@ -268,7 +295,8 @@ def gaussian_logprob(action: np.ndarray, mean: np.ndarray, sigma: float) -> np.n
 def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp2,
                  roles: list[str], start_line: int | None, end_line: int | None,
                  episode_start_line: int | None, episode_end_line: int | None,
-                 default_temperature: float, dest_sigma: float):
+                 default_temperature: float, dest_sigma: float,
+                 zero_history: bool = False):
     episode_by_key, _ = load_episode_rows(
         episodes_path, episode_start_line, episode_end_line)
     transitions = defaultdict(list)
@@ -321,6 +349,11 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
             if features is None:
                 skipped["no_features"] += 1
                 continue
+            if zero_history and len(features) >= 101:
+                # Match Java inference for checkpoints trained with the
+                # zero_history_inputs history ablation (indices 85-100).
+                features = features.copy()
+                features[85:101] = 0.0
             allowed = allowed_role_mask(record, maid, roles)
             action_role = role_to_index[role]
             if not allowed[action_role]:
@@ -492,6 +525,9 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
     role_count = len(summary["roles"])
     kl_coef = float(getattr(args, "kl_coef", 0.0) or 0.0)
     kl_dest_weight = float(getattr(args, "kl_dest_weight", 1.0) or 0.0)
+    entropy_coef = float(getattr(args, "entropy_coef", 0.0) or 0.0)
+    stall_engage_bonus = float(getattr(args, "stall_engage_bonus", 0.0) or 0.0)
+    engage_idx = summary["roles"].index("engage") if "engage" in summary["roles"] else None
     ref_logits_all = None
     ref_dest_all = None
     if reference is not None and kl_coef > 0.0:
@@ -501,6 +537,7 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
         "policy_losses": [], "value_losses": [], "role_ratios": [],
         "dest_ratios": [], "approx_kl_role": [], "clip_fraction_role": [],
         "dest_pg_losses": [], "kl_role_vs_bc": [], "kl_dest_vs_bc": [],
+        "role_entropies": [],
     }
     for epoch in range(args.epochs):
         perm = rng.permutation(n_total)
@@ -525,6 +562,17 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
             # ---- actor forward ----
             activations, h_last = actor._hidden_forward(xb)
             logits = h_last @ actor.Wr + actor.br
+            if stall_engage_bonus != 0.0 and engage_idx is not None:
+                # NeuralCommander2 adds this bonus when the stall breaker has
+                # temporarily allowed engage; the trajectory's allowedRoles
+                # records exactly those rows.
+                stall_rows = mb[:, engage_idx]
+                if np.any(stall_rows):
+                    logits = logits.copy()
+                    logits[stall_rows, engage_idx] += stall_engage_bonus
+                    if ref_logits_b is not None:
+                        ref_logits_b = ref_logits_b.copy()
+                        ref_logits_b[stall_rows, engage_idx] += stall_engage_bonus
             dest_flat = h_last @ actor.Wd + actor.bd
             dest_raw = dest_flat.reshape(n, role_count, 2)
             dest_clipped = np.clip(dest_raw, -4.0, 4.0)
@@ -543,6 +591,13 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
             role_lp = np.log(np.maximum(mixed_prob, 1e-300))
             # d log(mixed_prob) / d logit = ((1-eps)*p_a / mixed_prob) * (onehot - p)/T
             mix_scale = (1.0 - eb) * selected_base_prob / np.maximum(mixed_prob, 1e-300)
+            # SAC-style entropy bonus: H(pi) over the mask-valid role policy at
+            # the behavior temperature. Masked log-probabilities are zeroed so
+            # 0 * -inf cannot produce NaN.
+            log_p_safe = np.where(
+                mb, masked_scaled - max_scaled - np.log(denom), 0.0)
+            role_entropy = -np.sum(base_probs * log_p_safe, axis=1)
+            stats["role_entropies"].append(float(np.mean(role_entropy)))
             dest_lp = gaussian_logprob(yb, dest_mean, dest_sigma)
 
             log_ratio_role = np.clip(role_lp - old_rlp, -20.0, 20.0)
@@ -611,13 +666,20 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
             dL_dlogp_role = (-ratio_role * ab * role_active) / n
             dL_dlogp_dest = (-args.dest_weight * ratio_dest * ab * dest_active) / n
 
-            # Role logprob gradient for the (possibly epsilon-mixed) policy.
-            dlogits = base_probs.copy()
-            dlogits[np.arange(n), rb] -= 1.0
+            # Role logprob gradient for the (possibly epsilon-mixed) policy:
+            # d log p_a / d logit = (onehot(a) - p) / T.
+            dlogits = -base_probs.copy()
+            dlogits[np.arange(n), rb] += 1.0
             dlogits /= tb[:, None]
             dlogits *= (dL_dlogp_role * mix_scale)[:, None]
             if dkl_dlogits is not None:
                 dlogits += (kl_coef / n) * dkl_dlogits
+            if entropy_coef != 0.0:
+                # Minimize -entropy_coef * H(pi), so dL/dz adds
+                # +entropy_coef * p * (log p + H) / T for each valid role.
+                entropy_grad = base_probs * (
+                    log_p_safe + role_entropy[:, None]) / tb[:, None]
+                dlogits += (entropy_coef / n) * np.where(mb, entropy_grad, 0.0)
             # Masked entries must have zero probability/gradient.
             dlogits = np.where(mb, dlogits, 0.0)
 
@@ -705,6 +767,10 @@ def ppo_update(actor: CommanderMlp2, value_net: ValueNet, samples: list[dict],
         "kl_dest_vs_bc": float(np.mean(stats["kl_dest_vs_bc"]))
         if stats["kl_dest_vs_bc"] else 0.0,
         "reference_policy": reference is not None and kl_coef > 0.0,
+        "entropy_coef": entropy_coef,
+        "entropy_role_mean": float(np.mean(stats["role_entropies"]))
+        if stats["role_entropies"] else 0.0,
+        "stall_engage_bonus": stall_engage_bonus,
     }
 
 
@@ -744,10 +810,21 @@ def main():
                         help="weak KL penalty coefficient toward --bc-checkpoint")
     parser.add_argument("--kl-dest-weight", type=float, default=1.0,
                         help="relative weight of destination Gaussian KL vs role KL")
+    parser.add_argument("--entropy-coef", "--entropy-temperature", dest="entropy_coef",
+                        type=float, default=0.0,
+                        help="SAC-style entropy bonus coefficient (temperature) on "
+                             "the mask-valid role policy; 0 disables")
+    parser.add_argument("--entropy-coef-override", dest="entropy_coef", type=float,
+                        help=argparse.SUPPRESS)
+    parser.add_argument("--stall-engage-bonus", type=float, default=-1.0,
+                        help="logit bonus Java adds to engage on stall-burst rows; "
+                             "negative auto-detects from checkpoint stall_break_engage")
     args = parser.parse_args()
 
     checkpoint_path = Path(args.checkpoint)
     actor, actor_data = load_actor(checkpoint_path)
+    if args.stall_engage_bonus < 0.0:
+        args.stall_engage_bonus = stall_engage_bonus_from_metadata(actor_data)
     roles = actor_data["roles"]
     schema = actor_data.get("schema", "commander_nn2_v5")
     feature_names = actor_data.get("feature_names", [])
@@ -755,7 +832,8 @@ def main():
         Path(args.trajectory), Path(args.episodes), actor, roles,
         args.start_line, args.end_line,
         args.episode_start_line, args.episode_end_line,
-        args.temperature, args.dest_sigma)
+        args.temperature, args.dest_sigma,
+        zero_history=bool(actor_data.get("zero_history_inputs")))
     if args.max_samples and len(samples) > args.max_samples:
         # Keep whole trajectories up to the cap by tick order.
         samples = samples[:args.max_samples]
@@ -788,6 +866,7 @@ def main():
     weights = actor.to_dict(roles, feature_names, schema)
     weights["hidden"] = actor.hidden
     weights["hidden_layers"] = actor.hidden_layers
+    copy_inference_flags(actor_data, weights)
     weights["value"] = value_net.to_dict()
     weights["ppo"] = summary
     out = Path(args.out)

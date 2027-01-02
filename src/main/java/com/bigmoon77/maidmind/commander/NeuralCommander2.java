@@ -106,6 +106,8 @@ public final class NeuralCommander2 {
     private String stallTrainingLogPath = "";
     /** Stage 2: optional decision log for BC on successful candidate-A episodes. */
     private String policyDataLogPath = "";
+    /** Optional adaptive occlusion-boundary candidate-cell refinement. */
+    private boolean adaptiveCellRefinement;
     /** Stage 2: when true, mask roles whose required weapon is not currently usable. */
     private boolean weaponAvailabilityMask;
     /**
@@ -306,6 +308,7 @@ public final class NeuralCommander2 {
             stallDetectorThreshold = 0.5;
             stallTrainingLogPath = "";
             policyDataLogPath = "";
+            adaptiveCellRefinement = false;
             weaponAvailabilityMask = false;
             weaponAvailabilityMaskArmedNoRetreat = false;
             zeroDamageStreakStates.clear();
@@ -428,6 +431,10 @@ public final class NeuralCommander2 {
             if (root.has("policy_data_log") && root.get("policy_data_log").isJsonPrimitive()) {
                 policyDataLogPath = root.get("policy_data_log").getAsString();
             }
+            adaptiveCellRefinement = root.has("adaptive_cell_refinement")
+                    && root.get("adaptive_cell_refinement").isJsonPrimitive()
+                    && root.get("adaptive_cell_refinement").getAsJsonPrimitive().isBoolean()
+                    && root.get("adaptive_cell_refinement").getAsBoolean();
             weaponAvailabilityMask = root.has("weapon_availability_mask")
                     && root.get("weapon_availability_mask").isJsonPrimitive()
                     && root.get("weapon_availability_mask").getAsJsonPrimitive().isBoolean()
@@ -523,14 +530,15 @@ public final class NeuralCommander2 {
                             + "conditionalEngageAllow={} prototypeRoleHead={} "
                             + "stallBreakEngage={} stallMode={} stallStagnation={} "
                             + "stallBurst={} stallCooldown={} stallEpisodeCap={} "
-                            + "stallDetector={} stallTrainingLog={}",
+                            + "stallDetector={} stallTrainingLog={} adaptiveCellRefinement={}",
                     weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles),
                     zeroHistoryInputs, pureFallbackBan, conditionalEngageAllow,
                     protoVectors != null, stallBreakEngage, stallTriggerMode,
                     stallStagnationDecisions, stallBurstDecisions, stallCooldownDecisions,
                     stallMaxEngageDecisionsPerEpisode,
                     stallUseLearnedDetector ? "learned" : "rule",
-                    stallTrainingLogPath.isEmpty() ? "off" : stallTrainingLogPath);
+                    stallTrainingLogPath.isEmpty() ? "off" : stallTrainingLogPath,
+                    adaptiveCellRefinement);
             return true;
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
@@ -603,7 +611,8 @@ public final class NeuralCommander2 {
         LivingEntity squadTarget = enemies.isEmpty() ? null : enemies.get(0);
 
         CommanderFeatures.DecisionFeatures decisionFeatures =
-                CommanderFeatures.compute(level, scope, maids, enemies);
+                CommanderFeatures.compute(level, scope, maids, enemies,
+                        adaptiveCellRefinement);
 
         String scopeId = scope == null ? "global" : scope.id();
         long recordDecisionIndex = decisionIndex;
@@ -1551,7 +1560,8 @@ public final class NeuralCommander2 {
         MaidMind.LOGGER.info(
                 "[NeuralCommander2] timing scope={} weights={} schema={} hidden={} interval={} "
                         + "decisions={} maidDecisions={} avgFeatureMs={} avgForwardMs={} "
-                        + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={}",
+                        + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={} "
+                        + "adaptiveCellRefinement={} candidates=[{}]",
                 scope == null ? "global" : scope.id(), weightsFile, schema,
                 java.util.Arrays.toString(hiddenLayers), decisionIntervalTicks,
                 timingDecisions, timingMaidDecisions,
@@ -1559,7 +1569,8 @@ public final class NeuralCommander2 {
                 String.format(java.util.Locale.ROOT, "%.4f", forwardMs),
                 String.format(java.util.Locale.ROOT, "%.4f", perMaidMs),
                 String.format(java.util.Locale.ROOT, "%.4f", perDecisionMs),
-                keptExistingOrders);
+                keptExistingOrders, adaptiveCellRefinement,
+                CommanderFeatures.candidateRefinementSummary());
     }
 
     private CommanderCommand rallyCommand(EntityMaid maid, Vec3 dest, long now) {

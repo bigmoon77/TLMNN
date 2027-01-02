@@ -65,6 +65,14 @@ public final class CommanderFeatures {
     /** Rough walking speed used for path-time estimates (blocks per tick). */
     private static final double MAID_SPEED_BLOCKS_PER_TICK = 0.25;
     private static final double CANDIDATE_RADIUS = 9.0;
+    private static final java.util.concurrent.atomic.AtomicLong CANDIDATE_CALLS =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong COARSE_CANDIDATE_TOTAL =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong REFINED_CANDIDATE_TOTAL =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong MAX_CANDIDATES_PER_CALL =
+            new java.util.concurrent.atomic.AtomicLong();
     /** Fallback melee reach distance for non-arena scopes. */
     private static final double MELEE_FALLBACK_RANGE = 32.0;
     /**
@@ -578,6 +586,26 @@ public final class CommanderFeatures {
         }
     }
 
+    /** Reset adaptive candidate counters for a fresh evaluation phase/test. */
+    public static void resetCandidateRefinementStats() {
+        CANDIDATE_CALLS.set(0L);
+        COARSE_CANDIDATE_TOTAL.set(0L);
+        REFINED_CANDIDATE_TOTAL.set(0L);
+        MAX_CANDIDATES_PER_CALL.set(0L);
+    }
+
+    /** Compact candidate-count summary for logs and the refinement report. */
+    public static String candidateRefinementSummary() {
+        long calls = CANDIDATE_CALLS.get();
+        long coarse = COARSE_CANDIDATE_TOTAL.get();
+        long refined = REFINED_CANDIDATE_TOTAL.get();
+        double coarseAvg = calls == 0L ? 0.0 : coarse / (double) calls;
+        double finalAvg = calls == 0L ? 0.0 : (coarse + refined) / (double) calls;
+        return String.format(java.util.Locale.ROOT,
+                "calls=%d coarseTotal=%d refinedAdded=%d coarseAvg=%.3f finalAvg=%.3f maxPerCall=%d",
+                calls, coarse, refined, coarseAvg, finalAvg, MAX_CANDIDATES_PER_CALL.get());
+    }
+
     /** Cumulative destination reachability snap counters for stats/logs. */
     private static final java.util.concurrent.atomic.AtomicLong SNAPPED_DESTINATIONS =
             new java.util.concurrent.atomic.AtomicLong();
@@ -647,6 +675,13 @@ public final class CommanderFeatures {
     static DecisionFeatures compute(ServerLevel level, CommanderScope scope,
                                     List<EntityMaid> maids,
                                     List<LivingEntity> scannedEnemies) {
+        return compute(level, scope, maids, scannedEnemies, false);
+    }
+
+    static DecisionFeatures compute(ServerLevel level, CommanderScope scope,
+                                    List<EntityMaid> maids,
+                                    List<LivingEntity> scannedEnemies,
+                                    boolean adaptiveCellRefinement) {
         boolean arena = scope != null;
         List<LivingEntity> enemies = arena
                 ? registeredEnemies(level, scope)
@@ -664,7 +699,8 @@ public final class CommanderFeatures {
             LivingEntity aimTarget = aimTargetFor(maid, enemies);
             List<PathCandidate> candidates = grid == null
                     ? List.of()
-                    : grid.candidatesFor(maid, maids, aimTarget, profile);
+                    : grid.candidatesFor(maid, maids, aimTarget, profile,
+                            adaptiveCellRefinement);
             perMaid.put(maid.getUUID(), new MaidFeature(mask, candidates));
         }
         List<SpatialRegion> spatialRegions = grid == null
@@ -959,8 +995,13 @@ public final class CommanderFeatures {
      * the arena floor, matching the arena's spawn Y. Paths are found with
      * Dijkstra on 4-neighbour walkable cells; edge cost is one cell width.
      */
+    private record PointSample(boolean walkable, double exposure, double rangedExposure,
+                               double meleeThreat, double distEnemy, boolean losToTarget,
+                               double approachRisk, boolean lethalRisk) {}
+
     private static final class CellGrid {
         private final ServerLevel level;
+        private final List<LivingEntity> enemies;
         private final int countX;
         private final int countZ;
         private final double originX;
@@ -970,9 +1011,11 @@ public final class CommanderFeatures {
         /** Lazily computed once per grid: one multi-source search for all candidates. */
         private EscapeRouteResult escapeRoutes;
 
-        private CellGrid(ServerLevel level, int countX, int countZ, double originX,
+        private CellGrid(ServerLevel level, List<LivingEntity> enemies,
+                         int countX, int countZ, double originX,
                          double originZ, double centerY, Cell[] cells) {
             this.level = level;
+            this.enemies = enemies;
             this.countX = countX;
             this.countZ = countZ;
             this.originX = originX;
@@ -1001,58 +1044,68 @@ public final class CommanderFeatures {
                 for (int gx = 0; gx < countX; gx++) {
                     double centerX = originX + (gx + 0.5) * CELL_SIZE;
                     double centerZ = originZ + (gz + 0.5) * CELL_SIZE;
-                    boolean walkable = isWalkable(level, centerX, centerY, centerZ);
-                    double exposure = 0.0;
-                    double rangedExposure = 0.0;
-                    double meleeThreat = -1.0;
-                    double distEnemy = -1.0;
-                    boolean losToTarget = false;
-                    double approachRisk = 0.0;
-                    boolean lethalRisk = false;
-                    if (walkable) {
-                        Vec3 cellCenter = new Vec3(centerX, centerY, centerZ);
-                        int visible = 0;
-                        int rangedTotal = 0;
-                        int visibleRanged = 0;
-                        double nearest = INF;
-                        double nearestMelee = INF;
-                        for (LivingEntity enemy : enemies) {
-                            boolean visibleFromEnemy = hasLineOfSight(level, enemy, cellCenter);
-                            double distance = Math.sqrt(enemy.distanceToSqr(cellCenter));
-                            if (visibleFromEnemy) visible++;
-                            nearest = Math.min(nearest, distance);
-                            if (isRangedEnemy(enemy)) {
-                                rangedTotal++;
-                                if (visibleFromEnemy) visibleRanged++;
-                            } else {
-                                nearestMelee = Math.min(nearestMelee, distance);
-                            }
-                            double enemyDamage = enemyMeleeDamage(enemy);
-                            if (enemyDamage > 0.0) {
-                                approachRisk = Math.max(approachRisk,
-                                        enemyDamage / Math.max(1.0, distance));
-                                if (enemyDamage >= 20.0 && distance <= 6.0) {
-                                    lethalRisk = true;
-                                }
-                            }
-                        }
-                        if (!enemies.isEmpty()) {
-                            exposure = visible / (double) enemies.size();
-                        }
-                        if (rangedTotal > 0) {
-                            rangedExposure = visibleRanged / (double) rangedTotal;
-                        }
-                        // Nearest melee enemy distance in blocks; -1 when none.
-                        meleeThreat = nearestMelee == INF ? -1.0 : nearestMelee;
-                        losToTarget = visible > 0;
-                        distEnemy = nearest == INF ? -1.0 : nearest;
-                    }
+                    PointSample sample = samplePoint(level, enemies, centerX, centerY, centerZ);
                     cells[gz * countX + gx] = new Cell(gx, gz, centerX, centerZ,
-                            walkable, exposure, rangedExposure, meleeThreat,
-                            distEnemy, losToTarget, approachRisk, lethalRisk);
+                            sample.walkable(), sample.exposure(), sample.rangedExposure(),
+                            sample.meleeThreat(), sample.distEnemy(), sample.losToTarget(),
+                            sample.approachRisk(), sample.lethalRisk());
                 }
             }
-            return new CellGrid(level, countX, countZ, originX, originZ, centerY, cells);
+            return new CellGrid(level, enemies, countX, countZ, originX, originZ,
+                    centerY, cells);
+        }
+
+        /** Sample walkability, exposure, threat and ally-risk at one exact point. */
+        private static PointSample samplePoint(ServerLevel level, List<LivingEntity> enemies,
+                                               double x, double y, double z) {
+            boolean walkable = isWalkable(level, x, y, z);
+            double exposure = 0.0;
+            double rangedExposure = 0.0;
+            double meleeThreat = -1.0;
+            double distEnemy = -1.0;
+            boolean losToTarget = false;
+            double approachRisk = 0.0;
+            boolean lethalRisk = false;
+            if (walkable) {
+                Vec3 cellCenter = new Vec3(x, y, z);
+                int visible = 0;
+                int rangedTotal = 0;
+                int visibleRanged = 0;
+                double nearest = INF;
+                double nearestMelee = INF;
+                for (LivingEntity enemy : enemies) {
+                    boolean visibleFromEnemy = hasLineOfSight(level, enemy, cellCenter);
+                    double distance = Math.sqrt(enemy.distanceToSqr(cellCenter));
+                    if (visibleFromEnemy) visible++;
+                    nearest = Math.min(nearest, distance);
+                    if (isRangedEnemy(enemy)) {
+                        rangedTotal++;
+                        if (visibleFromEnemy) visibleRanged++;
+                    } else {
+                        nearestMelee = Math.min(nearestMelee, distance);
+                    }
+                    double enemyDamage = enemyMeleeDamage(enemy);
+                    if (enemyDamage > 0.0) {
+                        approachRisk = Math.max(approachRisk,
+                                enemyDamage / Math.max(1.0, distance));
+                        if (enemyDamage >= 20.0 && distance <= 6.0) {
+                            lethalRisk = true;
+                        }
+                    }
+                }
+                if (!enemies.isEmpty()) {
+                    exposure = visible / (double) enemies.size();
+                }
+                if (rangedTotal > 0) {
+                    rangedExposure = visibleRanged / (double) rangedTotal;
+                }
+                // Nearest melee enemy distance in blocks; -1 when none.
+                meleeThreat = nearestMelee == INF ? -1.0 : nearestMelee;
+                losToTarget = visible > 0;
+                distEnemy = nearest == INF ? -1.0 : nearest;
+            }
+            return new PointSample(walkable, exposure, rangedExposure, meleeThreat,
+                    distEnemy, losToTarget, approachRisk, lethalRisk);
         }
 
         private static boolean isWalkable(ServerLevel level, double x, double y, double z) {
@@ -1435,6 +1488,13 @@ public final class CommanderFeatures {
         private List<PathCandidate> candidatesFor(EntityMaid maid, List<EntityMaid> maids,
                                                   LivingEntity aimTarget,
                                                   WeaponProfile profile) {
+            return candidatesFor(maid, maids, aimTarget, profile, false);
+        }
+
+        private List<PathCandidate> candidatesFor(EntityMaid maid, List<EntityMaid> maids,
+                                                  LivingEntity aimTarget,
+                                                  WeaponProfile profile,
+                                                  boolean adaptiveCellRefinement) {
             Cell start = startCell(maid);
             if (start == null) return List.of();
 
@@ -1451,15 +1511,67 @@ public final class CommanderFeatures {
                 if (seen.add(index(candidate))) targets.add(candidate);
             }
 
+            List<Cell> refined = new ArrayList<>();
+            if (adaptiveCellRefinement) {
+                boolean[] reachable = reachableFrom(start);
+                for (Cell target : targets) {
+                    boolean boundary = reachable[index(target)]
+                            && hasExposureBoundary(target);
+                    for (int[] offset : AdaptiveCellRefinement.refinementOffsets(
+                            true, boundary, targets.size(), refined.size())) {
+                        double fineX = target.centerX() + offset[0];
+                        double fineZ = target.centerZ() + offset[1];
+                        PointSample sample = samplePoint(level, enemies, fineX, centerY, fineZ);
+                        if (!sample.walkable()) continue;
+                        refined.add(new Cell(target.gridX(), target.gridZ(),
+                                fineX, fineZ, true, sample.exposure(),
+                                sample.rangedExposure(), sample.meleeThreat(),
+                                sample.distEnemy(), sample.losToTarget(),
+                                sample.approachRisk(), sample.lethalRisk()));
+                    }
+                }
+            }
+            CANDIDATE_CALLS.incrementAndGet();
+            COARSE_CANDIDATE_TOTAL.addAndGet(targets.size());
+            REFINED_CANDIDATE_TOTAL.addAndGet(refined.size());
+            long finalCount = targets.size() + refined.size();
+            MAX_CANDIDATES_PER_CALL.accumulateAndGet(finalCount,
+                    (a, b) -> Math.max(a, b));
+
+            List<Cell> allTargets = new ArrayList<>(targets);
+            allTargets.addAll(refined);
             DijkstraResult shortest = dijkstra(start);
             HiddenDijkstraResult hidden = dijkstraHidden(start);
             EscapeRouteResult escape = escapeRoutes();
-            List<PathCandidate> candidates = new ArrayList<>(targets.size());
-            for (Cell target : targets) {
+            List<PathCandidate> candidates = new ArrayList<>(allTargets.size());
+            for (Cell target : allTargets) {
                 FriendlyFire risk = friendlyFireRisk(target, maids, maid, aimTarget, profile);
                 candidates.add(shortest.toCandidate(target, hidden, escape, profile, risk));
             }
             return candidates;
+        }
+
+        /**
+         * True when any of the 8 coarse neighbours differs in exposure or
+         * rangedExposure by at least REFINEMENT_BOUNDARY_EPSILON, i.e. the cell
+         * lies on an occlusion boundary worth subdividing.
+         */
+        private boolean hasExposureBoundary(Cell cell) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = cell.gridX() + dx;
+                    int nz = cell.gridZ() + dz;
+                    if (nx < 0 || nx >= countX || nz < 0 || nz >= countZ) continue;
+                    Cell neighbor = cells[nz * countX + nx];
+                    if (AdaptiveCellRefinement.exposureDiffers(
+                            cell.exposure(), cell.rangedExposure(),
+                            neighbor.exposure(), neighbor.rangedExposure())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /**

@@ -130,6 +130,10 @@ banned only on true ammo-out/unarmed states (ignoring range/cooldown), engage
 keeps the legacy melee-ready requirement, and retreat is not used as the
 immediate fallback when the mask blocks the top attack role while another
 non-retreat role is allowed.
+Optional `"adaptive_cell_refinement": true` (default false) adaptively
+subdivides NN2 observation candidate cells on occlusion boundaries into
+1-block sub-cells with a 25-candidate cap; absent/false keeps the legacy
+candidate list and feature values unchanged.
 
 ## 命令の種類と状態
 
