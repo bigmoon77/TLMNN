@@ -134,6 +134,14 @@ Optional `"adaptive_cell_refinement": true` (default false) adaptively
 subdivides NN2 observation candidate cells on occlusion boundaries into
 1-block sub-cells with a 25-candidate cap; absent/false keeps the legacy
 candidate list and feature values unchanged.
+Optional `"ogppo"` (NN2 OG-PPO) adds a K-option head (`num_options`, default 4;
+`Wo`, `bo`) and a zero-initialized scalar `gate` scaling an option-specific
+low-rank correction (`E` K x rank, `U` rank x 3*roleCount; `rank`, default 2)
+added to role logits and destination offsets. `gate=0` is numerically identical
+to the legacy weights. `option_epsilon` selects uniform option exploration
+during rollouts (0 = greedy argmax option); trajectory rows record
+`ogppoOption`, `ogppoOptionLogprob` and `ogppoOptionEpsilon`, and
+`policy_data_log` rows record the chosen `option` and `option_probs`.
 
 ## 命令の種類と状態
 

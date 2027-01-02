@@ -212,6 +212,9 @@ def load_episode_rows(path: Path, start_line: int | None, end_line: int | None):
 
 
 def extract_features(maid: dict, input_dim: int) -> np.ndarray | None:
+    model_features = maid.get("nn2ModelFeatures")
+    if isinstance(model_features, list) and len(model_features) >= input_dim:
+        return np.asarray(model_features[:input_dim], dtype=np.float64)
     base = maid.get("nn2Features")
     if not isinstance(base, list) or len(base) != 85:
         return None
@@ -296,7 +299,7 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
                  roles: list[str], start_line: int | None, end_line: int | None,
                  episode_start_line: int | None, episode_end_line: int | None,
                  default_temperature: float, dest_sigma: float,
-                 zero_history: bool = False):
+                 zero_history: bool = False, option_epsilon_default: float = 0.2):
     episode_by_key, _ = load_episode_rows(
         episodes_path, episode_start_line, episode_end_line)
     transitions = defaultdict(list)
@@ -339,6 +342,9 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
             record_temp = default_temperature if default_temperature > 0 else 1.0
         record_epsilon = float(record.get("explorationEpsilon", 0.0) or 0.0)
         record_epsilon = max(0.0, min(1.0, record_epsilon))
+        record_option_epsilon = float(
+            record.get("ogppoOptionEpsilon", option_epsilon_default) or 0.0)
+        record_option_epsilon = max(0.0, min(1.0, record_option_epsilon))
         maids = record.get("maids") or []
         for maid in maids:
             role = maid.get("role")
@@ -363,6 +369,12 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
                 temp = default_temperature if default_temperature > 0 else 1.0
             old_role_logprob = maid.get("roleLogprob")
             old_dest_logprob = maid.get("destLogprob")
+            option_value = maid.get("ogppoOption")
+            try:
+                option = int(option_value) if option_value is not None else -1
+            except (TypeError, ValueError):
+                option = -1
+            old_option_logprob = maid.get("ogppoOptionLogprob")
             dest_offset = maid.get("destOffset")
             if isinstance(dest_offset, list) and len(dest_offset) >= 2:
                 dest_action = np.asarray(dest_offset[:2], dtype=np.float64)
@@ -388,6 +400,13 @@ def collect_data(trajectory_path: Path, episodes_path: Path, model: CommanderMlp
                 else float(old_role_logprob),
                 "old_dest_logprob": None if old_dest_logprob is None
                 else float(old_dest_logprob),
+                "option": option,
+                "old_option_logprob": None if old_option_logprob is None
+                else float(old_option_logprob),
+                "option_epsilon": float(maid.get(
+                    "ogppoOptionEpsilon", record_option_epsilon)
+                    if maid.get("ogppoOptionEpsilon") is not None
+                    else record_option_epsilon),
                 "reward": interval_reward,
             }
             transitions[(scope, episode, transition["maid"])].append(transition)
@@ -811,9 +830,9 @@ def main():
     parser.add_argument("--kl-dest-weight", type=float, default=1.0,
                         help="relative weight of destination Gaussian KL vs role KL")
     parser.add_argument("--entropy-coef", "--entropy-temperature", dest="entropy_coef",
-                        type=float, default=0.0,
+                        type=float, default=0.05,
                         help="SAC-style entropy bonus coefficient (temperature) on "
-                             "the mask-valid role policy; 0 disables")
+                             "the mask-valid role policy; default 0.05, 0 disables")
     parser.add_argument("--entropy-coef-override", dest="entropy_coef", type=float,
                         help=argparse.SUPPRESS)
     parser.add_argument("--stall-engage-bonus", type=float, default=-1.0,

@@ -828,4 +828,19 @@ Sequence JSONL files, schema sidecars, converted datasets, and online episodic-m
 
 - Reward v1 (`CommanderRewardV1`) is emitted alongside reward v0 on every new episode and decision-interval record: episode records include `rewardV1`/`rewardV1Components` and trajectory rows include `rewardV1Components` (`reward`/`rewardComponents` v0 fields remain for backward compatibility). Components: win `+15`, loss `-8`, timeout/stalemate `-5`; damage dealt `+8 * clamp01(damageDealt / enemyMaxHealthTotal)`; kill bonus `+2` per enemy defeated; damage taken `-3 * clamp01(damageTaken / maidMaxHealthTotal)`; maid death `-3` each; time `-0.002` per tick with ticks where enemy HP decreased waived; stagnation `-0.1` per completed 100-tick window with living enemies and no damage dealt; bandage and golden apple `-0.02` each; role `0`.
 - `tools/commander/train_ppo_nn2.py` prefers `rewardV1Components`/`rewardV1` when present (falling back to v0 for legacy logs), defaults PPO clip to `0.15`, and supports a fixed BC/reference policy with `--bc-checkpoint`, `--kl-coef`, and `--kl-dest-weight`. The KL term penalizes drift of the masked role distribution and destination Gaussian mean from the reference BC checkpoint and can be decayed between rounds by the caller. The role log-probability gradient uses the corrected sign `(onehot(a) - p) / T`; `--entropy-coef` (default 0; experiment values 0.05 / 0.10) adds the SAC-style mask-valid role entropy bonus. The trainer zeroes the v4 history block for `zero_history_inputs` checkpoints, applies the checkpoint's stall-engage logit bonus on stall-burst rows, and copies inference flags (`weapon_availability_mask`, `weapon_availability_mask_mode`, `adaptive_cell_refinement`, `stall_break_engage`, etc.) into the output weights.
+- OG-PPO (`tools/commander/ogppo.py`, `tools/commander/train_ogppo_nn2.py`, `NeuralCommander2`): an
+  optional `"ogppo"` weights object adds a K-option stance head (`Wo`, `bo`, default K=4) and a
+  zero-initialized scalar `gate` scaling an option-specific low-rank correction (`E` Kxrank, `U`
+  rank x (3 * roleCount), default rank=2) added to the existing role logits and destination offsets.
+  With `gate=0` the corrected outputs are numerically identical to the legacy checkpoint. During
+  stochastic collection the option is sampled from the epsilon-uniform mixture
+  `(1 - option_epsilon) * softmax(option_logits) + option_epsilon / K` and the complete behavior
+  probability is logged (`ogppoOption`, `ogppoOptionLogprob`, plus existing `roleLogprob` and
+  `destLogprob`); greedy inference uses the argmax option with `option_epsilon=0`. The PPO trainer
+  uses the complete logged behavior probability, situation-cluster stratified minibatches built
+  only from existing observation features (health ratio, nearest-enemy distance, enemy count,
+  current ranged exposure, movement availability, recent damage; no face ID), a KL anchor to the
+  initial checkpoint, option load-balancing, and an entropy bonus defaulting to beta=0.05. Role
+  gradients keep the corrected sign `(onehot - p) / T`. `policy_data_log` rows also include the
+  selected `option` and `option_probs` for coverage monitoring.
 - `tools/commander/curriculum.py` groups the 33 non-boss ResurrectTF arena enemy kinds into four strength tiers (`STRENGTH_TIERS`) from live max health and observed damage. Each collection round composes nine parallel arenas: 6 from the current main tier, 2 from the challenge tier (`main+1`), and 1 from the refresh tier (`main-1`), rotating through each tier's kinds deterministically. Rolling evaluation over the last three greedy evaluations promotes the main tier after three consecutive evaluations with rolling win rate `>= 85%` and minimum per-enemy arena win rate `>= 75%`; a rolling win rate below `55%` demotes it. Promotion triggers a two-evaluation cooldown and demotion a one-evaluation cooldown; tier changes reset the rolling window.

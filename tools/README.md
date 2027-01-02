@@ -428,3 +428,20 @@ py tools/commander/train_ppo_nn2.py --checkpoint run/commander_weights2_v5_128x3
 ```
 
 The trainer uses reward v0 decision-interval components plus the completed episode's reward remainder as terminal reward, GAE (gamma 0.99, lambda 0.95), clip 0.2, a categorical mask-respecting role surrogate, a Gaussian destination-head surrogate, and a separate value head. Checkpoint selection compares greedy 33-arena evaluation win rate and rolls back when a candidate drops by more than 3 percentage points.
+
+
+## OG-PPO option head (NN2)
+
+`tools/commander/ogppo.py` defines the K-option head (`K=4` by default, low-rank
+rank 2 correction over role logits and destination offsets, zero-initialized
+gate) and situation-cluster helpers based only on existing observation features.
+`tools/commander/train_ogppo_nn2.py` fine-tunes a checkpoint with the complete
+logged behavior probability (option selection + conditional role and destination
+actions), cluster-stratified minibatches, KL anchoring to the initial checkpoint,
+option load-balancing, and an entropy bonus (default `--entropy-coef 0.05`).
+Collect rollouts with `adaptive_cell_refinement=true` and weights whose
+`ogppo.option_epsilon` is in 0.15-0.25 (e.g. 0.20): `auto nn2 40 <weights> 0 1.0`.
+Trajectory rows record `ogppoOption`, `ogppoOptionLogprob`,
+`ogppoOptionProbs`, and `ogppoOptionEpsilon`; `policy_data_log` rows also record
+`option` and `option_probs` for coverage monitoring. With `gate=0` outputs are
+numerically identical to the legacy checkpoint (`tools/commander/test_ogppo.py`).
