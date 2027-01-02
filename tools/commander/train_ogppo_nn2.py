@@ -632,7 +632,7 @@ def ppo_update_ogppo(actor: CommanderMlp2, value_net: ValueNet,
                 dopt_logits += np.where(hob[:, None], bal_grad, 0.0)
             kl_opt_mean = 0.0
             if ref_data is not None and ref_data[2] is not None and np.any(hob):
-                ref_q, ref_logq = ref_data[2], ref_data[3]
+                ref_q, ref_logq = ref_data[2][idx], ref_data[3][idx]
                 kl_rows = np.sum(qt * (log_q - ref_logq), axis=1)
                 kl_opt_mean = float(np.mean(kl_rows[hob]))
                 dkl = qt * (log_q - ref_logq - kl_rows[:, None]) / otb[:, None]
@@ -652,7 +652,7 @@ def ppo_update_ogppo(actor: CommanderMlp2, value_net: ValueNet,
             kl_role_mean = 0.0
             dkl_dmean = None
             if ref_data is not None:
-                ref_role, ref_dest_flat, _, _ = ref_data
+                ref_role, ref_dest_flat = ref_data[0][idx], ref_data[1][idx]
                 ref_scaled = np.where(mb, ref_role / tb[:, None], -np.inf)
                 ref_max = np.max(ref_scaled, axis=1, keepdims=True)
                 ref_max = np.where(np.isfinite(ref_max), ref_max, 0.0)
@@ -736,7 +736,10 @@ def ppo_update_ogppo(actor: CommanderMlp2, value_net: ValueNet,
                 v[j] = 0.999 * v[j] + 0.001 * grad * grad
                 m_hat = m[j] / (1.0 - 0.9 ** step)
                 v_hat = v[j] / (1.0 - 0.999 ** step)
-                param -= args.lr * m_hat / (np.sqrt(v_hat) + 1e-8)
+                param_lr = args.lr
+                if param is op["option_gate"]:
+                    param_lr = float(getattr(args, "gate_lr", args.lr) or args.lr)
+                param -= param_lr * m_hat / (np.sqrt(v_hat) + 1e-8)
 
             for _ in range(args.value_steps):
                 vloss = value_net.update(xb, retb, args.value_lr,
@@ -853,6 +856,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--batch", type=int, default=256)
     parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--gate-lr", type=float, default=1e-3)
     parser.add_argument("--value-lr", type=float, default=3e-4)
     parser.add_argument("--value-steps", type=int, default=1)
     parser.add_argument("--clip", type=float, default=0.15)

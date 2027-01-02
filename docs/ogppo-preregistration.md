@@ -45,8 +45,9 @@
   log-probability, and logs the full input feature vector. PPO uses the
   complete behavior log-probability (`option + role + destination`).
 - Training: reward v1 unchanged, GAE gamma 0.99/lambda 0.95, clip 0.15,
-  epochs 8, batch 256, lr 1e-4, value lr 3e-4, destination sigma 0.15,
-  SAC-style entropy term beta = 0.05 on option and role distributions,
+  epochs 12, batch 256, actor lr 5e-4, option-gate lr 5e-3, value lr 3e-4,
+  destination sigma 0.15, SAC-style entropy term beta = 0.05 on option and
+  role distributions,
   KL anchor coefficient 0.01 toward the initial checkpoint (role,
   destination, and option distributions), option load-balancing penalty
   coefficient 0.1 (`KL(mean option probability || uniform)`), and stratified
@@ -58,6 +59,12 @@
 - Seeds: 1, 2, 3 PPO seeds trained from one fresh stochastic rollout of the
   fixed initial checkpoint (180-300 s tier1, option exploration enabled).
   Same rollout for all seeds; no reward shaping, no mask/executor changes.
+  Note (pre-evaluation amendment, no closed-loop evaluation data observed): an
+  initial offline training pilot showed that lr 1e-4 / epochs 8 kept the zero
+  gate at 0.007 with negligible head corrections. The training hyperparameters
+  were therefore raised to epochs 12 / actor lr 5e-4 / gate lr 5e-3 for all
+  three seeds before any closed-loop evaluation was started; all other
+  pre-registered settings are unchanged.
 
 ## Evaluation protocol and gate
 
