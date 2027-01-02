@@ -1,0 +1,2752 @@
+{
+  "experiment": "commander entropy regularization sweep",
+  "date": "2027-01-02",
+  "control": {
+    "tag": "control_candidate_a",
+    "weights": "commander_weights2_candidate_a.json",
+    "quota": 15,
+    "eps": 495,
+    "normal29_macro_win_rate": 81.14942528735632,
+    "all33_macro_win_rate": 71.31313131313132,
+    "ftake2_wins": 0,
+    "ftake2_eps": 15,
+    "engage_share": 50.65382370110917,
+    "engage_ranged_share": 49.94551469157424,
+    "engage_melee_share": 0.7083090095349289,
+    "retreat_share": 28.58338198093014,
+    "rally_share": 20.762794317960694,
+    "role_counts": {
+      "engage_melee": 364,
+      "rally_hold": 10670,
+      "engage_ranged": 25667,
+      "retreat": 14689
+    },
+    "role_total_intervals": 51390,
+    "elapsed_seconds": 1197.3256042003632,
+    "quota_reached": true,
+    "per_enemy": {
+      "resurrecttf:tm04": {
+        "available": 116,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm05": {
+        "available": 119,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm07": {
+        "available": 112,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm11": {
+        "available": 113,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:assalt_wolf": {
+        "available": 94,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:launcher_spider": {
+        "available": 95,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:meca_cannon": {
+        "available": 110,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:meca_fencer": {
+        "available": 115,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:meca_sword": {
+        "available": 105,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:takao": {
+        "available": 112,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm26b": {
+        "available": 80,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm26c": {
+        "available": 78,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm18": {
+        "available": 80,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm26a": {
+        "available": 63,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:tm45a": {
+        "available": 75,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:cheingirl": {
+        "available": 65,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:roflauncher": {
+        "available": 90,
+        "eps": 15,
+        "wins": 14,
+        "losses": 1,
+        "win_rate": 93.33333333333333
+      },
+      "resurrecttf:t_s_ffloat": {
+        "available": 89,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:heli": {
+        "available": 66,
+        "eps": 15,
+        "wins": 14,
+        "losses": 1,
+        "win_rate": 93.33333333333333
+      },
+      "resurrecttf:heli2": {
+        "available": 71,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:t_s_f1": {
+        "available": 51,
+        "eps": 15,
+        "wins": 12,
+        "losses": 3,
+        "win_rate": 80.0
+      },
+      "resurrecttf:t_s_f2": {
+        "available": 44,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:t_s_f3": {
+        "available": 44,
+        "eps": 15,
+        "wins": 15,
+        "losses": 0,
+        "win_rate": 100.0
+      },
+      "resurrecttf:t_s_fwada": {
+        "available": 39,
+        "eps": 15,
+        "wins": 13,
+        "losses": 2,
+        "win_rate": 86.66666666666667
+      },
+      "resurrecttf:t_s_ftake2": {
+        "available": 15,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_ftake3": {
+        "available": 51,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_f_sky1": {
+        "available": 53,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_f_sky2": {
+        "available": 54,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_f_sky3": {
+        "available": 51,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_ftank": {
+        "available": 106,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:t_s_fkinzhal": {
+        "available": 76,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:tank1": {
+        "available": 38,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      },
+      "resurrecttf:tank2": {
+        "available": 45,
+        "eps": 15,
+        "wins": 0,
+        "losses": 15,
+        "win_rate": 0.0
+      }
+    }
+  },
+  "full_eval": [
+    {
+      "tag": "full_b0.05_s1",
+      "weights": "beta_0.05_s1.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 79.54022988505747,
+      "all33_macro_win_rate": 69.8989898989899,
+      "ftake2_wins": 1,
+      "ftake2_eps": 15,
+      "engage_share": 53.56592310482409,
+      "engage_ranged_share": 53.010518679724335,
+      "engage_melee_share": 0.5554044250997461,
+      "retreat_share": 23.934530286543342,
+      "rally_share": 22.49954660863257,
+      "role_counts": {
+        "retreat": 10558,
+        "rally_hold": 9925,
+        "engage_ranged": 23384,
+        "engage_melee": 245
+      },
+      "role_total_intervals": 44112,
+      "elapsed_seconds": 1033.8999376296997,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 101,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 103,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 103,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 98,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 85,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 87,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 98,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 100,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 99,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 96,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 73,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 71,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 68,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 59,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 63,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 64,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 78,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 77,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 64,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 62,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 41,
+          "eps": 15,
+          "wins": 11,
+          "losses": 4,
+          "win_rate": 73.33333333333333
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 38,
+          "eps": 15,
+          "wins": 13,
+          "losses": 2,
+          "win_rate": 86.66666666666667
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 46,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 32,
+          "eps": 15,
+          "wins": 6,
+          "losses": 9,
+          "win_rate": 40.0
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 1,
+          "losses": 14,
+          "win_rate": 6.666666666666667
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 41,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 53,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 50,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 40,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 93,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 70,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 32,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 37,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "full_b0.05_s2",
+      "weights": "beta_0.05_s2.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 79.54022988505747,
+      "all33_macro_win_rate": 69.8989898989899,
+      "ftake2_wins": 0,
+      "ftake2_eps": 15,
+      "engage_share": 54.06220085948797,
+      "engage_ranged_share": 53.47970427096275,
+      "engage_melee_share": 0.5824965885252246,
+      "retreat_share": 24.39560887187112,
+      "rally_share": 21.54219026864091,
+      "role_counts": {
+        "engage_ranged": 26258,
+        "rally_hold": 10577,
+        "engage_melee": 286,
+        "retreat": 11978
+      },
+      "role_total_intervals": 49099,
+      "elapsed_seconds": 1149.4695720672607,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 113,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 123,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 115,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 114,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 93,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 97,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 105,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 107,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 110,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 110,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 82,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 79,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 78,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 63,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 73,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 70,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 91,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 86,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 71,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 72,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 43,
+          "eps": 15,
+          "wins": 8,
+          "losses": 7,
+          "win_rate": 53.333333333333336
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 45,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 47,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 37,
+          "eps": 15,
+          "wins": 8,
+          "losses": 7,
+          "win_rate": 53.333333333333336
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 52,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 59,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 53,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 48,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 112,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 72,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 33,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 38,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "full_b0.05_s3",
+      "weights": "beta_0.05_s3.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 80.45977011494253,
+      "all33_macro_win_rate": 70.70707070707071,
+      "ftake2_wins": 1,
+      "ftake2_eps": 15,
+      "engage_share": 52.98445186226282,
+      "engage_ranged_share": 52.42445537596627,
+      "engage_melee_share": 0.5599964862965565,
+      "retreat_share": 24.66180604356992,
+      "rally_share": 22.353742094167252,
+      "role_counts": {
+        "engage_melee": 255,
+        "rally_hold": 10179,
+        "engage_ranged": 23872,
+        "retreat": 11230
+      },
+      "role_total_intervals": 45536,
+      "elapsed_seconds": 1065.7422313690186,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 100,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 107,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 106,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 101,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 89,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 92,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 100,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 104,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 100,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 102,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 71,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 69,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 74,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 61,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 66,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 62,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 76,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 79,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 64,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 65,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 38,
+          "eps": 15,
+          "wins": 14,
+          "losses": 1,
+          "win_rate": 93.33333333333333
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 46,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 45,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 36,
+          "eps": 15,
+          "wins": 5,
+          "losses": 10,
+          "win_rate": 33.333333333333336
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 1,
+          "losses": 14,
+          "win_rate": 6.666666666666667
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 46,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 59,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 55,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 45,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 100,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 73,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 32,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 38,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "full_b0.1_s1",
+      "weights": "beta_0.1_s1.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 78.85057471264368,
+      "all33_macro_win_rate": 69.29292929292929,
+      "ftake2_wins": 0,
+      "ftake2_eps": 15,
+      "engage_share": 50.259493439567265,
+      "engage_ranged_share": 49.672892072658165,
+      "engage_melee_share": 0.5866013669091042,
+      "retreat_share": 30.274843755710684,
+      "rally_share": 19.46566280472205,
+      "role_counts": {
+        "engage_melee": 321,
+        "engage_ranged": 27182,
+        "retreat": 16567,
+        "rally_hold": 10652
+      },
+      "role_total_intervals": 54722,
+      "elapsed_seconds": 1263.195025920868,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 135,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 145,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 127,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 123,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 101,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 105,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 117,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 122,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 120,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 118,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 84,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 87,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 87,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 67,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 77,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 77,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 90,
+          "eps": 15,
+          "wins": 14,
+          "losses": 1,
+          "win_rate": 93.33333333333333
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 88,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 68,
+          "eps": 15,
+          "wins": 14,
+          "losses": 1,
+          "win_rate": 93.33333333333333
+        },
+        "resurrecttf:heli2": {
+          "available": 76,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 47,
+          "eps": 15,
+          "wins": 9,
+          "losses": 6,
+          "win_rate": 60.0
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 51,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 53,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 43,
+          "eps": 15,
+          "wins": 6,
+          "losses": 9,
+          "win_rate": 40.0
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 50,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 52,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 54,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 47,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 112,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 87,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 43,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 46,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "full_b0.1_s2",
+      "weights": "beta_0.1_s2.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 79.3103448275862,
+      "all33_macro_win_rate": 69.6969696969697,
+      "ftake2_wins": 3,
+      "ftake2_eps": 15,
+      "engage_share": 52.48468905421513,
+      "engage_ranged_share": 51.88252702536068,
+      "engage_melee_share": 0.6021620288544536,
+      "retreat_share": 27.247318015537015,
+      "rally_share": 20.267992930247853,
+      "role_counts": {
+        "engage_ranged": 25245,
+        "retreat": 13258,
+        "rally_hold": 9862,
+        "engage_melee": 293
+      },
+      "role_total_intervals": 48658,
+      "elapsed_seconds": 1133.954365491867,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 122,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 129,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 117,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 110,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 94,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 101,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 114,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 113,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 106,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 111,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 79,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 74,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 83,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 60,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 70,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 70,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 80,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 84,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 72,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 70,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 43,
+          "eps": 15,
+          "wins": 7,
+          "losses": 8,
+          "win_rate": 46.666666666666664
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 40,
+          "eps": 15,
+          "wins": 13,
+          "losses": 2,
+          "win_rate": 86.66666666666667
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 43,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 37,
+          "eps": 15,
+          "wins": 7,
+          "losses": 8,
+          "win_rate": 46.666666666666664
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 3,
+          "losses": 12,
+          "win_rate": 20.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 48,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 58,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 56,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 47,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 110,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 74,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 36,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 40,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "full_b0.1_s3",
+      "weights": "beta_0.1_s3.json",
+      "quota": 15,
+      "eps": 495,
+      "normal29_macro_win_rate": 80.22988505747126,
+      "all33_macro_win_rate": 70.5050505050505,
+      "ftake2_wins": 2,
+      "ftake2_eps": 15,
+      "engage_share": 48.595763267088884,
+      "engage_ranged_share": 47.96898886219699,
+      "engage_melee_share": 0.6267744048918978,
+      "retreat_share": 31.408604498798866,
+      "rally_share": 19.99563223411225,
+      "role_counts": {
+        "rally_hold": 9156,
+        "engage_melee": 287,
+        "engage_ranged": 21965,
+        "retreat": 14382
+      },
+      "role_total_intervals": 45790,
+      "elapsed_seconds": 1066.4241681098938,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 103,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 113,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 108,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 100,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 89,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 87,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 98,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 102,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 97,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 99,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 76,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 68,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 73,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 51,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 63,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 61,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 75,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 76,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 56,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 61,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 36,
+          "eps": 15,
+          "wins": 10,
+          "losses": 5,
+          "win_rate": 66.66666666666667
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 38,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 47,
+          "eps": 15,
+          "wins": 15,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 29,
+          "eps": 15,
+          "wins": 7,
+          "losses": 8,
+          "win_rate": 46.666666666666664
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 15,
+          "eps": 15,
+          "wins": 2,
+          "losses": 13,
+          "win_rate": 13.333333333333334
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 40,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 44,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 46,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 40,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 98,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 77,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 35,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 39,
+          "eps": 15,
+          "wins": 0,
+          "losses": 15,
+          "win_rate": 0.0
+        }
+      }
+    }
+  ],
+  "screen_eval": [
+    {
+      "tag": "screen_b0.1_s1",
+      "weights": "beta_0.1_s1.json",
+      "quota": 5,
+      "eps": 165,
+      "normal29_macro_win_rate": 82.06896551724138,
+      "all33_macro_win_rate": 72.12121212121212,
+      "ftake2_wins": 1,
+      "ftake2_eps": 5,
+      "engage_share": 50.23906070326212,
+      "engage_ranged_share": 49.658052411789626,
+      "engage_melee_share": 0.5810082914724929,
+      "retreat_share": 30.194274647461114,
+      "rally_share": 19.566664649276767,
+      "role_counts": {
+        "engage_ranged": 8205,
+        "retreat": 4989,
+        "engage_melee": 96,
+        "rally_hold": 3233
+      },
+      "role_total_intervals": 16523,
+      "elapsed_seconds": 384.3112967014313,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 40,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 42,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 39,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 36,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 33,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 35,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 35,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 36,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 27,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 27,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 26,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 18,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 23,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 21,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 25,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 28,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 19,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 23,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 14,
+          "eps": 5,
+          "wins": 4,
+          "losses": 1,
+          "win_rate": 80.0
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 16,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 16,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 13,
+          "eps": 5,
+          "wins": 4,
+          "losses": 1,
+          "win_rate": 80.0
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 5,
+          "eps": 5,
+          "wins": 1,
+          "losses": 4,
+          "win_rate": 20.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 14,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 15,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 12,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 13,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 30,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 26,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 12,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 13,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "screen_b0.3_s1",
+      "weights": "beta_0.3_s1.json",
+      "quota": 5,
+      "eps": 165,
+      "normal29_macro_win_rate": 76.55172413793103,
+      "all33_macro_win_rate": 67.27272727272727,
+      "ftake2_wins": 0,
+      "ftake2_eps": 5,
+      "engage_share": 43.93656070364984,
+      "engage_ranged_share": 43.25784334095159,
+      "engage_melee_share": 0.6787173626982478,
+      "retreat_share": 37.75884756562089,
+      "rally_share": 18.304591730729275,
+      "role_counts": {
+        "engage_ranged": 6246,
+        "retreat": 5452,
+        "rally_hold": 2643,
+        "engage_melee": 98
+      },
+      "role_total_intervals": 14439,
+      "elapsed_seconds": 342.2616059780121,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 33,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 33,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 28,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 27,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 31,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 33,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 29,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 32,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 23,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 18,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 22,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 12,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 17,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 15,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 21,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 21,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 18,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 16,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 10,
+          "eps": 5,
+          "wins": 1,
+          "losses": 4,
+          "win_rate": 20.0
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 8,
+          "eps": 5,
+          "wins": 4,
+          "losses": 1,
+          "win_rate": 80.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 10,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 9,
+          "eps": 5,
+          "wins": 1,
+          "losses": 4,
+          "win_rate": 20.0
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 5,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 13,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 7,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 8,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 8,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 31,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 26,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 10,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 11,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        }
+      }
+    },
+    {
+      "tag": "screen_b0_s1",
+      "weights": "beta_0_s1.json",
+      "quota": 5,
+      "eps": 165,
+      "normal29_macro_win_rate": 79.3103448275862,
+      "all33_macro_win_rate": 69.6969696969697,
+      "ftake2_wins": 1,
+      "ftake2_eps": 5,
+      "engage_share": 55.46953489746469,
+      "engage_ranged_share": 54.80172566633178,
+      "engage_melee_share": 0.6678092311329118,
+      "retreat_share": 24.1061402990367,
+      "rally_share": 20.42432480349861,
+      "role_counts": {
+        "engage_ranged": 9273,
+        "engage_melee": 113,
+        "rally_hold": 3456,
+        "retreat": 4079
+      },
+      "role_total_intervals": 16921,
+      "elapsed_seconds": 398.72707867622375,
+      "quota_reached": true,
+      "per_enemy": {
+        "resurrecttf:tm04": {
+          "available": 41,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm05": {
+          "available": 45,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm07": {
+          "available": 41,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm11": {
+          "available": 37,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:assalt_wolf": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:launcher_spider": {
+          "available": 34,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_cannon": {
+          "available": 40,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_fencer": {
+          "available": 39,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:meca_sword": {
+          "available": 40,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:takao": {
+          "available": 39,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26b": {
+          "available": 28,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26c": {
+          "available": 29,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm18": {
+          "available": 29,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm26a": {
+          "available": 22,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:tm45a": {
+          "available": 23,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:cheingirl": {
+          "available": 27,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:roflauncher": {
+          "available": 31,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_ffloat": {
+          "available": 29,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli": {
+          "available": 26,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:heli2": {
+          "available": 25,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_f1": {
+          "available": 13,
+          "eps": 5,
+          "wins": 3,
+          "losses": 2,
+          "win_rate": 60.0
+        },
+        "resurrecttf:t_s_f2": {
+          "available": 15,
+          "eps": 5,
+          "wins": 4,
+          "losses": 1,
+          "win_rate": 80.0
+        },
+        "resurrecttf:t_s_f3": {
+          "available": 17,
+          "eps": 5,
+          "wins": 5,
+          "losses": 0,
+          "win_rate": 100.0
+        },
+        "resurrecttf:t_s_fwada": {
+          "available": 10,
+          "eps": 5,
+          "wins": 2,
+          "losses": 3,
+          "win_rate": 40.0
+        },
+        "resurrecttf:t_s_ftake2": {
+          "available": 5,
+          "eps": 5,
+          "wins": 1,
+          "losses": 4,
+          "win_rate": 20.0
+        },
+        "resurrecttf:t_s_ftake3": {
+          "available": 14,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky1": {
+          "available": 19,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky2": {
+          "available": 18,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_f_sky3": {
+          "available": 16,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_ftank": {
+          "available": 35,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:t_s_fkinzhal": {
+          "available": 30,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank1": {
+          "available": 11,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        },
+        "resurrecttf:tank2": {
+          "available": 14,
+          "eps": 5,
+          "wins": 0,
+          "losses": 5,
+          "win_rate": 0.0
+        }
+      }
+    }
+  ],
+  "collect": [
+    {
+      "tag": "train_rollout_s101",
+      "mode": "collect",
+      "weights": "commander_weights2_candidate_a.json",
+      "z": 120000,
+      "decision_ticks": 40,
+      "epsilon": 0.0,
+      "temperature": 1.0,
+      "seed": 101,
+      "quota": 15,
+      "all33": false,
+      "start": "2027-01-02 14:05:23.295",
+      "stop": "2027-01-02 14:09:13.727",
+      "elapsed_seconds": 185.41835618019104,
+      "ep_before": 0,
+      "ep_after": 185,
+      "episodes": 185,
+      "quota_reached": false,
+      "roles": {
+        "counts": {
+          "engage_melee": 66,
+          "rally_hold": 1648,
+          "engage_ranged": 1766,
+          "retreat": 1786
+        },
+        "total_intervals": 5266,
+        "shares": {
+          "engage_melee": 1.2533232054690466,
+          "rally_hold": 31.29510064565135,
+          "engage_ranged": 33.535890619065704,
+          "retreat": 33.9156855298139
+        },
+        "engage_share": 34.78921382453475,
+        "engage_ranged_share": 33.535890619065704,
+        "engage_melee_share": 1.2533232054690466,
+        "retreat_share": 33.9156855298139,
+        "rally_share": 31.29510064565135
+      },
+      "trajectory_lines": 1949
+    }
+  ],
+  "gate_vs_measured_candidate_a": {
+    "control": {
+      "tag": "control_candidate_a",
+      "normal29": 81.14942528735632,
+      "ftake2_wins": 0,
+      "ftake2_eps": 15,
+      "engage": 50.65382370110917,
+      "thresholds": {
+        "normal29_min": 80.14942528735632,
+        "ftake2_wins_min": 1,
+        "engage_max": 53.65382370110917
+      }
+    },
+    "groups": {
+      "0.05": {
+        "beta": 0.05,
+        "seed_count": 3,
+        "mean_normal29": 79.84674329501915,
+        "mean_normal_diff_pt": -1.3026819923371658,
+        "total_ftake2_wins": 2,
+        "total_ftake2_eps": 45,
+        "mean_engage": 53.537525275524956,
+        "mean_engage_diff_pt": 2.883701574415793,
+        "all_seeds_normal_pass": false,
+        "all_seeds_ftake2_pass": false,
+        "all_seeds_engage_pass": false,
+        "all_seeds_all_gate_pass": false,
+        "seeds": [
+          {
+            "seed": 1,
+            "tag": "full_b0.05_s1",
+            "normal29": 79.54022988505747,
+            "normal_diff_pt": -1.6091954022988517,
+            "ftake2_wins": 1,
+            "ftake2_eps": 15,
+            "engage": 53.56592310482409,
+            "engage_diff_pt": 2.912099403714919,
+            "normal_pass": false,
+            "ftake2_pass": true,
+            "engage_pass": true,
+            "all_pass": false
+          },
+          {
+            "seed": 2,
+            "tag": "full_b0.05_s2",
+            "normal29": 79.54022988505747,
+            "normal_diff_pt": -1.6091954022988517,
+            "ftake2_wins": 0,
+            "ftake2_eps": 15,
+            "engage": 54.06220085948797,
+            "engage_diff_pt": 3.408377158378805,
+            "normal_pass": false,
+            "ftake2_pass": false,
+            "engage_pass": false,
+            "all_pass": false
+          },
+          {
+            "seed": 3,
+            "tag": "full_b0.05_s3",
+            "normal29": 80.45977011494253,
+            "normal_diff_pt": -0.6896551724137936,
+            "ftake2_wins": 1,
+            "ftake2_eps": 15,
+            "engage": 52.98445186226282,
+            "engage_diff_pt": 2.330628161153655,
+            "normal_pass": true,
+            "ftake2_pass": true,
+            "engage_pass": true,
+            "all_pass": true
+          }
+        ]
+      },
+      "0.1": {
+        "beta": 0.1,
+        "seed_count": 3,
+        "mean_normal29": 79.46360153256705,
+        "mean_normal_diff_pt": -1.6858237547892732,
+        "total_ftake2_wins": 5,
+        "total_ftake2_eps": 45,
+        "mean_engage": 50.44664858695709,
+        "mean_engage_diff_pt": -0.20717511415207449,
+        "all_seeds_normal_pass": false,
+        "all_seeds_ftake2_pass": false,
+        "all_seeds_engage_pass": true,
+        "all_seeds_all_gate_pass": false,
+        "seeds": [
+          {
+            "seed": 1,
+            "tag": "full_b0.1_s1",
+            "normal29": 78.85057471264368,
+            "normal_diff_pt": -2.2988505747126453,
+            "ftake2_wins": 0,
+            "ftake2_eps": 15,
+            "engage": 50.259493439567265,
+            "engage_diff_pt": -0.39433026154190287,
+            "normal_pass": false,
+            "ftake2_pass": false,
+            "engage_pass": true,
+            "all_pass": false
+          },
+          {
+            "seed": 2,
+            "tag": "full_b0.1_s2",
+            "normal29": 79.3103448275862,
+            "normal_diff_pt": -1.8390804597701162,
+            "ftake2_wins": 3,
+            "ftake2_eps": 15,
+            "engage": 52.48468905421513,
+            "engage_diff_pt": 1.8308653531059633,
+            "normal_pass": false,
+            "ftake2_pass": true,
+            "engage_pass": true,
+            "all_pass": false
+          },
+          {
+            "seed": 3,
+            "tag": "full_b0.1_s3",
+            "normal29": 80.22988505747126,
+            "normal_diff_pt": -0.9195402298850581,
+            "ftake2_wins": 2,
+            "ftake2_eps": 15,
+            "engage": 48.595763267088884,
+            "engage_diff_pt": -2.058060434020284,
+            "normal_pass": true,
+            "ftake2_pass": true,
+            "engage_pass": true,
+            "all_pass": true
+          }
+        ]
+      }
+    }
+  }
+}

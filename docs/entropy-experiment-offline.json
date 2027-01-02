@@ -1,0 +1,623 @@
+{
+  "samples": 5226,
+  "data_summary": {
+    "trajectory_rows": 1949,
+    "skipped": {},
+    "transitions": 5226,
+    "episode_maid_trajectories": 636,
+    "completed_trajectories": 555,
+    "mean_interval_reward": 1.5186793140524486
+  },
+  "rows": [
+    {
+      "name": "candidate_a",
+      "beta": null,
+      "seed": null,
+      "path": "E:\\code\\TLMNN-eval\\run\\commander_weights2_candidate_a.json",
+      "mean_policy_entropy": 0.7147890554783974,
+      "predicted_roles": {
+        "engage-ranged": 2481,
+        "retreat": 2040,
+        "rally": 650,
+        "engage": 55
+      },
+      "predicted_engage_ranged_share": 47.47416762342135,
+      "predicted_engage_melee_share": 1.0524301569077688,
+      "predicted_engage_share": 48.526597780329126
+    },
+    {
+      "name": "beta_0_s1",
+      "beta": 0.0,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights\\beta_0_s1.json",
+      "training_entropy_mean": 0.7070727962882344,
+      "training_kl_role_vs_bc": 0.0007970678862486791,
+      "mean_policy_entropy": 0.6996713932336268,
+      "predicted_roles": {
+        "engage-ranged": 2622,
+        "retreat": 1881,
+        "rally": 670,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 50.172215843857636,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 51.18637581324148
+    },
+    {
+      "name": "beta_0_s2",
+      "beta": 0.0,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights\\beta_0_s2.json",
+      "training_entropy_mean": 0.7014835496282563,
+      "training_kl_role_vs_bc": 0.0011175164852898968,
+      "mean_policy_entropy": 0.6977848140830966,
+      "predicted_roles": {
+        "engage-ranged": 2619,
+        "retreat": 1897,
+        "rally": 657,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 50.114810562571755,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 51.12897053195561
+    },
+    {
+      "name": "beta_0_s3",
+      "beta": 0.0,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights\\beta_0_s3.json",
+      "training_entropy_mean": 0.7048889190317583,
+      "training_kl_role_vs_bc": 0.000888275932544746,
+      "mean_policy_entropy": 0.7004605016533983,
+      "predicted_roles": {
+        "engage-ranged": 2612,
+        "retreat": 1891,
+        "rally": 670,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.98086490623804,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.995024875621894
+    },
+    {
+      "name": "beta_0.01_s1",
+      "beta": 0.01,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights\\beta_0.01_s1.json",
+      "training_entropy_mean": 0.7088181081116618,
+      "training_kl_role_vs_bc": 0.0006758354148203092,
+      "mean_policy_entropy": 0.7012072950433398,
+      "predicted_roles": {
+        "engage-ranged": 2622,
+        "retreat": 1876,
+        "rally": 675,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 50.172215843857636,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 51.18637581324148
+    },
+    {
+      "name": "beta_0.01_s2",
+      "beta": 0.01,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights\\beta_0.01_s2.json",
+      "training_entropy_mean": 0.7026648357827273,
+      "training_kl_role_vs_bc": 0.001034063026137895,
+      "mean_policy_entropy": 0.699767056277406,
+      "predicted_roles": {
+        "engage-ranged": 2617,
+        "retreat": 1898,
+        "rally": 658,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 50.07654037504784,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 51.09070034443169
+    },
+    {
+      "name": "beta_0.01_s3",
+      "beta": 0.01,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights\\beta_0.01_s3.json",
+      "training_entropy_mean": 0.7064836814243607,
+      "training_kl_role_vs_bc": 0.0007941330623326705,
+      "mean_policy_entropy": 0.7020896714342052,
+      "predicted_roles": {
+        "engage-ranged": 2612,
+        "retreat": 1886,
+        "rally": 675,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.98086490623804,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.995024875621894
+    },
+    {
+      "name": "beta_0.03_s1",
+      "beta": 0.03,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights\\beta_0.03_s1.json",
+      "training_entropy_mean": 0.712557867812356,
+      "training_kl_role_vs_bc": 0.000435126908713897,
+      "mean_policy_entropy": 0.7076779115352807,
+      "predicted_roles": {
+        "engage-ranged": 2602,
+        "retreat": 1893,
+        "rally": 678,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.789513968618444,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.8036739380023
+    },
+    {
+      "name": "beta_0.03_s2",
+      "beta": 0.03,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights\\beta_0.03_s2.json",
+      "training_entropy_mean": 0.7054258582836623,
+      "training_kl_role_vs_bc": 0.0008340533111585643,
+      "mean_policy_entropy": 0.7029154320731384,
+      "predicted_roles": {
+        "engage-ranged": 2616,
+        "retreat": 1890,
+        "rally": 667,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 50.05740528128588,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 51.07156525066973
+    },
+    {
+      "name": "beta_0.03_s3",
+      "beta": 0.03,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights\\beta_0.03_s3.json",
+      "training_entropy_mean": 0.7100528823386134,
+      "training_kl_role_vs_bc": 0.0005825539930237987,
+      "mean_policy_entropy": 0.7058195204333381,
+      "predicted_roles": {
+        "engage-ranged": 2605,
+        "retreat": 1886,
+        "rally": 682,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.846919249904325,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.86107921928817
+    },
+    {
+      "name": "beta_0.1_s1",
+      "beta": 0.1,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights\\beta_0.1_s1.json",
+      "training_entropy_mean": 0.7256266589417182,
+      "training_kl_role_vs_bc": 0.00044711019650403225,
+      "mean_policy_entropy": 0.73207591426726,
+      "predicted_roles": {
+        "engage-ranged": 2447,
+        "retreat": 2042,
+        "rally": 684,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 46.823574435514736,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 47.83773440489858
+    },
+    {
+      "name": "beta_0.1_s2",
+      "beta": 0.1,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights\\beta_0.1_s2.json",
+      "training_entropy_mean": 0.7173724103069513,
+      "training_kl_role_vs_bc": 0.00031816165944524507,
+      "mean_policy_entropy": 0.7256914919377142,
+      "predicted_roles": {
+        "engage-ranged": 2528,
+        "retreat": 1965,
+        "rally": 680,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 48.37351703023345,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 49.3876769996173
+    },
+    {
+      "name": "beta_0.1_s3",
+      "beta": 0.1,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights\\beta_0.1_s3.json",
+      "training_entropy_mean": 0.7240237630269337,
+      "training_kl_role_vs_bc": 0.00047013921950942524,
+      "mean_policy_entropy": 0.7331803216348134,
+      "predicted_roles": {
+        "engage-ranged": 2419,
+        "retreat": 2069,
+        "rally": 686,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 46.28779181017987,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 47.28281668580176
+    },
+    {
+      "name": "beta_0.3_s1",
+      "beta": 0.3,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights\\beta_0.3_s1.json",
+      "training_entropy_mean": 0.7401276834280928,
+      "training_kl_role_vs_bc": 0.0021408193976952244,
+      "mean_policy_entropy": 0.7492029142380635,
+      "predicted_roles": {
+        "engage-ranged": 2233,
+        "retreat": 2247,
+        "rally": 693,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 42.72866437045541,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 43.74282433983927
+    },
+    {
+      "name": "beta_0.3_s2",
+      "beta": 0.3,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights\\beta_0.3_s2.json",
+      "training_entropy_mean": 0.7393197571122709,
+      "training_kl_role_vs_bc": 0.001997770087854983,
+      "mean_policy_entropy": 0.7498827463350324,
+      "predicted_roles": {
+        "engage-ranged": 2230,
+        "retreat": 2252,
+        "rally": 692,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 42.67125908916954,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 43.666283964791425
+    },
+    {
+      "name": "beta_0.3_s3",
+      "beta": 0.3,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights\\beta_0.3_s3.json",
+      "training_entropy_mean": 0.7403785927038308,
+      "training_kl_role_vs_bc": 0.0022631293097991395,
+      "mean_policy_entropy": 0.750211981038904,
+      "predicted_roles": {
+        "engage-ranged": 2216,
+        "retreat": 2265,
+        "rally": 692,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 42.40336777650211,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 43.417527745885955
+    },
+    {
+      "name": "beta_0.05_s1",
+      "beta": 0.05,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.05_s1.json",
+      "training_entropy_mean": 0.7164052129768428,
+      "training_kl_role_vs_bc": 0.0002949556266873747,
+      "mean_policy_entropy": 0.7150768960249573,
+      "predicted_roles": {
+        "engage-ranged": 2577,
+        "retreat": 1917,
+        "rally": 679,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.31113662456946,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.32529659395331
+    },
+    {
+      "name": "beta_0.05_s2",
+      "beta": 0.05,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.05_s2.json",
+      "training_entropy_mean": 0.7088424978456032,
+      "training_kl_role_vs_bc": 0.0005820423844383473,
+      "mean_policy_entropy": 0.709015987290497,
+      "predicted_roles": {
+        "engage-ranged": 2601,
+        "retreat": 1901,
+        "rally": 671,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.77037887485648,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.78453884424034
+    },
+    {
+      "name": "beta_0.05_s3",
+      "beta": 0.05,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.05_s3.json",
+      "training_entropy_mean": 0.7141706678626472,
+      "training_kl_role_vs_bc": 0.0003881394743413001,
+      "mean_policy_entropy": 0.7140078966572825,
+      "predicted_roles": {
+        "engage-ranged": 2579,
+        "retreat": 1911,
+        "rally": 683,
+        "engage": 53
+      },
+      "predicted_engage_ranged_share": 49.34940681209338,
+      "predicted_engage_melee_share": 1.01415996938385,
+      "predicted_engage_share": 50.36356678147723
+    },
+    {
+      "name": "beta_0.15_s1",
+      "beta": 0.15,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.15_s1.json",
+      "training_entropy_mean": 0.7321310634382554,
+      "training_kl_role_vs_bc": 0.0010049455106419653,
+      "mean_policy_entropy": 0.7407043129275173,
+      "predicted_roles": {
+        "engage-ranged": 2297,
+        "retreat": 2191,
+        "rally": 686,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 43.953310371220816,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 44.94833524684271
+    },
+    {
+      "name": "beta_0.15_s2",
+      "beta": 0.15,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.15_s2.json",
+      "training_entropy_mean": 0.7256460880460667,
+      "training_kl_role_vs_bc": 0.0005988751867907441,
+      "mean_policy_entropy": 0.7394230959688978,
+      "predicted_roles": {
+        "engage-ranged": 2347,
+        "retreat": 2141,
+        "rally": 686,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 44.91006505931879,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 45.90508993494068
+    },
+    {
+      "name": "beta_0.15_s3",
+      "beta": 0.15,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.15_s3.json",
+      "training_entropy_mean": 0.7315586102567934,
+      "training_kl_role_vs_bc": 0.0010485141806309375,
+      "mean_policy_entropy": 0.7417340822479671,
+      "predicted_roles": {
+        "engage-ranged": 2261,
+        "retreat": 2228,
+        "rally": 685,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 43.26444699579028,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 44.25947187141217
+    },
+    {
+      "name": "beta_0.2_s1",
+      "beta": 0.2,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.2_s1.json",
+      "training_entropy_mean": 0.7354929398182639,
+      "training_kl_role_vs_bc": 0.001435494090257543,
+      "mean_policy_entropy": 0.7437055040169451,
+      "predicted_roles": {
+        "engage-ranged": 2275,
+        "retreat": 2210,
+        "rally": 689,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 43.53233830845771,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 44.527363184079604
+    },
+    {
+      "name": "beta_0.2_s2",
+      "beta": 0.2,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.2_s2.json",
+      "training_entropy_mean": 0.732102731743328,
+      "training_kl_role_vs_bc": 0.0011349230590673091,
+      "mean_policy_entropy": 0.7442981464892957,
+      "predicted_roles": {
+        "engage-ranged": 2266,
+        "retreat": 2219,
+        "rally": 689,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 43.360122464600074,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 44.35514734022197
+    },
+    {
+      "name": "beta_0.2_s3",
+      "beta": 0.2,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_mid\\beta_0.2_s3.json",
+      "training_entropy_mean": 0.7356159914832728,
+      "training_kl_role_vs_bc": 0.001547552371497521,
+      "mean_policy_entropy": 0.7439684345583165,
+      "predicted_roles": {
+        "engage-ranged": 2241,
+        "retreat": 2248,
+        "rally": 685,
+        "engage": 52
+      },
+      "predicted_engage_ranged_share": 42.88174512055109,
+      "predicted_engage_melee_share": 0.9950248756218906,
+      "predicted_engage_share": 43.87676999617298
+    },
+    {
+      "name": "beta_1_s1",
+      "beta": 1.0,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_high\\beta_1_s1.json",
+      "training_entropy_mean": 0.7636843485169867,
+      "training_kl_role_vs_bc": 0.008926294246351527,
+      "mean_policy_entropy": 0.7958087972460592,
+      "predicted_roles": {
+        "engage-ranged": 1644,
+        "retreat": 2704,
+        "rally": 827,
+        "engage": 51
+      },
+      "predicted_engage_ranged_share": 31.45809414466131,
+      "predicted_engage_melee_share": 0.9758897818599311,
+      "predicted_engage_share": 32.43398392652124
+    },
+    {
+      "name": "beta_1_s2",
+      "beta": 1.0,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_high\\beta_1_s2.json",
+      "training_entropy_mean": 0.7647250363974776,
+      "training_kl_role_vs_bc": 0.009104841777569593,
+      "mean_policy_entropy": 0.7968206616431993,
+      "predicted_roles": {
+        "engage-ranged": 1635,
+        "retreat": 2721,
+        "rally": 820,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 31.285878300803674,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 32.24263298890165
+    },
+    {
+      "name": "beta_1_s3",
+      "beta": 1.0,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_high\\beta_1_s3.json",
+      "training_entropy_mean": 0.7638311173770111,
+      "training_kl_role_vs_bc": 0.009117601617251966,
+      "mean_policy_entropy": 0.7970320117946258,
+      "predicted_roles": {
+        "engage-ranged": 1617,
+        "retreat": 2742,
+        "rally": 816,
+        "engage": 51
+      },
+      "predicted_engage_ranged_share": 30.941446613088406,
+      "predicted_engage_melee_share": 0.9758897818599311,
+      "predicted_engage_share": 31.917336394948336
+    },
+    {
+      "name": "beta_3_s1",
+      "beta": 3.0,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_high\\beta_3_s1.json",
+      "training_entropy_mean": 0.7805281515235424,
+      "training_kl_role_vs_bc": 0.021297385570668858,
+      "mean_policy_entropy": 0.8310769177962302,
+      "predicted_roles": {
+        "engage-ranged": 1423,
+        "retreat": 2799,
+        "rally": 954,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 27.229238423268274,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 28.185993111366244
+    },
+    {
+      "name": "beta_3_s2",
+      "beta": 3.0,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_high\\beta_3_s2.json",
+      "training_entropy_mean": 0.7818225136000352,
+      "training_kl_role_vs_bc": 0.021770970221184176,
+      "mean_policy_entropy": 0.8317843039309267,
+      "predicted_roles": {
+        "engage-ranged": 1421,
+        "retreat": 2804,
+        "rally": 951,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 27.190968235744354,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 28.147722923842327
+    },
+    {
+      "name": "beta_3_s3",
+      "beta": 3.0,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_high\\beta_3_s3.json",
+      "training_entropy_mean": 0.780321829370777,
+      "training_kl_role_vs_bc": 0.021364138766924105,
+      "mean_policy_entropy": 0.8311170238034061,
+      "predicted_roles": {
+        "engage-ranged": 1421,
+        "retreat": 2839,
+        "rally": 916,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 27.190968235744354,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 28.147722923842327
+    },
+    {
+      "name": "beta_10_s1",
+      "beta": 10.0,
+      "seed": 1,
+      "path": "run\\entropy_results\\weights_high\\beta_10_s1.json",
+      "training_entropy_mean": 0.7894269140667525,
+      "training_kl_role_vs_bc": 0.03344954792485818,
+      "mean_policy_entropy": 0.8474300339407608,
+      "predicted_roles": {
+        "engage-ranged": 1294,
+        "retreat": 2663,
+        "rally": 1219,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 24.760811327975507,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 25.71756601607348
+    },
+    {
+      "name": "beta_10_s2",
+      "beta": 10.0,
+      "seed": 2,
+      "path": "run\\entropy_results\\weights_high\\beta_10_s2.json",
+      "training_entropy_mean": 0.7902866525039223,
+      "training_kl_role_vs_bc": 0.03355806883662068,
+      "mean_policy_entropy": 0.8474760629759366,
+      "predicted_roles": {
+        "engage-ranged": 1297,
+        "retreat": 2662,
+        "rally": 1217,
+        "engage": 50
+      },
+      "predicted_engage_ranged_share": 24.818216609261384,
+      "predicted_engage_melee_share": 0.9567546880979717,
+      "predicted_engage_share": 25.774971297359357
+    },
+    {
+      "name": "beta_10_s3",
+      "beta": 10.0,
+      "seed": 3,
+      "path": "run\\entropy_results\\weights_high\\beta_10_s3.json",
+      "training_entropy_mean": 0.7890260882063473,
+      "training_kl_role_vs_bc": 0.03330587415578353,
+      "mean_policy_entropy": 0.8472405661054796,
+      "predicted_roles": {
+        "engage-ranged": 1294,
+        "retreat": 2710,
+        "rally": 1174,
+        "engage": 48
+      },
+      "predicted_engage_ranged_share": 24.760811327975507,
+      "predicted_engage_melee_share": 0.9184845005740528,
+      "predicted_engage_share": 25.67929582854956
+    }
+  ]
+}
