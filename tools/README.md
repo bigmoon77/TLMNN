@@ -428,3 +428,27 @@ py tools/commander/train_ppo_nn2.py --checkpoint run/commander_weights2_v5_128x3
 ```
 
 The trainer uses reward v0 decision-interval components plus the completed episode's reward remainder as terminal reward, GAE (gamma 0.99, lambda 0.95), clip 0.2, a categorical mask-respecting role surrogate, a Gaussian destination-head surrogate, and a separate value head. Checkpoint selection compares greedy 33-arena evaluation win rate and rolls back when a candidate drops by more than 3 percentage points.
+
+### OG-PPO option head and zero-gated low-rank corrections
+
+- `tools/commander/train_ogppo_nn2.py` adds K=4 option logits from the last
+  hidden layer and rank-2 option-conditioned corrections to the role logits
+  and destination-mean coordinates. The scalar correction gate starts at 0.0,
+  so an initialized OG-PPO checkpoint reproduces the source checkpoint's role
+  logits and destination means exactly (checked by unit test and by Java load
+  parity before rollout). Option parameters are stored in the `ogppo` block of
+  the NN2 weight JSON; legacy checkpoints without that block load unchanged.
+- Rollout exploration samples options from a 0.2 uniform mixture and logs
+  `option`, `optionLogprob`, `inputFeatures`, and the existing conditional
+  role/destination log-probabilities. The trajectory also records
+  `explorationOptionEpsilon` and `optionTemperature`. Greedy evaluation
+  selects the argmax option and applies the gated correction for it.
+- Training uses the complete behavior log-probability (option + role +
+  destination), PPO clipping (0.15), entropy regularization beta=0.05, KL
+  anchoring to the initial checkpoint (role, destination, option), an option
+  load-balancing penalty, and stratified minibatches over 8 observation-only
+  state clusters (health ratio, nearest-enemy distance, enemy count, cover
+  exposure, escape/movement viability, recent damage taken). Map/face IDs are
+  not cluster or model inputs. Per-cluster option trials/usage and option
+  mutual information are written to the training summary and evaluation
+  coverage report. Reward, action masks, and safety validation are unchanged.

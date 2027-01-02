@@ -136,6 +136,20 @@ public final class NeuralCommander2 {
     private double[] protoMean;
     private double[] protoStd;
     private double[][] protoVectors;
+    /** Optional OG-PPO option head with low-rank, zero-gate head corrections. */
+    private boolean ogppoEnabled;
+    private int ogppoOptions;
+    private int ogppoRank;
+    private double[] ogppoOptionBias = new double[0];
+    private double[][] ogppoOptionWeights = new double[0][];
+    private double[] ogppoGate = new double[0];
+    private double[][] ogppoRoleU = new double[0][];
+    private double[][][] ogppoRoleV = new double[0][][];
+    private double[][] ogppoDestU = new double[0][];
+    private double[][][] ogppoDestV = new double[0][][];
+    private double ogppoOptionEpsilon = 0.2;
+    private double ogppoOptionTemperature = 1.0;
+    private long[] ogppoTimingOptionCounts = new long[0];
 
     private static final class CondAllowState {
         boolean seenRangedWeapon;
@@ -458,6 +472,50 @@ public final class NeuralCommander2 {
                 protoStd = vector(proto.getAsJsonArray("std"));
                 protoVectors = matrix(proto.getAsJsonArray("prototypes"));
             }
+            ogppoEnabled = false;
+            ogppoOptions = 0;
+            ogppoRank = 0;
+            ogppoOptionBias = new double[0];
+            ogppoOptionWeights = new double[0][];
+            ogppoGate = new double[0];
+            ogppoRoleU = new double[0][];
+            ogppoRoleV = new double[0][][];
+            ogppoDestU = new double[0][];
+            ogppoDestV = new double[0][][];
+            ogppoOptionEpsilon = 0.2;
+            ogppoOptionTemperature = 1.0;
+            ogppoTimingOptionCounts = new long[0];
+            if (root.has("ogppo") && root.get("ogppo").isJsonObject()) {
+                JsonObject og = root.getAsJsonObject("ogppo");
+                ogppoOptions = og.get("num_options").getAsInt();
+                ogppoRank = og.get("rank").getAsInt();
+                if (ogppoOptions <= 0 || ogppoRank <= 0) {
+                    throw new IllegalStateException("ogppo options/rank must be positive");
+                }
+                ogppoOptionBias = vector(og.getAsJsonArray("option_bias"));
+                if (ogppoOptionBias.length != ogppoOptions) {
+                    throw new IllegalStateException("ogppo option_bias dimension mismatch");
+                }
+                ogppoOptionWeights = matrix(og.getAsJsonArray("option_weights"));
+                ogppoGate = new double[]{og.get("option_gate").getAsDouble()};
+                if (!Double.isFinite(ogppoGate[0])) {
+                    throw new IllegalStateException("ogppo option_gate must be finite");
+                }
+                ogppoRoleU = matrix(og.getAsJsonArray("role_u"));
+                ogppoDestU = matrix(og.getAsJsonArray("dest_u"));
+                ogppoRoleV = tensor3d(og.getAsJsonArray("role_v"));
+                ogppoDestV = tensor3d(og.getAsJsonArray("dest_v"));
+                if (og.has("option_epsilon")) {
+                    ogppoOptionEpsilon = Math.max(0.0, Math.min(1.0,
+                            og.get("option_epsilon").getAsDouble()));
+                }
+                if (og.has("option_temperature")) {
+                    double t = og.get("option_temperature").getAsDouble();
+                    ogppoOptionTemperature = Double.isFinite(t) && t > 0.0 ? t : 1.0;
+                }
+                ogppoEnabled = true;
+                ogppoTimingOptionCounts = new long[ogppoOptions];
+            }
             int declaredInput = root.has("input_dim") ? root.get("input_dim").getAsInt()
                     : inputFeatureCount;
             if (declaredInput != inputFeatureCount) {
@@ -514,6 +572,39 @@ public final class NeuralCommander2 {
             for (double[] row : wd) {
                 if (row.length != roleCount * 2) throw new IllegalStateException("Wd dim mismatch");
             }
+            if (ogppoEnabled) {
+                if (ogppoOptionWeights.length != lastHidden) {
+                    throw new IllegalStateException("ogppo option_weights dim mismatch");
+                }
+                for (double[] row : ogppoOptionWeights) {
+                    if (row.length != ogppoOptions) {
+                        throw new IllegalStateException("ogppo option_weights width mismatch");
+                    }
+                }
+                if (ogppoRoleU.length != lastHidden || ogppoDestU.length != lastHidden) {
+                    throw new IllegalStateException("ogppo U dim mismatch");
+                }
+                for (double[] row : ogppoRoleU) {
+                    if (row.length != ogppoRank) throw new IllegalStateException("ogppo role_u dim mismatch");
+                }
+                for (double[] row : ogppoDestU) {
+                    if (row.length != ogppoRank) throw new IllegalStateException("ogppo dest_u dim mismatch");
+                }
+                if (ogppoRoleV.length != ogppoOptions || ogppoDestV.length != ogppoOptions) {
+                    throw new IllegalStateException("ogppo V option dim mismatch");
+                }
+                for (int k = 0; k < ogppoOptions; k++) {
+                    if (ogppoRoleV[k].length != ogppoRank || ogppoDestV[k].length != ogppoRank) {
+                        throw new IllegalStateException("ogppo V rank dim mismatch");
+                    }
+                    for (double[] row : ogppoRoleV[k]) {
+                        if (row.length != roleCount) throw new IllegalStateException("ogppo role_v dim mismatch");
+                    }
+                    for (double[] row : ogppoDestV[k]) {
+                        if (row.length != roleCount * 2) throw new IllegalStateException("ogppo dest_v dim mismatch");
+                    }
+                }
+            }
             if (protoVectors != null && (protoMean.length != inputFeatureCount
                     || protoStd.length != inputFeatureCount
                     || protoVectors.length != roleCount)) {
@@ -530,7 +621,8 @@ public final class NeuralCommander2 {
                             + "conditionalEngageAllow={} prototypeRoleHead={} "
                             + "stallBreakEngage={} stallMode={} stallStagnation={} "
                             + "stallBurst={} stallCooldown={} stallEpisodeCap={} "
-                            + "stallDetector={} stallTrainingLog={} adaptiveCellRefinement={}",
+                            + "stallDetector={} stallTrainingLog={} adaptiveCellRefinement={} "
+                            + "ogppoEnabled={} ogppoOptions={} ogppoRank={} ogppoGate={} ogppoOptionEpsilon={}",
                     weightsFile, schema, inputFeatureCount, List.of(hiddenLayers), List.of(roles),
                     zeroHistoryInputs, pureFallbackBan, conditionalEngageAllow,
                     protoVectors != null, stallBreakEngage, stallTriggerMode,
@@ -538,7 +630,9 @@ public final class NeuralCommander2 {
                     stallMaxEngageDecisionsPerEpisode,
                     stallUseLearnedDetector ? "learned" : "rule",
                     stallTrainingLogPath.isEmpty() ? "off" : stallTrainingLogPath,
-                    adaptiveCellRefinement);
+                    adaptiveCellRefinement,
+                    ogppoEnabled, ogppoOptions, ogppoRank,
+                    ogppoGate.length > 0 ? ogppoGate[0] : 0.0, ogppoOptionEpsilon);
             return true;
         } catch (Exception e) {
             MaidMind.LOGGER.warn("[NeuralCommander2] weights load failed file={}: {}",
@@ -551,6 +645,11 @@ public final class NeuralCommander2 {
         double[][] m = new double[a.size()][];
         for (int i = 0; i < a.size(); i++) m[i] = vector(a.get(i).getAsJsonArray());
         return m;
+    }
+    private static double[][][] tensor3d(JsonArray a) {
+        double[][][] t = new double[a.size()][][];
+        for (int i = 0; i < a.size(); i++) t[i] = matrix(a.get(i).getAsJsonArray());
+        return t;
     }
     private static double[] vector(JsonArray a) {
         double[] v = new double[a.size()];
@@ -655,6 +754,9 @@ public final class NeuralCommander2 {
         final double[] destinationOffset;
         final double destinationLogprob;
         final double explorationTemperature;
+        final int option;
+        final double optionLogprob;
+        final double[] inputFeatures;
 
         MaidTrajectory(EntityMaid maid, String role, CommanderCommand command,
                        CommanderController.Status status, double[] baseFeatures,
@@ -662,7 +764,8 @@ public final class NeuralCommander2 {
                        CommanderNn2History.Snapshot history, boolean explored,
                        List<String> allowedRoles, double roleLogprob,
                        double[] destinationMean, double[] destinationOffset,
-                       double destinationLogprob, double explorationTemperature) {
+                       double destinationLogprob, double explorationTemperature,
+                       int option, double optionLogprob, double[] inputFeatures) {
             this.maid = maid;
             this.role = role;
             this.command = command;
@@ -678,6 +781,9 @@ public final class NeuralCommander2 {
             this.destinationOffset = destinationOffset;
             this.destinationLogprob = destinationLogprob;
             this.explorationTemperature = explorationTemperature;
+            this.option = option;
+            this.optionLogprob = optionLogprob;
+            this.inputFeatures = inputFeatures;
         }
     }
 
@@ -789,6 +895,82 @@ public final class NeuralCommander2 {
                 double sum = br[r];
                 for (int j = 0; j < h.length; j++) sum += h[j] * wr[j][r];
                 logits[r] = sum;
+            }
+        }
+        int chosenOption = 0;
+        double optionLogprob = 0.0;
+        double[] destCorrection = new double[roleCount * 2];
+        if (ogppoEnabled) {
+            double optTemp = ogppoOptionTemperature > 0.0 ? ogppoOptionTemperature : 1.0;
+            double[] optLogits = new double[ogppoOptions];
+            double maxOpt = Double.NEGATIVE_INFINITY;
+            for (int k = 0; k < ogppoOptions; k++) {
+                double sum = ogppoOptionBias[k];
+                for (int j = 0; j < h.length; j++) sum += h[j] * ogppoOptionWeights[j][k];
+                optLogits[k] = sum;
+                if (sum > maxOpt) maxOpt = sum;
+            }
+            double[] optProbs = new double[ogppoOptions];
+            double optTotal = 0.0;
+            for (int k = 0; k < ogppoOptions; k++) {
+                optProbs[k] = Math.exp((optLogits[k] - maxOpt) / optTemp);
+                optTotal += optProbs[k];
+            }
+            if (trajectoryLogging) {
+                if (explorationRandom.nextDouble() < ogppoOptionEpsilon) {
+                    chosenOption = explorationRandom.nextInt(ogppoOptions);
+                } else {
+                    double draw = explorationRandom.nextDouble() * optTotal;
+                    chosenOption = ogppoOptions - 1;
+                    double cumulative = 0.0;
+                    for (int k = 0; k < ogppoOptions; k++) {
+                        cumulative += optProbs[k];
+                        if (draw <= cumulative) { chosenOption = k; break; }
+                    }
+                }
+                double baseSelected = optProbs[chosenOption] / optTotal;
+                double mixed = (1.0 - ogppoOptionEpsilon) * baseSelected
+                        + ogppoOptionEpsilon / ogppoOptions;
+                optionLogprob = Math.log(Math.max(1e-300, mixed));
+            } else {
+                for (int k = 1; k < ogppoOptions; k++) {
+                    if (optLogits[k] > optLogits[chosenOption]) chosenOption = k;
+                }
+                optTotal = Math.max(optTotal, 1e-300);
+                optionLogprob = Math.log(Math.max(1e-300,
+                        optProbs[chosenOption] / optTotal));
+            }
+            if (ogppoTimingOptionCounts.length == ogppoOptions) {
+                ogppoTimingOptionCounts[chosenOption]++;
+            }
+            double gate = ogppoGate.length > 0 ? ogppoGate[0] : 0.0;
+            if (gate != 0.0) {
+                double[] roleA = new double[ogppoRank];
+                double[] destA = new double[ogppoRank];
+                for (int l = 0; l < ogppoRank; l++) {
+                    double sr = 0.0;
+                    double sd = 0.0;
+                    for (int j = 0; j < h.length; j++) {
+                        sr += h[j] * ogppoRoleU[j][l];
+                        sd += h[j] * ogppoDestU[j][l];
+                    }
+                    roleA[l] = sr;
+                    destA[l] = sd;
+                }
+                for (int r = 0; r < roleCount; r++) {
+                    double corr = 0.0;
+                    for (int l = 0; l < ogppoRank; l++) {
+                        corr += roleA[l] * ogppoRoleV[chosenOption][l][r];
+                    }
+                    logits[r] += gate * corr;
+                }
+                for (int d = 0; d < roleCount * 2; d++) {
+                    double corr = 0.0;
+                    for (int l = 0; l < ogppoRank; l++) {
+                        corr += destA[l] * ogppoDestV[chosenOption][l][d];
+                    }
+                    destCorrection[d] = gate * corr;
+                }
             }
         }
         Integer[] order = new Integer[roleCount];
@@ -947,7 +1129,7 @@ public final class NeuralCommander2 {
         double[] destOffsets = new double[2];
         double destinationLogprob = 0.0;
         for (int k = 0; k < 2; k++) {
-            double sum = bd[chosen * 2 + k];
+            double sum = bd[chosen * 2 + k] + destCorrection[chosen * 2 + k];
             for (int j = 0; j < h.length; j++) {
                 sum += h[j] * wd[j][chosen * 2 + k];
             }
@@ -1017,7 +1199,7 @@ public final class NeuralCommander2 {
         }
         if (!policyDataLogPath.isEmpty() && inputFeatureCount == CommanderNn2Features.FEATURE_COUNT_V7) {
             appendPolicyDataSample(scopeId, maidIndex, maid, now, role, x, effective,
-                    availability, stagnationStreak);
+                    availability, stagnationStreak, chosenOption, optionLogprob);
         }
 
         timingMaidDecisions++;
@@ -1027,7 +1209,8 @@ public final class NeuralCommander2 {
         return new MaidTrajectory(maid, role, effective, issueResult.status(),
                 baseX, riskFeatures, outcome, history, explored,
                 allowedRoleNames, chosenLogprob, destinationMean, destOffsets,
-                destinationLogprob, explorationTemperature);
+                destinationLogprob, explorationTemperature, chosenOption,
+                optionLogprob, x);
     }
 
     /**
@@ -1076,7 +1259,7 @@ public final class NeuralCommander2 {
     private void appendPolicyDataSample(String scopeId, int maidIndex, EntityMaid maid,
                                         long now, String role, double[] features,
                                         CommanderCommand effective, double[] availability,
-                                        int stagnationStreak) {
+                                        int stagnationStreak, int option, double optionLogprob) {
         try {
             int episode = ArenaController.INSTANCE.episodeFor(maid);
             double dx = 0.0;
@@ -1099,6 +1282,8 @@ public final class NeuralCommander2 {
                     .append(",\"tick\":").append(now)
                     .append(",\"slot\":").append(maidIndex)
                     .append(",\"role\":\"").append(role).append('"')
+                    .append(",\"option\":").append(option)
+                    .append(",\"option_logprob\":").append(optionLogprob)
                     .append(",\"stagnation\":").append(stagnationStreak)
                     .append(",\"dest\":[").append(fmt(dx)).append(',').append(fmt(dz)).append(']')
                     .append(",\"use_destination\":").append(useDestination)
@@ -1434,6 +1619,10 @@ public final class NeuralCommander2 {
                         : "\"" + squadTarget.getUUID() + "\"")
                 .append(",\"explorationEpsilon\":").append(explorationEpsilon)
                 .append(",\"explorationTemperature\":").append(explorationTemperature)
+                .append(",\"explorationOptionEpsilon\":").append(ogppoEnabled
+                        ? ogppoOptionEpsilon : 0.0)
+                .append(",\"optionTemperature\":").append(ogppoEnabled
+                        ? ogppoOptionTemperature : 1.0)
                 .append(",\"rewardComponents\":")
                 .append(CommanderOutcomeStats.INSTANCE.latestDecisionRewardJson(scopeId))
                 .append(",\"rewardV1Components\":")
@@ -1454,6 +1643,8 @@ public final class NeuralCommander2 {
                             : vec(command.destination()))
                     .append(",\"status\":\"").append(row.status).append('"')
                     .append(",\"explored\":").append(row.explored)
+                    .append(",\"option\":").append(row.option)
+                    .append(",\"optionLogprob\":").append(row.optionLogprob)
                     .append(",\"roleLogprob\":").append(row.roleLogprob)
                     .append(",\"allowedRoles\":[");
             for (int a = 0; a < row.allowedRoles.size(); a++) {
@@ -1468,7 +1659,12 @@ public final class NeuralCommander2 {
                     .append(",\"destLogprob\":").append(row.destinationLogprob)
                     .append(",\"explorationTemperature\":").append(row.explorationTemperature)
                     .append(",\"mask\":").append(features.maskJson(maid.getUUID()))
-                    .append(",\"nn2Features\":[");
+                    .append(",\"inputFeatures\":[");
+            for (int f = 0; f < row.inputFeatures.length; f++) {
+                if (f > 0) record.append(',');
+                record.append(row.inputFeatures[f]);
+            }
+            record.append(']').append(",\"nn2Features\":[");
             for (int f = 0; f < row.baseFeatures.length; f++) {
                 if (f > 0) record.append(',');
                 record.append(row.baseFeatures[f]);
@@ -1561,7 +1757,8 @@ public final class NeuralCommander2 {
                 "[NeuralCommander2] timing scope={} weights={} schema={} hidden={} interval={} "
                         + "decisions={} maidDecisions={} avgFeatureMs={} avgForwardMs={} "
                         + "avgPerMaidMs={} avgPerDecisionMs={} keptOrders={} "
-                        + "adaptiveCellRefinement={} candidates=[{}]",
+                        + "adaptiveCellRefinement={} candidates=[{}] "
+                        + "ogppoOptions={} optionCounts={}",
                 scope == null ? "global" : scope.id(), weightsFile, schema,
                 java.util.Arrays.toString(hiddenLayers), decisionIntervalTicks,
                 timingDecisions, timingMaidDecisions,
@@ -1570,7 +1767,9 @@ public final class NeuralCommander2 {
                 String.format(java.util.Locale.ROOT, "%.4f", perMaidMs),
                 String.format(java.util.Locale.ROOT, "%.4f", perDecisionMs),
                 keptExistingOrders, adaptiveCellRefinement,
-                CommanderFeatures.candidateRefinementSummary());
+                CommanderFeatures.candidateRefinementSummary(),
+                ogppoEnabled ? ogppoOptions : 0,
+                java.util.Arrays.toString(ogppoTimingOptionCounts));
     }
 
     private CommanderCommand rallyCommand(EntityMaid maid, Vec3 dest, long now) {

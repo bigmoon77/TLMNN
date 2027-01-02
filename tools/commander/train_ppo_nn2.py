@@ -212,6 +212,9 @@ def load_episode_rows(path: Path, start_line: int | None, end_line: int | None):
 
 
 def extract_features(maid: dict, input_dim: int) -> np.ndarray | None:
+    logged_input = maid.get("inputFeatures")
+    if isinstance(logged_input, list) and len(logged_input) == input_dim:
+        return np.asarray([float(v) for v in logged_input], dtype=np.float64)
     base = maid.get("nn2Features")
     if not isinstance(base, list) or len(base) != 85:
         return None
