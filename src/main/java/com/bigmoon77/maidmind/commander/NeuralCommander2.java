@@ -108,6 +108,14 @@ public final class NeuralCommander2 {
     private String policyDataLogPath = "";
     /** Stage 2: when true, mask roles whose required weapon is not currently usable. */
     private boolean weaponAvailabilityMask;
+    /**
+     * Stage 4 Arm A improved availability mask: when true, engage-ranged is
+     * masked only when no ranged weapon with usable ammo is carried (range and
+     * cooldown are ignored), engage still requires the legacy melee flag, and
+     * retreat is suppressed as a fallback when this mask blocks the highest
+     * logit attack role and another non-retreat role remains allowed.
+     */
+    private boolean weaponAvailabilityMaskArmedNoRetreat;
     /** Stage 2: per scope+slot zero-damage decision streak state {episode, streak, seenEnemy}. */
     private final java.util.Map<String, int[]> zeroDamageStreakStates =
             new java.util.HashMap<>();
@@ -299,6 +307,7 @@ public final class NeuralCommander2 {
             stallTrainingLogPath = "";
             policyDataLogPath = "";
             weaponAvailabilityMask = false;
+            weaponAvailabilityMaskArmedNoRetreat = false;
             zeroDamageStreakStates.clear();
             stallBreakStates.clear();
             if (root.has("stall_break_engage")
@@ -423,6 +432,15 @@ public final class NeuralCommander2 {
                     && root.get("weapon_availability_mask").isJsonPrimitive()
                     && root.get("weapon_availability_mask").getAsJsonPrimitive().isBoolean()
                     && root.get("weapon_availability_mask").getAsBoolean();
+            if (root.has("weapon_availability_mask_mode")) {
+                String maskMode = root.get("weapon_availability_mask_mode").getAsString();
+                if ("armed_no_retreat".equals(maskMode)) {
+                    weaponAvailabilityMaskArmedNoRetreat = true;
+                } else if (!"legacy".equals(maskMode)) {
+                    throw new IllegalStateException(
+                            "unknown weapon_availability_mask_mode " + maskMode);
+                }
+            }
             protoMean = null;
             protoStd = null;
             protoVectors = null;
@@ -815,13 +833,33 @@ public final class NeuralCommander2 {
                         (a, b) -> Double.compare(logits[b], logits[a]));
             }
         }
+        boolean[] carriedWeapons = weaponAvailabilityMask && availability != null
+                && weaponAvailabilityMaskArmedNoRetreat
+                ? CommanderNn2Features.buildCarriedWeaponPresence(maid) : null;
+        boolean availabilityBlockedHighest = false;
+        if (carriedWeapons != null && order.length > 0) {
+            String highestRole = roles[order[0]];
+            if (highestRole.equals("engage-ranged") && !carriedWeapons[1]) {
+                availabilityBlockedHighest = true;
+            } else if (highestRole.equals("engage") && availability[0] < 0.5) {
+                availabilityBlockedHighest = true;
+            }
+        }
         List<Integer> allowedRoles = new ArrayList<>();
+        Integer deferredRetreat = null;
         for (int index : order) {
             String role = roles[index];
             if (banEngageFallback && role.equals("engage")) continue;
             if (weaponAvailabilityMask && availability != null) {
-                if (role.equals("engage-ranged") && availability[6] < 0.5) continue;
-                if (role.equals("engage") && availability[0] < 0.5) continue;
+                if (carriedWeapons != null) {
+                    // Arm A: only true unarmed/ammo-out states mask ranged use;
+                    // engage keeps the legacy ready-melee requirement.
+                    if (role.equals("engage-ranged") && !carriedWeapons[1]) continue;
+                    if (role.equals("engage") && availability[0] < 0.5) continue;
+                } else {
+                    if (role.equals("engage-ranged") && availability[6] < 0.5) continue;
+                    if (role.equals("engage") && availability[0] < 0.5) continue;
+                }
             }
             if (stallBreakEngage && !stallBreakAllowed && role.equals("engage")) continue;
             if (conditionalEngageAllow && !condEngageAllowed
@@ -829,7 +867,15 @@ public final class NeuralCommander2 {
             if (!roleAllowed(role, mask, target)) continue;
             // engage/engage-ranged need a live target; otherwise treat as masked.
             if ((role.equals("engage") || role.equals("engage-ranged")) && target == null) continue;
+            if (carriedWeapons != null && availabilityBlockedHighest
+                    && role.equals("retreat") && deferredRetreat == null) {
+                deferredRetreat = index;
+                continue;
+            }
             allowedRoles.add(index);
+        }
+        if (allowedRoles.isEmpty() && deferredRetreat != null) {
+            allowedRoles.add(deferredRetreat);
         }
         List<String> allowedRoleNames = new ArrayList<>();
         for (int index : allowedRoles) allowedRoleNames.add(roles[index]);

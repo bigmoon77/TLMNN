@@ -484,6 +484,39 @@ public final class CommanderNn2Features {
         return stacks;
     }
 
+    /**
+     * Stage 4 Arm A: carried weapon presence independent of target distance and
+     * attack cooldown. Returns {meleeCarried, rangedLoaded}: melee is true when
+     * any melee weapon is carried; ranged is true when any firearm has usable
+     * ammo or a bow/crossbow is carried with arrows. Used by the improved
+     * weapon-availability mask so only true ammo-out/unarmed states are masked
+     * (range/cooldown masking in the legacy flags over-suppressed ranged use).
+     */
+    public static boolean[] buildCarriedWeaponPresence(EntityMaid maid) {
+        boolean[] out = new boolean[2];
+        try {
+            if (maid == null) return out;
+            boolean arrows = hasArrowItem(maid);
+            for (ItemStack stack : carriedStacks(maid)) {
+                if (stack == null || stack.isEmpty()) continue;
+                int cat = weaponCategory(stack);
+                if (cat < 0) continue;
+                if (cat == 0) {
+                    out[0] = true;
+                } else if (cat == 5) {
+                    if (arrows) out[1] = true;
+                } else if (TfGunSupport.hasUsableAmmo(maid, stack)) {
+                    out[1] = true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // Feature extraction must never crash gameplay; keep defaults.
+            out[0] = false;
+            out[1] = false;
+        }
+        return out;
+    }
+
     private static boolean hasArrowItem(EntityMaid maid) {
         for (ItemStack stack : carriedStacks(maid)) {
             if (stack != null && !stack.isEmpty() && stack.getItem() instanceof ArrowItem) return true;

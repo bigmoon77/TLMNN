@@ -124,6 +124,12 @@ burst; Stage 3 used `0.5` as a pre-registered engage-weight suppression arm.
 `stall_break_engage.engage_logit_penalty` (optional, default `0.0`, finite
 non-negative) is subtracted from the engage logit after the bonus and before
 the optional scale; Stage 4 uses it as an additive suppression arm.
+`weapon_availability_mask_mode` (optional, `"legacy"` default or
+`"armed_no_retreat"`) selects the improved Stage 4 Arm A mask: ranged is
+banned only on true ammo-out/unarmed states (ignoring range/cooldown), engage
+keeps the legacy melee-ready requirement, and retreat is not used as the
+immediate fallback when the mask blocks the top attack role while another
+non-retreat role is allowed.
 
 ## 命令の種類と状態
 
